@@ -1,0 +1,2791 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>c226 ドアを おすか ひくか</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #140f0c;
+    touch-action: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", sans-serif;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
+    cursor: grab;
+  }
+  #gameCanvas:active {
+    cursor: grabbing;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS & STAGE CONFIGURATION
+  // =========================================================================
+  const DOOR_SPACING = 6;       // Grid units between consecutive doors
+  const CORRIDOR_ROWS = 5;      // Map Y in [0..4], center corridor line at y = 2.5
+  const CENTER_Y = 2.5;
+  const TEX_SIZE = 64;          // Wall / floor / ceiling procedural texture resolution
+  const DOOR_TEX_SIZE = 128;    // High-clarity door panel texture resolution
+
+  // Stage definitions (4 distinct escalating architectural worlds)
+  // Stage 0: Doors 1-4  (4 doors)  - Normal Single Wooden Doors
+  // Stage 1: Doors 5-9  (5 doors)  - Art-Deco Glass Double Doors
+  // Stage 2: Doors 10-14 (5 doors) - Grand Hotel 4-Wing Revolving Doors
+  // Stage 3: Doors 15+  (endless)  - Royal Palace Monumental Grand Gates
+  const STAGES = [
+    {
+      id: 0,
+      doorKind: 'single',
+      wallHeight: 1.00,
+      corridorHalfWidth: 0.5, // Narrow cozy oak hallway (y in [2..3])
+      fogColor: [38, 25, 18],
+      ambientLight: 1.02,
+      lightTint: [255, 224, 172],
+      doorWidth: 1.0,
+      doorSpan: 1.0,
+      badgeColor: '#c9884b',
+      accentColor: '#f6d27a'
+    },
+    {
+      id: 1,
+      doorKind: 'double',
+      wallHeight: 1.15,
+      corridorHalfWidth: 1.5, // Wide bright gallery (y in [1..4])
+      fogColor: [24, 42, 44],
+      ambientLight: 1.06,
+      lightTint: [232, 248, 244],
+      doorWidth: 1.24,
+      doorSpan: 0.62,
+      badgeColor: '#4c9c97',
+      accentColor: '#a6f0e4'
+    },
+    {
+      id: 2,
+      doorKind: 'revolving',
+      wallHeight: 1.25,
+      corridorHalfWidth: 1.5, // Grand hotel foyer (y in [1..4])
+      fogColor: [40, 20, 28],
+      ambientLight: 1.04,
+      lightTint: [255, 220, 180],
+      doorWidth: 1.36,
+      doorSpan: 0.68,
+      badgeColor: '#a83c54',
+      accentColor: '#f4cf7a'
+    },
+    {
+      id: 3,
+      doorKind: 'gate',
+      wallHeight: 1.48,
+      corridorHalfWidth: 1.5, // Soaring sunlit royal palace hall
+      fogColor: [30, 32, 54],
+      ambientLight: 1.10,
+      lightTint: [255, 238, 186],
+      doorWidth: 1.56,
+      doorSpan: 0.78,
+      badgeColor: '#3e5ca8',
+      accentColor: '#ffd86b'
+    }
+  ];
+
+  function getStageIndexForDoor(doorIndex) {
+    if (doorIndex < 4) return 0;
+    if (doorIndex < 9) return 1;
+    if (doorIndex < 14) return 2;
+    return 3;
+  }
+
+  // =========================================================================
+  // 2. PROCEDURAL WEB AUDIO SYNTHESIZER (NO EXTERNAL AUDIO FILES)
+  // =========================================================================
+  const AudioEngine = (() => {
+    let ctx = null;
+    let muted = false;
+
+    function ensure() {
+      if (muted) return null;
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctx = new AC();
+      }
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    }
+
+    function toggleMute() {
+      muted = !muted;
+      if (!muted) {
+        ensure();
+        playClick(580, 0.06);
+      }
+      return muted;
+    }
+
+    function isMuted() { return muted; }
+
+    function playClick(freq = 440, vol = 0.08) {
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.4, now + 0.06);
+      g.gain.setValueAtTime(vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    }
+
+    function playFootstep(stageId) {
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      const baseFreq = stageId === 0 ? 115 : stageId === 1 ? 165 : stageId === 2 ? 140 : 98;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq + Math.random() * 22, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.055);
+      g.gain.setValueAtTime(0.035, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.06);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.065);
+    }
+
+    function playBonk(bonkCount) {
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+
+      // 1) Hollow wooden/rubber bonk thud
+      const thud = ac.createOscillator();
+      const tg = ac.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(195, now);
+      thud.frequency.exponentialRampToValueAtTime(64, now + 0.14);
+      tg.gain.setValueAtTime(0.24, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      thud.connect(tg).connect(ac.destination);
+      thud.start(now);
+      thud.stop(now + 0.17);
+
+      // 2) Goofy rubbery nose-boing pitch bend
+      const boing = ac.createOscillator();
+      const bg = ac.createGain();
+      const squeakBase = Math.min(540, 290 + bonkCount * 16);
+      boing.type = 'triangle';
+      boing.frequency.setValueAtTime(squeakBase * 0.78, now + 0.02);
+      boing.frequency.exponentialRampToValueAtTime(squeakBase * 1.38, now + 0.11);
+      boing.frequency.exponentialRampToValueAtTime(squeakBase * 0.92, now + 0.24);
+      bg.gain.setValueAtTime(0.001, now);
+      bg.gain.linearRampToValueAtTime(0.14, now + 0.03);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+      boing.connect(bg).connect(ac.destination);
+      boing.start(now);
+      boing.stop(now + 0.28);
+
+      // 3) Soft door-creak nudge (since door still cracks open slightly!)
+      const creak = ac.createOscillator();
+      const cg = ac.createGain();
+      creak.type = 'sawtooth';
+      const filt = ac.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = 620;
+      filt.Q.value = 5;
+      creak.frequency.setValueAtTime(240, now + 0.08);
+      creak.frequency.linearRampToValueAtTime(310, now + 0.22);
+      cg.gain.setValueAtTime(0.035, now + 0.08);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      creak.connect(filt).connect(cg).connect(ac.destination);
+      creak.start(now + 0.08);
+      creak.stop(now + 0.25);
+    }
+
+    function playDoorOpen(stageId, chain, wasForced) {
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+
+      // Latch click
+      const latch = ac.createOscillator();
+      const lg = ac.createGain();
+      latch.type = 'square';
+      latch.frequency.setValueAtTime(820, now);
+      latch.frequency.exponentialRampToValueAtTime(320, now + 0.035);
+      lg.gain.setValueAtTime(0.06, now);
+      lg.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      latch.connect(lg).connect(ac.destination);
+      latch.start(now);
+      latch.stop(now + 0.045);
+
+      // Filtered noise whoosh for door swing / spin / grand gate
+      const dur = stageId === 3 ? 0.55 : stageId === 2 ? 0.42 : 0.30;
+      const bufLen = Math.floor(ac.sampleRate * dur);
+      const buf = ac.createBuffer(1, bufLen, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufLen) * Math.PI);
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const nf = ac.createBiquadFilter();
+      nf.type = 'bandpass';
+      nf.frequency.setValueAtTime(stageId === 3 ? 260 : 480, now);
+      nf.frequency.exponentialRampToValueAtTime(stageId === 3 ? 520 : 950, now + dur);
+      nf.Q.value = 2.2;
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.11, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(nf).connect(ng).connect(ac.destination);
+      noise.start(now);
+
+      // Cheerful pentatonic chime ascending with chain!
+      const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
+      const idx = Math.min(pentatonic.length - 1, Math.max(0, chain - 1));
+      const root = wasForced ? 440 : pentatonic[idx];
+      const notes = stageId === 3 ? [root * 0.5, root, root * 1.25, root * 1.5] : [root, root * 1.25];
+      notes.forEach((f, i) => {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = stageId === 3 ? 'triangle' : 'sine';
+        const t0 = now + 0.04 + i * 0.055;
+        osc.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(wasForced ? 0.07 : 0.11, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0008, t0 + (stageId === 3 ? 0.65 : 0.36));
+        osc.connect(g).connect(ac.destination);
+        osc.start(t0);
+        osc.stop(t0 + (stageId === 3 ? 0.68 : 0.38));
+      });
+    }
+
+    function playStageFanfare() {
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const chord = [523.25, 659.25, 783.99, 1046.5];
+      chord.forEach((f, i) => {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'triangle';
+        const t0 = now + i * 0.075;
+        osc.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.10, t0 + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.72);
+        osc.connect(g).connect(ac.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.75);
+      });
+    }
+
+    return { ensure, toggleMute, isMuted, playClick, playFootstep, playBonk, playDoorOpen, playStageFanfare };
+  })();
+
+  // =========================================================================
+  // 3. PROCEDURAL TEXTURE SYNTHESIS (100% CANVAS 2D -> RGBA PIXEL BUFFERS)
+  // =========================================================================
+  const Textures = {
+    walls: [],     // Per-stage 64x64 Uint32Array
+    frames: [],    // Per-stage doorframe/pillar 64x64 Uint32Array
+    floors: [],    // Per-stage 64x64 Uint32Array
+    ceilings: [],  // Per-stage 64x64 Uint32Array
+    doors: {},     // Keyed by `${stageId}_${action}_${variant}` -> { data: Uint32Array, alpha: Uint8Array, size: 128 }
+    drumWall: null // Curved brass-and-glass vestibule wall for revolving doors
+  };
+
+  function makeCanvasTex(size, drawFn) {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g = c.getContext('2d');
+    drawFn(g, size);
+    const img = g.getImageData(0, 0, size, size);
+    const u32 = new Uint32Array(img.data.buffer);
+    const alpha = new Uint8Array(size * size);
+    for (let i = 0; i < size * size; i++) {
+      alpha[i] = img.data[i * 4 + 3];
+    }
+    return { data: u32, alpha, size };
+  }
+
+  // Draw crisp, wordless architectural swing-direction pictogram onto a door canvas
+  function drawDirectionPlaque(g, cx, cy, w, h, action, doorKind) {
+    const x = cx - w * 0.5;
+    const y = cy - h * 0.5;
+    g.save();
+
+    // Warm ivory/gold plaque frame
+    g.fillStyle = 'rgba(20, 14, 10, 0.35)';
+    roundRectPath(g, x + 2, y + 3, w, h, 7);
+    g.fill();
+
+    const bgGrad = g.createLinearGradient(x, y, x, y + h);
+    bgGrad.addColorStop(0, action === 'push' ? '#fff7e8' : '#eef8ff');
+    bgGrad.addColorStop(1, action === 'push' ? '#f3dec0' : '#d2eaf8');
+    g.fillStyle = bgGrad;
+    roundRectPath(g, x, y, w, h, 7);
+    g.fill();
+
+    g.lineWidth = 2.4;
+    g.strokeStyle = action === 'push' ? '#d96b27' : '#2476b8';
+    g.stroke();
+
+    const ink = action === 'push' ? '#c94c14' : '#155fa0';
+    const soft = action === 'push' ? 'rgba(217,107,39,0.28)' : 'rgba(36,118,184,0.28)';
+
+    // Top-down schematic diagram of opening direction!
+    if (doorKind === 'revolving') {
+      // Circular rotor + curved push/pull spin arrow
+      const r = Math.min(w, h) * 0.27;
+      g.strokeStyle = soft;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(cx, cy, r + 3, 0, Math.PI * 2);
+      g.stroke();
+
+      // Central cross blades
+      g.strokeStyle = '#5a4636';
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.moveTo(cx - r, cy); g.lineTo(cx + r, cy);
+      g.moveTo(cx, cy - r); g.lineTo(cx, cy + r);
+      g.stroke();
+
+      // Bold directional arrow (UP/forward for push, DOWN/toward-you for pull)
+      g.strokeStyle = ink;
+      g.fillStyle = ink;
+      g.lineWidth = 3.2;
+      if (action === 'push') {
+        g.beginPath();
+        g.arc(cx, cy, r + 4, Math.PI * 0.85, Math.PI * 1.55);
+        g.stroke();
+        drawArrowHead(g, cx + 2, cy - r - 4, -0.1, 6.5);
+      } else {
+        g.beginPath();
+        g.arc(cx, cy, r + 4, Math.PI * 1.75, Math.PI * 0.55);
+        g.stroke();
+        drawArrowHead(g, cx - 2, cy + r + 4, Math.PI - 0.1, 6.5);
+      }
+    } else if (doorKind === 'double' || doorKind === 'gate') {
+      // Symmetrical double-leaf swing diagram
+      const jambY = action === 'push' ? cy + h * 0.22 : cy - h * 0.22;
+      const dir = action === 'push' ? -1 : 1; // -1 = UP (away/push), +1 = DOWN (toward/pull)
+      const halfSpan = w * 0.34;
+      const leafL = halfSpan * 0.86;
+
+      // Jamb stubs
+      g.strokeStyle = '#4a3525';
+      g.lineWidth = 3.2;
+      g.beginPath();
+      g.moveTo(cx - halfSpan - 4, jambY); g.lineTo(cx - halfSpan + 3, jambY);
+      g.moveTo(cx + halfSpan - 3, jambY); g.lineTo(cx + halfSpan + 4, jambY);
+      g.stroke();
+
+      // Swept dashed arcs
+      g.strokeStyle = soft;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(cx - halfSpan, jambY, leafL, dir < 0 ? -Math.PI * 0.42 : 0, dir < 0 ? 0 : Math.PI * 0.42);
+      g.stroke();
+      g.beginPath();
+      g.arc(cx + halfSpan, jambY, leafL, dir < 0 ? Math.PI : Math.PI * 0.58, dir < 0 ? Math.PI * 1.42 : Math.PI);
+      g.stroke();
+
+      // Angled open door leaves
+      g.strokeStyle = '#3b2618';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(cx - halfSpan, jambY);
+      g.lineTo(cx - halfSpan + leafL * 0.55, jambY + dir * leafL * 0.82);
+      g.moveTo(cx + halfSpan, jambY);
+      g.lineTo(cx + halfSpan - leafL * 0.55, jambY + dir * leafL * 0.82);
+      g.stroke();
+
+      // Center bold directional arrow
+      g.strokeStyle = ink;
+      g.fillStyle = ink;
+      g.lineWidth = 3.4;
+      g.beginPath();
+      g.moveTo(cx, jambY - dir * 2);
+      g.lineTo(cx, jambY + dir * (h * 0.44));
+      g.stroke();
+      drawArrowHead(g, cx, jambY + dir * (h * 0.48), dir < 0 ? -Math.PI / 2 : Math.PI / 2, 7.2);
+    } else {
+      // Single door swing diagram
+      const jambY = action === 'push' ? cy + h * 0.24 : cy - h * 0.24;
+      const dir = action === 'push' ? -1 : 1;
+      const hingeX = cx - w * 0.28;
+      const latchX = cx + w * 0.28;
+      const leafLen = w * 0.52;
+
+      // Jambs
+      g.strokeStyle = '#4a3525';
+      g.lineWidth = 3.4;
+      g.beginPath();
+      g.moveTo(hingeX - 6, jambY); g.lineTo(hingeX + 2, jambY);
+      g.moveTo(latchX - 2, jambY); g.lineTo(latchX + 6, jambY);
+      g.stroke();
+
+      // Sweep arc
+      g.strokeStyle = soft;
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.arc(hingeX, jambY, leafLen, dir < 0 ? -Math.PI * 0.36 : 0, dir < 0 ? 0 : Math.PI * 0.36);
+      g.stroke();
+
+      // Open door leaf
+      g.strokeStyle = '#3b2618';
+      g.lineWidth = 3.4;
+      g.beginPath();
+      g.moveTo(hingeX, jambY);
+      g.lineTo(hingeX + leafLen * 0.62, jambY + dir * leafLen * 0.78);
+      g.stroke();
+
+      // Bold directional arrow
+      g.strokeStyle = ink;
+      g.fillStyle = ink;
+      g.lineWidth = 3.6;
+      const ax = cx + w * 0.14;
+      g.beginPath();
+      g.moveTo(ax, jambY - dir * 1);
+      g.lineTo(ax, jambY + dir * (h * 0.42));
+      g.stroke();
+      drawArrowHead(g, ax, jambY + dir * (h * 0.48), dir < 0 ? -Math.PI / 2 : Math.PI / 2, 7.6);
+    }
+    g.restore();
+  }
+
+  function drawArrowHead(g, x, y, angle, size) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    g.beginPath();
+    g.moveTo(size * 0.65, 0);
+    g.lineTo(-size * 0.55, -size * 0.65);
+    g.lineTo(-size * 0.35, 0);
+    g.lineTo(-size * 0.55, size * 0.65);
+    g.closePath();
+    g.fill();
+    g.restore();
+  }
+
+  function roundRectPath(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.lineTo(x + w - r, y);
+    g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r);
+    g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h);
+    g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r);
+    g.quadraticCurveTo(x, y, x + r, y);
+    g.closePath();
+  }
+
+  // Draw distinct tactile Push Bar vs Protruding Pull Handle
+  function drawDoorHandle(g, s, action, stageId, isRightLeaf) {
+    g.save();
+    if (action === 'push') {
+      // WIDE HORIZONTAL FLAT PUSH BAR / PALM PLATE
+      const y = stageId === 3 ? s * 0.54 : s * 0.55;
+      const barH = stageId === 3 ? 16 : 13;
+      const x0 = stageId === 0 ? s * 0.14 : s * 0.10;
+      const x1 = stageId === 0 ? s * 0.86 : s * 0.90;
+      const bw = x1 - x0;
+
+      // Soft shadow beneath flat bar
+      g.fillStyle = 'rgba(0,0,0,0.34)';
+      roundRectPath(g, x0, y + 3, bw, barH, 4);
+      g.fill();
+
+      // Mounting brackets on ends
+      g.fillStyle = '#805720';
+      g.fillRect(x0 - 2, y - 2, 7, barH + 4);
+      g.fillRect(x1 - 5, y - 2, 7, barH + 4);
+
+      // Gleaming brass/gold horizontal push bar
+      const grad = g.createLinearGradient(0, y, 0, y + barH);
+      grad.addColorStop(0, '#fff7cc');
+      grad.addColorStop(0.32, '#f5c956');
+      grad.addColorStop(0.75, '#c48624');
+      grad.addColorStop(1, '#7d4d12');
+      g.fillStyle = grad;
+      roundRectPath(g, x0, y, bw, barH, 4);
+      g.fill();
+      g.strokeStyle = '#fff1b8';
+      g.lineWidth = 1.2;
+      g.stroke();
+
+      // Stylized flat palm / press emblem in center of push bar
+      const px = (x0 + x1) * 0.5;
+      const py = y + barH * 0.5;
+      g.fillStyle = '#73370c';
+      g.beginPath();
+      g.arc(px, py + 1, 3.6, 0, Math.PI * 2);
+      g.fill();
+      for (let f = -1.5; f <= 1.5; f += 1) {
+        g.fillRect(px + f * 2.2 - 0.8, py - 4.4, 1.5, 4.4);
+      }
+    } else {
+      // PROTRUDING VERTICAL PULL D-HANDLE / HEAVY LION RING
+      const hx = stageId === 0 ? s * 0.78 : (isRightLeaf ? s * 0.24 : s * 0.76);
+      const hy = stageId === 3 ? s * 0.56 : s * 0.57;
+
+      if (stageId === 3) {
+        // Giant royal hanging golden pull ring knocker
+        const r = 14;
+        // Back rosette plate
+        g.fillStyle = 'rgba(0,0,0,0.45)';
+        g.beginPath(); g.arc(hx + 2, hy - 8, 10, 0, Math.PI * 2); g.fill();
+        const rg = g.createRadialGradient(hx - 2, hy - 11, 2, hx, hy - 9, 10);
+        rg.addColorStop(0, '#fff7c2');
+        rg.addColorStop(0.6, '#e5ad3b');
+        rg.addColorStop(1, '#7d4c10');
+        g.fillStyle = rg;
+        g.beginPath(); g.arc(hx, hy - 9, 9.5, 0, Math.PI * 2); g.fill();
+
+        // Deep protruding ring shadow
+        g.strokeStyle = 'rgba(0,0,0,0.5)';
+        g.lineWidth = 6.5;
+        g.beginPath(); g.arc(hx + 3, hy + 6, r, 0, Math.PI * 2); g.stroke();
+
+        // Heavy gold pull ring
+        g.strokeStyle = '#c4831a';
+        g.lineWidth = 6;
+        g.beginPath(); g.arc(hx, hy + 4, r, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = '#fff3b0';
+        g.lineWidth = 2.2;
+        g.beginPath(); g.arc(hx - 1, hy + 3, r - 0.5, Math.PI * 0.9, Math.PI * 1.9); g.stroke();
+      } else {
+        // Protruding vertical curved D-Pull Handle with strong 3D cast shadow
+        const hLen = 30;
+        // Escutcheon backplate
+        g.fillStyle = '#5e3c16';
+        roundRectPath(g, hx - 6, hy - hLen * 0.5 - 4, 12, hLen + 8, 5);
+        g.fill();
+        g.fillStyle = '#b98332';
+        roundRectPath(g, hx - 4.5, hy - hLen * 0.5 - 2.5, 9, hLen + 5, 4);
+        g.fill();
+
+        // Strong offset drop shadow to communicate 3D protrusion toward viewer
+        g.strokeStyle = 'rgba(0, 0, 0, 0.52)';
+        g.lineWidth = 7;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(hx + 5, hy - hLen * 0.42);
+        g.quadraticCurveTo(hx + 11, hy, hx + 5, hy + hLen * 0.42);
+        g.stroke();
+
+        // Curved metallic grip cylinder
+        g.strokeStyle = '#996114';
+        g.lineWidth = 7;
+        g.beginPath();
+        g.moveTo(hx, hy - hLen * 0.44);
+        g.quadraticCurveTo(hx + 4, hy, hx, hy + hLen * 0.44);
+        g.stroke();
+
+        const hg = g.createLinearGradient(hx - 3, 0, hx + 4, 0);
+        hg.addColorStop(0, '#fff9d6');
+        hg.addColorStop(0.45, '#f6ca54');
+        hg.addColorStop(1, '#9c6216');
+        g.strokeStyle = hg;
+        g.lineWidth = 4.6;
+        g.beginPath();
+        g.moveTo(hx - 0.5, hy - hLen * 0.44);
+        g.quadraticCurveTo(hx + 3, hy, hx - 0.5, hy + hLen * 0.44);
+        g.stroke();
+
+        // Top & bottom standoff mounts
+        g.fillStyle = '#ffe999';
+        g.beginPath(); g.arc(hx, hy - hLen * 0.44, 3.6, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(hx, hy + hLen * 0.44, 3.6, 0, Math.PI * 2); g.fill();
+      }
+    }
+    g.restore();
+  }
+
+  function buildAllTextures() {
+    // --- STAGE 0: Warm Oak Corridor ---
+    Textures.walls[0] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      // Upper cream plaster
+      g.fillStyle = '#ead9bc';
+      g.fillRect(0, 0, s, s);
+      // Subtle vertical wallpaper stripes
+      g.fillStyle = 'rgba(180, 140, 95, 0.14)';
+      for (let x = 0; x < s; x += 8) g.fillRect(x, 0, 3, s * 0.58);
+      // Crown molding
+      g.fillStyle = '#754626';
+      g.fillRect(0, 0, s, 5);
+      g.fillStyle = '#b9824e';
+      g.fillRect(0, 5, s, 2);
+      // Wainscoting chair rail
+      g.fillStyle = '#6c3e20';
+      g.fillRect(0, s * 0.56, s, 4);
+      // Lower oak wainscoting panels
+      g.fillStyle = '#995c30';
+      g.fillRect(0, s * 0.60, s, s * 0.40);
+      g.strokeStyle = '#6c3c1c';
+      g.lineWidth = 2;
+      g.strokeRect(4, s * 0.65, s * 0.42, s * 0.26);
+      g.strokeRect(s * 0.54, s * 0.65, s * 0.42, s * 0.26);
+      g.fillStyle = '#502a12';
+      g.fillRect(0, s - 4, s, 4);
+    });
+    Textures.frames[0] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#62361b';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#854d28';
+      g.fillRect(4, 0, s - 8, s);
+      g.fillStyle = '#4a2611';
+      g.fillRect(0, 0, 4, s);
+      g.fillRect(s - 4, 0, 4, s);
+      g.fillStyle = '#d9a44e';
+      g.fillRect(6, 4, s - 12, 3);
+    });
+    Textures.floors[0] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      // Warm hardwood with crimson-and-gold carpet runner in the middle
+      g.fillStyle = '#8a552e';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#734423';
+      for (let y = 0; y < s; y += 8) g.fillRect(0, y, s, 1);
+      // Crimson carpet runner along X (centered in Y)
+      g.fillStyle = '#9e2a2f';
+      g.fillRect(0, 11, s, s - 22);
+      g.fillStyle = '#e5b855';
+      g.fillRect(0, 13, s, 3);
+      g.fillRect(0, s - 16, s, 3);
+      g.fillStyle = 'rgba(255,220,130,0.18)';
+      for (let x = 0; x < s; x += 16) {
+        g.beginPath();
+        g.moveTo(x + 8, 22); g.lineTo(x + 14, 32); g.lineTo(x + 8, 42); g.lineTo(x + 2, 32);
+        g.closePath(); g.fill();
+      }
+    });
+    Textures.ceilings[0] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#d9c6a7';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#7a4b29';
+      g.fillRect(0, 0, 6, s);
+      g.fillRect(0, 0, s, 4);
+      g.fillRect(0, s - 4, s, 4);
+    });
+
+    // --- STAGE 1: Art-Deco Glass Gallery ---
+    Textures.walls[1] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#eef2ea';
+      g.fillRect(0, 0, s, s);
+      // Seafoam art-deco tile wainscot
+      g.fillStyle = '#478b87';
+      g.fillRect(0, s * 0.50, s, s * 0.50);
+      g.strokeStyle = '#6fb5af';
+      g.lineWidth = 1;
+      for (let x = 0; x < s; x += 16) {
+        g.beginPath(); g.moveTo(x, s * 0.50); g.lineTo(x, s); g.stroke();
+      }
+      for (let y = s * 0.50; y < s; y += 12) {
+        g.beginPath(); g.moveTo(0, y); g.lineTo(s, y); g.stroke();
+      }
+      // Brass deco trim & sunburst arch motif
+      g.fillStyle = '#d6ac4f';
+      g.fillRect(0, s * 0.48, s, 3);
+      g.fillRect(0, 2, s, 3);
+      g.strokeStyle = 'rgba(214,172,79,0.55)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(s * 0.5, s * 0.48, 16, Math.PI, 0);
+      g.stroke();
+    });
+    Textures.frames[1] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#2d5c5c';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#d9b157';
+      g.fillRect(5, 0, 4, s);
+      g.fillRect(s - 9, 0, 4, s);
+      g.fillRect(0, 6, s, 4);
+    });
+    Textures.floors[1] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      // Cream & seafoam diagonal checkerboard marble
+      g.fillStyle = '#ece6d5';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#538e8a';
+      g.fillRect(0, 0, s * 0.5, s * 0.5);
+      g.fillRect(s * 0.5, s * 0.5, s * 0.5, s * 0.5);
+      g.strokeStyle = 'rgba(214,172,79,0.45)';
+      g.lineWidth = 2;
+      g.strokeRect(1, 1, s - 2, s - 2);
+    });
+    Textures.ceilings[1] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#e4eae2';
+      g.fillRect(0, 0, s, s);
+      g.strokeStyle = '#c9a653';
+      g.lineWidth = 2;
+      g.strokeRect(6, 6, s - 12, s - 12);
+    });
+
+    // --- STAGE 2: Grand Hotel Revolving Lobby ---
+    Textures.walls[2] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#852e42';
+      g.fillRect(0, 0, s, s);
+      // Warm champagne pilasters & framed damask
+      g.fillStyle = '#6b2233';
+      g.fillRect(8, 10, s - 16, s - 20);
+      g.strokeStyle = '#e5be6a';
+      g.lineWidth = 2;
+      g.strokeRect(8, 10, s - 16, s - 20);
+      g.fillStyle = '#e5be6a';
+      g.fillRect(0, 0, s, 4);
+      g.fillRect(0, s - 6, s, 6);
+      // Subtle diamond ornament
+      g.fillStyle = 'rgba(245, 206, 118, 0.25)';
+      g.beginPath();
+      g.moveTo(s * 0.5, 18); g.lineTo(s * 0.68, s * 0.5);
+      g.lineTo(s * 0.5, s - 18); g.lineTo(s * 0.32, s * 0.5);
+      g.closePath(); g.fill();
+    });
+    Textures.frames[2] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#4f1e29';
+      g.fillRect(0, 0, s, s);
+      const grad = g.createLinearGradient(0, 0, s, 0);
+      grad.addColorStop(0, '#966b28');
+      grad.addColorStop(0.5, '#f6d883');
+      grad.addColorStop(1, '#8c601e');
+      g.fillStyle = grad;
+      g.fillRect(10, 0, s - 20, s);
+    });
+    Textures.floors[2] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      // Emerald & ivory hotel terrazzo marble
+      g.fillStyle = '#efe4cf';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#27594c';
+      g.fillRect(4, 4, s - 8, s - 8);
+      g.fillStyle = '#efe4cf';
+      g.beginPath();
+      g.moveTo(s * 0.5, 8); g.lineTo(s - 8, s * 0.5);
+      g.lineTo(s * 0.5, s - 8); g.lineTo(8, s * 0.5);
+      g.closePath(); g.fill();
+      g.fillStyle = '#d9ae52';
+      g.beginPath();
+      g.arc(s * 0.5, s * 0.5, 6, 0, Math.PI * 2);
+      g.fill();
+    });
+    Textures.ceilings[2] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#401b24';
+      g.fillRect(0, 0, s, s);
+      g.strokeStyle = '#e5be6a';
+      g.lineWidth = 2;
+      g.beginPath(); g.arc(s * 0.5, s * 0.5, 22, 0, Math.PI * 2); g.stroke();
+    });
+
+    // --- STAGE 3: Royal Palace Grand Gate Hall ---
+    Textures.walls[3] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      // Warm golden sandstone + royal lapis lazuli frieze
+      g.fillStyle = '#e6d3ad';
+      g.fillRect(0, 0, s, s);
+      // Royal lapis banner band
+      g.fillStyle = '#26448a';
+      g.fillRect(0, 8, s, 14);
+      g.fillStyle = '#ffd569';
+      g.fillRect(0, 6, s, 2);
+      g.fillRect(0, 22, s, 2);
+      for (let x = 8; x < s; x += 16) {
+        g.beginPath(); g.arc(x, 15, 3, 0, Math.PI * 2); g.fill();
+      }
+      // Fluted sandstone columns
+      g.fillStyle = 'rgba(150, 118, 72, 0.25)';
+      for (let x = 4; x < s; x += 10) g.fillRect(x, 26, 4, s - 32);
+      g.fillStyle = '#c49b52';
+      g.fillRect(0, s - 6, s, 6);
+    });
+    Textures.frames[3] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.fillStyle = '#223a75';
+      g.fillRect(0, 0, s, s);
+      const grad = g.createLinearGradient(0, 0, s, 0);
+      grad.addColorStop(0, '#a67521');
+      grad.addColorStop(0.5, '#ffe694');
+      grad.addColorStop(1, '#996a1b');
+      g.fillStyle = grad;
+      g.fillRect(6, 0, 10, s);
+      g.fillRect(s - 16, 0, 10, s);
+      g.fillRect(0, 0, s, 8);
+    });
+    Textures.floors[3] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      // Sunlit palace marble with royal blue & gold mosaic
+      g.fillStyle = '#f2e6cc';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#294994';
+      g.fillRect(0, 12, s, s - 24);
+      g.fillStyle = '#f5cb5c';
+      g.fillRect(0, 10, s, 3);
+      g.fillRect(0, s - 13, s, 3);
+      g.fillStyle = '#ffdf85';
+      for (let x = 8; x < s; x += 16) {
+        g.beginPath(); g.arc(x, s * 0.5, 4, 0, Math.PI * 2); g.fill();
+      }
+    });
+    Textures.ceilings[3] = makeCanvasTex(TEX_SIZE, (g, s) => {
+      // Starry lapis dome ceiling
+      g.fillStyle = '#1e356b';
+      g.fillRect(0, 0, s, s);
+      g.strokeStyle = '#e8bf5a';
+      g.lineWidth = 2;
+      g.strokeRect(2, 2, s - 4, s - 4);
+      g.fillStyle = '#ffe79e';
+      g.fillRect(16, 16, 3, 3);
+      g.fillRect(44, 22, 2, 2);
+      g.fillRect(28, 46, 3, 3);
+      g.fillRect(48, 48, 2, 2);
+    });
+
+    // Curved brass-and-glass drum wall for Stage 2 Revolving Door
+    Textures.drumWall = makeCanvasTex(TEX_SIZE, (g, s) => {
+      g.clearRect(0, 0, s, s);
+      // Translucent champagne glass
+      g.fillStyle = 'rgba(215, 240, 245, 0.34)';
+      g.fillRect(0, 0, s, s);
+      // Diagonal shimmer
+      g.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      g.lineWidth = 4;
+      g.beginPath(); g.moveTo(8, s); g.lineTo(s, 8); g.stroke();
+      // Solid brass top & bottom bands + vertical mullions
+      g.fillStyle = '#c89b3c';
+      g.fillRect(0, 0, s, 7);
+      g.fillRect(0, s - 10, s, 10);
+      g.fillRect(0, 0, 4, s);
+      g.fillRect(s - 4, 0, 4, s);
+      g.fillStyle = '#fae196';
+      g.fillRect(0, 2, s, 2);
+      g.fillRect(0, s - 8, s, 2);
+    });
+
+    // --- DOOR LEAF TEXTURES (128x128 RGBA with optional glass transparency!) ---
+    const singlePalettes = [
+      { body: '#b36b39', panel: '#945227', trim: '#633417' }, // Warm oak
+      { body: '#5a8c74', panel: '#47755f', trim: '#2e4f3f' }, // Storybook sage
+      { body: '#4f7a9e', panel: '#3d6385', trim: '#26425c' }, // Classic slate blue
+      { body: '#b55645', panel: '#944133', trim: '#61261c' }  // Cozy terracotta
+    ];
+
+    // Stage 0: Single doors (4 color variants x push/pull)
+    for (let v = 0; v < singlePalettes.length; v++) {
+      const pal = singlePalettes[v];
+      for (const action of ['push', 'pull']) {
+        Textures.doors[`0_${action}_${v}`] = makeCanvasTex(DOOR_TEX_SIZE, (g, s) => {
+          g.fillStyle = pal.body;
+          g.fillRect(0, 0, s, s);
+          // Subtle wood grain
+          g.fillStyle = 'rgba(0,0,0,0.06)';
+          for (let x = 4; x < s; x += 9) g.fillRect(x, 0, 2, s);
+          // Outer trim frame
+          g.strokeStyle = pal.trim;
+          g.lineWidth = 6;
+          g.strokeRect(3, 3, s - 6, s - 6);
+          // Upper & lower recessed molded panels
+          g.fillStyle = pal.panel;
+          g.fillRect(16, 12, s - 32, 42);
+          g.fillRect(16, 76, s - 32, 38);
+          g.strokeStyle = 'rgba(255,240,210,0.22)';
+          g.lineWidth = 2;
+          g.strokeRect(16, 12, s - 32, 42);
+          g.strokeRect(16, 76, s - 32, 38);
+          // Visible brass barrel hinges on Pull door's hinge side (extra visual cue!)
+          if (action === 'pull') {
+            g.fillStyle = '#e5be5e';
+            g.fillRect(2, 22, 6, 14);
+            g.fillRect(2, 86, 6, 14);
+          }
+          // Direction pictogram plaque
+          drawDirectionPlaque(g, s * 0.5, s * 0.30, 56, 36, action, 'single');
+          // Tactile handle
+          drawDoorHandle(g, s, action, 0, false);
+        });
+      }
+    }
+
+    // Stage 1: Double glass-and-brass doors (left & right leaf x push/pull)
+    for (const action of ['push', 'pull']) {
+      for (let side = 0; side < 2; side++) {
+        const isRight = side === 1;
+        Textures.doors[`1_${action}_${side}`] = makeCanvasTex(DOOR_TEX_SIZE, (g, s) => {
+          g.clearRect(0, 0, s, s);
+          // Upper translucent glass pane (see-through to next corridor!)
+          g.fillStyle = 'rgba(178, 232, 228, 0.36)';
+          g.fillRect(12, 12, s - 24, 52);
+          // Crisp white glass reflection streaks
+          g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          g.lineWidth = 3;
+          g.beginPath(); g.moveTo(20, 60); g.lineTo(56, 18); g.stroke();
+          g.beginPath(); g.moveTo(42, 60); g.lineTo(66, 32); g.stroke();
+
+          // Solid art-deco teal frame & lower kick panel
+          g.fillStyle = '#2e6664';
+          g.fillRect(0, 0, s, 12);
+          g.fillRect(0, 0, 12, s);
+          g.fillRect(s - 12, 0, 12, s);
+          g.fillRect(0, 62, s, s - 62);
+
+          // Brass deco molding
+          g.strokeStyle = '#e5be63';
+          g.lineWidth = 3;
+          g.strokeRect(12, 12, s - 24, 50);
+          g.strokeRect(16, 74, s - 32, 40);
+
+          // Direction plaque right on the glass/rail junction
+          drawDirectionPlaque(g, s * 0.5, s * 0.32, 54, 34, action, 'double');
+          // Tactile handle
+          drawDoorHandle(g, s, action, 1, isRight);
+        });
+      }
+    }
+
+    // Stage 2: Revolving glass-and-brass 4-wing door (front wing with sign+handle, plain wings)
+    for (const action of ['push', 'pull']) {
+      // Main labeled wing
+      Textures.doors[`2_${action}_0`] = makeCanvasTex(DOOR_TEX_SIZE, (g, s) => {
+        g.clearRect(0, 0, s, s);
+        // Crystal tinted glass pane
+        g.fillStyle = 'rgba(235, 245, 252, 0.32)';
+        g.fillRect(10, 10, s - 20, s - 32);
+        // Specular diagonal glass gleam
+        g.strokeStyle = 'rgba(255, 250, 232, 0.55)';
+        g.lineWidth = 4;
+        g.beginPath(); g.moveTo(18, s - 26); g.lineTo(74, 16); g.stroke();
+        // Polished brass perimeter frame + mahogany kickplate
+        g.fillStyle = '#c8993b';
+        g.fillRect(0, 0, s, 10);
+        g.fillRect(0, 0, 10, s);
+        g.fillRect(s - 10, 0, 10, s);
+        g.fillStyle = '#632433';
+        g.fillRect(10, s - 24, s - 20, 24);
+        g.fillStyle = '#f7dd8c';
+        g.fillRect(8, 8, s - 16, 2);
+        g.fillRect(8, s - 26, s - 16, 3);
+
+        drawDirectionPlaque(g, s * 0.5, s * 0.31, 56, 36, action, 'revolving');
+        drawDoorHandle(g, s, action, 2, false);
+      });
+      // Companion glass wing (clean glass + brass bar reflection)
+      Textures.doors[`2_${action}_1`] = makeCanvasTex(DOOR_TEX_SIZE, (g, s) => {
+        g.clearRect(0, 0, s, s);
+        g.fillStyle = 'rgba(225, 240, 248, 0.28)';
+        g.fillRect(10, 10, s - 20, s - 32);
+        g.strokeStyle = 'rgba(255, 250, 232, 0.45)';
+        g.lineWidth = 3;
+        g.beginPath(); g.moveTo(24, s - 28); g.lineTo(84, 16); g.stroke();
+        g.fillStyle = '#b88930';
+        g.fillRect(0, 0, s, 10);
+        g.fillRect(0, 0, 10, s);
+        g.fillRect(s - 10, 0, 10, s);
+        g.fillStyle = '#5c202e';
+        g.fillRect(10, s - 24, s - 20, 24);
+        g.fillStyle = '#e8c468';
+        g.fillRect(10, s * 0.56, s - 20, 5);
+      });
+    }
+
+    // Stage 3: Royal Palace Grand Gates (left & right massive ornate leaves x push/pull)
+    for (const action of ['push', 'pull']) {
+      for (let side = 0; side < 2; side++) {
+        const isRight = side === 1;
+        Textures.doors[`3_${action}_${side}`] = makeCanvasTex(DOOR_TEX_SIZE, (g, s) => {
+          // Royal bronze-indigo heavy gate base
+          g.fillStyle = '#25396e';
+          g.fillRect(0, 0, s, s);
+          // Ornate golden border & crossbeams
+          g.strokeStyle = '#e6b84c';
+          g.lineWidth = 7;
+          g.strokeRect(4, 4, s - 8, s - 8);
+          // Studded gold rivets around frame
+          g.fillStyle = '#fff2b0';
+          for (let i = 16; i < s - 12; i += 18) {
+            g.beginPath(); g.arc(i, 6, 2.2, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.arc(i, s - 6, 2.2, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.arc(6, i, 2.2, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.arc(s - 6, i, 2.2, 0, Math.PI * 2); g.fill();
+          }
+          // Upper golden sunburst arch relief
+          g.fillStyle = '#1b2b57';
+          g.fillRect(14, 14, s - 28, 44);
+          g.fillRect(14, 76, s - 28, 38);
+          g.strokeStyle = '#f2cc68';
+          g.lineWidth = 2.4;
+          g.strokeRect(14, 14, s - 28, 44);
+          g.strokeRect(14, 76, s - 28, 38);
+          // Sunburst rays in lower panel
+          g.strokeStyle = 'rgba(255, 224, 130, 0.35)';
+          g.lineWidth = 1.6;
+          for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
+            g.beginPath();
+            g.moveTo(s * 0.5, 95);
+            g.lineTo(s * 0.5 + Math.cos(a) * 18, 95 + Math.sin(a) * 14);
+            g.stroke();
+          }
+          drawDirectionPlaque(g, s * 0.5, s * 0.30, 56, 36, action, 'gate');
+          drawDoorHandle(g, s, action, 3, isRight);
+        });
+      }
+    }
+  }
+
+  // =========================================================================
+  // 4. WORLD GENERATION & DYNAMIC CORRIDOR MAP
+  // =========================================================================
+  const World = {
+    doors: [],
+    lanterns: [],
+    dustMotes: [],
+    confetti: [],
+    generatedUpToX: 0
+  };
+
+  function createDoor(index) {
+    const stageId = getStageIndexForDoor(index);
+    const stage = STAGES[stageId];
+    const x = (index + 1) * DOOR_SPACING;
+
+    // Balanced pseudo-random push/pull pattern that avoids monotonous runs (>2 same in a row)
+    let action;
+    if (index === 0) {
+      action = 'push';
+    } else if (index === 1) {
+      action = 'pull';
+    } else {
+      const prev1 = World.doors[index - 1].action;
+      const prev2 = World.doors[index - 2].action;
+      if (prev1 === prev2) {
+        action = prev1 === 'push' ? 'pull' : 'push';
+      } else {
+        action = Math.random() < 0.5 ? 'push' : 'pull';
+      }
+    }
+
+    return {
+      index,
+      stageId,
+      kind: stage.doorKind,
+      action,                 // 'push' | 'pull'
+      x,                      // Grid X cell of doorway (door plane at x + 0.5)
+      hingeSide: (index % 2 === 0) ? -1 : 1, // For single door: -1 left jamb, +1 right jamb
+      variant: index % 4,
+      openProgress: 0,        // 0 = closed, 0.33/0.66 = cracked open on bonk, 1 = fully open
+      targetOpen: 0,
+      rattlePhase: 0,
+      rattleAmp: 0,
+      clueGlow: 0,            // Spikes big (1.0) on bonk to make handle glow hugely as a clue!
+      bonksOnThisDoor: 0,
+      opened: false,
+      cleanOpen: false
+    };
+  }
+
+  function ensureCorridorAhead(playerX) {
+    const targetDoorIdx = Math.floor(playerX / DOOR_SPACING) + 6;
+    while (World.doors.length <= targetDoorIdx) {
+      const idx = World.doors.length;
+      const door = createDoor(idx);
+      World.doors.push(door);
+
+      // Place warm glowing wall lanterns along the corridor bay leading up to this door
+      const st = STAGES[door.stageId];
+      const bayStart = door.x - DOOR_SPACING + 1;
+      const wallOffset = st.corridorHalfWidth - 0.08;
+      for (let lx = bayStart + 1.5; lx < door.x - 0.5; lx += 3.0) {
+        World.lanterns.push({
+          x: lx,
+          y: CENTER_Y - wallOffset,
+          z: st.wallHeight * 0.66,
+          stageId: door.stageId,
+          phase: Math.random() * Math.PI * 2
+        });
+        World.lanterns.push({
+          x: lx,
+          y: CENTER_Y + wallOffset,
+          z: st.wallHeight * 0.66,
+          stageId: door.stageId,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+    }
+
+    // Prune far-behind lanterns to keep sprite list light
+    while (World.lanterns.length > 0 && World.lanterns[0].x < playerX - 10) {
+      World.lanterns.shift();
+    }
+  }
+
+  // Procedural grid query for DDA raycasting!
+  // Returns: 0 = empty space, 1 = corridor wall, 2 = doorway frame/pillar
+  function getMapCell(gx, gy) {
+    if (gy < 0 || gy >= CORRIDOR_ROWS || gx < 0) return 1;
+    // Determine which corridor bay / stage this gx belongs to
+    const doorIdx = Math.max(0, Math.floor((gx - 0.01) / DOOR_SPACING));
+    const stageId = getStageIndexForDoor(doorIdx);
+    const isDoorColumn = (gx > 0 && gx % DOOR_SPACING === 0);
+
+    // Wide Stages 1, 2, 3: doorway piers are rendered analytically in getDoorSegments
+    // so wider double doors, curved revolving drums, and grand gates never clip!
+    if (isDoorColumn) {
+      if (stageId === 0) {
+        if (gy === 2) return 0;
+        if (gy === 1 || gy === 3) return 2;
+        return 1;
+      }
+      if (gy >= 1 && gy <= 3) return 0;
+      return 1;
+    }
+
+    // Narrow Stage 0 oak corridor (only row y = 2 is open, with occasional shallow alcoves)
+    if (stageId === 0) {
+      if (gy === 2) return 0;
+      return 1;
+    }
+
+    // Wide Stages 1, 2, 3 (rows y = 1, 2, 3 are open; y = 0 and y = 4 are corridor walls)
+    if (gy >= 1 && gy <= 3) return 0;
+    return 1;
+  }
+
+  function getCellStageId(gx) {
+    const doorIdx = Math.max(0, Math.floor((gx - 0.01) / DOOR_SPACING));
+    return getStageIndexForDoor(doorIdx);
+  }
+
+  // Generate 2D line segments for a door (for exact analytical intersection inside DDA!)
+  function getDoorSegments(door) {
+    const st = STAGES[door.stageId];
+    const planeX = door.x + 0.5;
+    const wobble = Math.sin(door.rattlePhase) * door.rattleAmp;
+    const open = Math.max(0, Math.min(1.08, door.openProgress + wobble));
+    const dirSign = door.action === 'push' ? 1 : -1; // +1 swings away (+X), -1 swings toward (-X)
+    const segs = [];
+
+    if (door.kind === 'single') {
+      const hingeY = door.hingeSide < 0 ? 2.0 : 3.0;
+      const baseAngle = door.hingeSide < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      // Push swings +X (toward angle 0); Pull swings -X (toward angle PI)
+      const swingSign = (door.hingeSide < 0) ? -dirSign : dirSign;
+      const angle = baseAngle + swingSign * open * 1.46;
+      const ax = planeX;
+      const ay = hingeY;
+      const bx = ax + Math.cos(angle) * 1.0;
+      const by = ay + Math.sin(angle) * 1.0;
+      const tex = Textures.doors[`0_${door.action}_${door.variant}`];
+      segs.push({
+        ax, ay, bx, by,
+        tex,
+        wallHeight: st.wallHeight,
+        flipU: false,
+        isGlass: false,
+        door
+      });
+    } else if (door.kind === 'double' || door.kind === 'gate') {
+      const halfW = st.doorWidth * 0.5;
+      const span = st.doorSpan;
+      // Left leaf hinged at y = CENTER_Y - halfW
+      const lAngle = Math.PI * 0.5 - dirSign * open * 1.42;
+      const lax = planeX, lay = CENTER_Y - halfW;
+      const lbx = lax + Math.cos(lAngle) * span;
+      const lby = lay + Math.sin(lAngle) * span;
+
+      // Right leaf hinged at y = CENTER_Y + halfW
+      const rAngle = -Math.PI * 0.5 + dirSign * open * 1.42;
+      const rax = planeX, ray = CENTER_Y + halfW;
+      const rbx = rax + Math.cos(rAngle) * span;
+      const rby = ray + Math.sin(rAngle) * span;
+
+      const prefix = door.kind === 'double' ? '1' : '3';
+      const isGlass = door.kind === 'double';
+      segs.push({
+        ax: lax, ay: lay, bx: lbx, by: lby,
+        tex: Textures.doors[`${prefix}_${door.action}_0`],
+        wallHeight: st.wallHeight,
+        flipU: false,
+        isGlass,
+        door
+      });
+      segs.push({
+        ax: rax, ay: ray, bx: rbx, by: rby,
+        tex: Textures.doors[`${prefix}_${door.action}_1`],
+        wallHeight: st.wallHeight,
+        flipU: true,
+        isGlass,
+        door
+      });
+
+      // Architectural 3D doorway piers flanking the wide double-door / grand-gate opening
+      const frameTex = Textures.frames[door.stageId];
+      const pierFront = planeX - 0.14;
+      const pierBack = planeX + 0.14;
+      const leftJamb = CENTER_Y - halfW;
+      const rightJamb = CENTER_Y + halfW;
+      // Left pier (front face, back face, inner jamb reveal)
+      segs.push({ ax: pierFront, ay: 1.0, bx: pierFront, by: leftJamb, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+      segs.push({ ax: pierBack, ay: 1.0, bx: pierBack, by: leftJamb, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+      segs.push({ ax: pierFront, ay: leftJamb, bx: pierBack, by: leftJamb, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+      // Right pier (front face, back face, inner jamb reveal)
+      segs.push({ ax: pierFront, ay: rightJamb, bx: pierFront, by: 4.0, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+      segs.push({ ax: pierBack, ay: rightJamb, bx: pierBack, by: 4.0, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+      segs.push({ ax: pierFront, ay: rightJamb, bx: pierBack, by: rightJamb, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+    } else if (door.kind === 'revolving') {
+      // 4-wing revolving brass & glass door + central spindle + curved vestibule drum walls
+      const cx = planeX;
+      const cy = CENTER_Y;
+      const R = 0.66;
+      const rotDir = door.action === 'push' ? 1 : -1;
+      const baseTheta = 0.22 + rotDir * open * Math.PI * 1.15;
+
+      // Central brass pivot spindle (2 crossed narrow segments)
+      const frameTex = Textures.frames[door.stageId];
+      segs.push({ ax: cx - 0.05, ay: cy, bx: cx + 0.05, by: cy, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+      segs.push({ ax: cx, ay: cy - 0.05, bx: cx, by: cy + 0.05, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+
+      for (let w = 0; w < 4; w++) {
+        const ang = baseTheta + w * (Math.PI * 0.5);
+        const ax = cx;
+        const ay = cy;
+        const bx = cx + Math.cos(ang) * R;
+        const by = cy + Math.sin(ang) * R;
+        const isMain = (w === 1 || w === 3);
+        segs.push({
+          ax, ay, bx, by,
+          tex: Textures.doors[`2_${door.action}_${isMain ? 0 : 1}`],
+          wallHeight: st.wallHeight,
+          flipU: w === 3,
+          isGlass: true,
+          door
+        });
+      }
+
+      // Curved vestibule glass-and-brass drum segments on left (y < cy) and right (y > cy)
+      const drumR = 0.72;
+      const arcSteps = 4;
+      for (const side of [-1, 1]) {
+        const aStart = side < 0 ? -Math.PI * 0.76 : Math.PI * 0.24;
+        const aEnd = side < 0 ? -Math.PI * 0.24 : Math.PI * 0.76;
+        for (let i = 0; i < arcSteps; i++) {
+          const a0 = aStart + (aEnd - aStart) * (i / arcSteps);
+          const a1 = aStart + (aEnd - aStart) * ((i + 1) / arcSteps);
+          segs.push({
+            ax: cx + Math.cos(a0) * drumR,
+            ay: cy + Math.sin(a0) * drumR,
+            bx: cx + Math.cos(a1) * drumR,
+            by: cy + Math.sin(a1) * drumR,
+            tex: Textures.drumWall,
+            wallHeight: st.wallHeight,
+            flipU: false,
+            isGlass: true,
+            door: null
+          });
+        }
+      }
+
+      // Flanking hotel lobby pilasters connecting the curved drum to corridor walls (y=1 & y=4)
+      segs.push({ ax: cx, ay: 1.0, bx: cx, by: cy - drumR, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+      segs.push({ ax: cx, ay: cy + drumR, bx: cx, by: 4.0, tex: frameTex, wallHeight: st.wallHeight, isGlass: false, door: null });
+    }
+
+    return segs;
+  }
+
+  // Compute 3D world position of the active door's handle (for high-DPI glow & clue rings)
+  function getDoorHandleWorldPos(door) {
+    const segs = getDoorSegments(door);
+    const st = STAGES[door.stageId];
+    const z = st.wallHeight * 0.44;
+    if (door.kind === 'single' && segs.length > 0) {
+      const s = segs[0];
+      const u = door.action === 'push' ? 0.52 : 0.78;
+      return {
+        x: s.ax + (s.bx - s.ax) * u,
+        y: s.ay + (s.by - s.ay) * u,
+        z
+      };
+    }
+    if ((door.kind === 'double' || door.kind === 'gate') && segs.length >= 2) {
+      const s0 = segs[0], s1 = segs[1];
+      const u = door.action === 'push' ? 0.55 : 0.82;
+      return {
+        x: ((s0.ax + (s0.bx - s0.ax) * u) + (s1.ax + (s1.bx - s1.ax) * u)) * 0.5,
+        y: ((s0.ay + (s0.by - s0.ay) * u) + (s1.ay + (s1.by - s1.ay) * u)) * 0.5,
+        z
+      };
+    }
+    if (door.kind === 'revolving' && segs.length >= 4) {
+      // Index 0 & 1 are spindle; index 3 is wing w=1 facing right-of-center toward player
+      const s = segs[3];
+      return {
+        x: s.ax + (s.bx - s.ax) * 0.55,
+        y: s.ay + (s.by - s.ay) * 0.55,
+        z
+      };
+    }
+    return { x: door.x + 0.5, y: CENTER_Y, z };
+  }
+
+  // =========================================================================
+  // 5. GAME STATE & PLAYER / NOSE / ACCUMULATION SIMULATION
+  // =========================================================================
+  const Game = {
+    time: 0,
+    state: 'approaching', // 'approaching' | 'waiting' | 'bonking' | 'opening'
+    currentDoorIdx: 0,
+    currentStageId: 0,
+    smoothWallHeight: 1.0,
+
+    // First-person camera state
+    posX: 1.8,
+    posY: CENTER_Y,
+    dirX: 1.0,
+    dirY: 0.0,
+    yaw: 0,
+    targetYaw: 0,
+    peekY: 0,
+    walkBobPhase: 0,
+    camZ: 0.5,
+    horizonShift: 0,
+    shakeX: 0,
+    shakeY: 0,
+    shakeTimer: 0,
+    stepSoundAccum: 0,
+
+    // Approach / bonk / opening animation timers
+    stateTimer: 0,
+    idleAtDoorTime: 0,
+    bonkLunge: 0,
+
+    // Accumulation #1: Opened Doors Parade
+    openedHistory: [], // Array of { stageId, kind, clean, action }
+    cleanChain: 0,
+    bestChain: 0,
+
+    // Accumulation #2: Bonked Nose Redness & Physics
+    noseBonks: 0,
+    noseRedness: 0,     // Smoothly interpolates upward with noseBonks
+    noseSquash: 0,      // Instant squash impulse on bonk
+    noseSquashVel: 0,
+    noseWobble: 0,
+    noseStars: [],      // Cute orbiting / bursting cartoon stars
+
+    // Celebration & feedback flashes
+    lightFlood: 0,
+    stageFlash: 0,
+
+    // Live touch/mouse drag preview state
+    dragActive: false,
+    dragStartX: 0,
+    dragStartY: 0,
+    dragCurX: 0,
+    dragCurY: 0,
+    dragTriggered: false,
+
+    // Input button rects (Fixed UI #2 sound toggle)
+    soundBtnRect: { x: 0, y: 0, r: 24 }
+  };
+
+  function initDustMotes() {
+    World.dustMotes = [];
+    for (let i = 0; i < 32; i++) {
+      World.dustMotes.push({
+        x: Game.posX + 0.8 + Math.random() * 14,
+        y: CENTER_Y + (Math.random() - 0.5) * 2.2,
+        z: 0.15 + Math.random() * 0.95,
+        vx: (Math.random() - 0.5) * 0.12,
+        vy: (Math.random() - 0.5) * 0.10,
+        vz: 0.04 + Math.random() * 0.08,
+        phase: Math.random() * Math.PI * 2,
+        size: 0.025 + Math.random() * 0.03
+      });
+    }
+  }
+
+  function spawnDoorConfetti(door, isGrand) {
+    const count = isGrand ? 56 : 28;
+    const colors = [
+      [255, 224, 102],
+      [255, 134, 110],
+      [118, 228, 212],
+      [255, 248, 210],
+      [146, 198, 255]
+    ];
+    for (let i = 0; i < count; i++) {
+      const col = colors[i % colors.length];
+      World.confetti.push({
+        x: door.x + 0.65 + (Math.random() - 0.5) * 0.5,
+        y: CENTER_Y + (Math.random() - 0.5) * 0.9,
+        z: 0.45 + Math.random() * 0.55,
+        vx: -0.9 - Math.random() * 1.4,
+        vy: (Math.random() - 0.5) * 1.6,
+        vz: 0.6 + Math.random() * 1.5,
+        life: 1.0 + Math.random() * 0.8,
+        maxLife: 1.8,
+        color: col,
+        size: isGrand ? 0.065 : 0.048,
+        spin: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function spawnNoseBonkStars() {
+    for (let i = 0; i < 9; i++) {
+      const ang = -Math.PI * 0.12 - Math.random() * Math.PI * 0.76;
+      const spd = 130 + Math.random() * 180;
+      Game.noseStars.push({
+        x: (Math.random() - 0.5) * 24,
+        y: -18 + (Math.random() - 0.5) * 10,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 0.75 + Math.random() * 0.35,
+        maxLife: 1.0,
+        rot: Math.random() * Math.PI * 2,
+        rotSpd: (Math.random() - 0.5) * 10,
+        size: 7 + Math.random() * 6,
+        color: i % 2 === 0 ? '#ffe46b' : '#ff8a80'
+      });
+    }
+  }
+
+  // Trigger Push or Pull attempt on the current door!
+  function attemptDoorAction(chosenAction) {
+    AudioEngine.ensure();
+    const door = World.doors[Game.currentDoorIdx];
+    if (!door || door.opened) return;
+
+    // Allow responsive input during waiting, late approaching, or mid-bonk recovery!
+    if (Game.state === 'opening') return;
+    if (Game.state === 'approaching') {
+      const stopX = door.x - 1.05;
+      if (Game.posX < stopX - 1.1) return; // Still too far away
+    }
+
+    Game.idleAtDoorTime = 0;
+
+    if (chosenAction === door.action) {
+      // CORRECT! Smooth glorious opening!
+      const wasClean = door.bonksOnThisDoor === 0;
+      openCurrentDoor(door, wasClean, false);
+    } else {
+      // WRONG! Comedic nose bonk — BUT door still cracks open slightly & handle glows HUGE!
+      door.bonksOnThisDoor++;
+      Game.noseBonks++;
+      Game.cleanChain = 0;
+
+      // Door cracks open progressively so EVERY interaction guarantees forward progress!
+      door.targetOpen = Math.min(1.0, door.bonksOnThisDoor * 0.34);
+      door.rattlePhase = 0;
+      door.rattleAmp = 0.095;
+      door.clueGlow = 1.0;
+
+      // Nose physics & camera bonk recoil
+      Game.noseSquash = 1.0;
+      Game.noseSquashVel = 0;
+      Game.noseWobble = 1.0;
+      Game.shakeTimer = 0.38;
+      Game.state = 'bonking';
+      Game.stateTimer = 0;
+      spawnNoseBonkStars();
+      AudioEngine.playBonk(Game.noseBonks);
+
+      // On 3rd bonk, the door comically pops all the way open anyway!
+      if (door.bonksOnThisDoor >= 3) {
+        openCurrentDoor(door, false, true);
+      }
+    }
+  }
+
+  function openCurrentDoor(door, wasClean, wasForced) {
+    door.opened = true;
+    door.cleanOpen = wasClean;
+    door.targetOpen = 1.0;
+    door.clueGlow = 0.5;
+
+    if (wasClean) {
+      Game.cleanChain++;
+      if (Game.cleanChain > Game.bestChain) Game.bestChain = Game.cleanChain;
+    }
+
+    Game.openedHistory.push({
+      stageId: door.stageId,
+      kind: door.kind,
+      clean: wasClean,
+      action: door.action
+    });
+
+    Game.state = 'opening';
+    Game.stateTimer = 0;
+    Game.lightFlood = door.stageId === 3 ? 1.0 : 0.65;
+
+    AudioEngine.playDoorOpen(door.stageId, Game.cleanChain, wasForced);
+    spawnDoorConfetti(door, door.stageId === 3 || Game.cleanChain >= 3);
+
+    // Check if next door enters a brand-new stage!
+    const nextStage = getStageIndexForDoor(Game.currentDoorIdx + 1);
+    if (nextStage > Game.currentStageId) {
+      Game.stageFlash = 1.0;
+      setTimeout(() => AudioEngine.playStageFanfare(), 340);
+    }
+  }
+
+  function updateGame(dt) {
+    Game.time += dt;
+    ensureCorridorAhead(Game.posX);
+
+    const door = World.doors[Game.currentDoorIdx];
+    const stage = STAGES[door.stageId];
+    Game.currentStageId = door.stageId;
+    Game.smoothWallHeight += (stage.wallHeight - Game.smoothWallHeight) * Math.min(1, dt * 3.5);
+
+    // Smooth door opening & rattle physics for nearby doors
+    const startIdx = Math.max(0, Game.currentDoorIdx - 2);
+    const endIdx = Math.min(World.doors.length - 1, Game.currentDoorIdx + 3);
+    for (let i = startIdx; i <= endIdx; i++) {
+      const d = World.doors[i];
+      const openSpeed = d.opened ? (d.stageId === 3 ? 3.2 : 5.4) : 7.0;
+      d.openProgress += (d.targetOpen - d.openProgress) * Math.min(1, dt * openSpeed);
+      if (d.rattleAmp > 0.001) {
+        d.rattlePhase += dt * 42;
+        d.rattleAmp *= Math.exp(-dt * 8.5);
+      } else {
+        d.rattleAmp = 0;
+      }
+      if (d.clueGlow > 0) {
+        d.clueGlow = Math.max(0, d.clueGlow - dt * 0.28);
+      }
+    }
+
+    // Camera movement state machine
+    const stopDist = door.kind === 'gate' ? 1.72 : door.kind === 'revolving' ? 1.62 : 1.38;
+    const stopX = (door.x + 0.5) - stopDist;
+    let isWalking = false;
+
+    if (Game.state === 'approaching') {
+      const speed = 3.2 + Math.min(1.6, Game.cleanChain * 0.28);
+      const dx = stopX - Game.posX;
+      if (dx > 0.03) {
+        const step = Math.min(dx, speed * dt);
+        Game.posX += step;
+        Game.posY += (CENTER_Y + Game.peekY - Game.posY) * Math.min(1, dt * 6);
+        isWalking = true;
+      } else {
+        Game.posX = stopX;
+        Game.state = 'waiting';
+        Game.stateTimer = 0;
+        Game.idleAtDoorTime = 0;
+      }
+    } else if (Game.state === 'waiting') {
+      Game.idleAtDoorTime += dt;
+      // Gentle living breathing & drag-lean preview
+      let leanX = 0;
+      if (Game.dragActive && !Game.dragTriggered) {
+        const dy = Game.dragCurY - Game.dragStartY;
+        leanX = Math.max(-0.14, Math.min(0.14, -dy * 0.0022));
+      }
+      const targetX = stopX + leanX;
+      Game.posX += (targetX - Game.posX) * Math.min(1, dt * 10);
+      Game.posY += (CENTER_Y + Game.peekY - Game.posY) * Math.min(1, dt * 6);
+    } else if (Game.state === 'bonking') {
+      Game.stateTimer += dt;
+      // Quick comical forward lunge into the door, then bounce back!
+      const t = Game.stateTimer;
+      const lunge = t < 0.09 ? (t / 0.09) * 0.42 : Math.max(0, (1 - (t - 0.09) / 0.26)) * 0.42;
+      Game.posX = stopX + lunge;
+      Game.posY += (CENTER_Y + Game.peekY - Game.posY) * Math.min(1, dt * 8);
+      if (t >= 0.36) {
+        Game.state = 'waiting';
+        Game.stateTimer = 0;
+      }
+    } else if (Game.state === 'opening') {
+      Game.stateTimer += dt;
+      const pullWait = door.action === 'pull' ? 0.26 : 0.14;
+      const passTargetX = door.x + 1.55;
+
+      if (Game.stateTimer < pullWait) {
+        // If pulling door toward you, take a graceful tiny step back/aside as the door swings past!
+        const backOff = door.action === 'pull' ? -0.32 : 0.06;
+        const sideStep = (door.action === 'pull' && door.kind === 'single') ? -door.hingeSide * 0.18 : 0;
+        Game.posX += (stopX + backOff - Game.posX) * Math.min(1, dt * 9);
+        Game.posY += (CENTER_Y + sideStep - Game.posY) * Math.min(1, dt * 8);
+      } else {
+        // Stride smoothly through the opened doorway into the next room!
+        const strideSpeed = 3.6 + Math.min(1.8, Game.cleanChain * 0.3);
+        const dx = passTargetX - Game.posX;
+        if (dx > 0.04) {
+          Game.posX += Math.min(dx, strideSpeed * dt);
+          // For revolving door, arc playfully around the central brass spindle!
+          let targetY = CENTER_Y + Game.peekY;
+          if (door.kind === 'revolving') {
+            const p = Math.max(0, Math.min(1, (Game.posX - (door.x - 0.4)) / 1.8));
+            const sideDir = door.action === 'push' ? 1 : -1;
+            targetY = CENTER_Y + sideDir * Math.sin(p * Math.PI) * 0.30;
+          }
+          Game.posY += (targetY - Game.posY) * Math.min(1, dt * 7);
+          isWalking = true;
+        } else {
+          // Advance to next door!
+          Game.currentDoorIdx++;
+          Game.state = 'approaching';
+          Game.stateTimer = 0;
+        }
+      }
+    }
+
+    // Living camera motion: walk bob + idle breathing + bonk shake
+    if (isWalking) {
+      const bobFreq = 9.5 + Math.min(2.5, Game.cleanChain * 0.4);
+      Game.walkBobPhase += dt * bobFreq;
+      Game.stepSoundAccum += dt * bobFreq;
+      if (Game.stepSoundAccum >= Math.PI) {
+        Game.stepSoundAccum -= Math.PI;
+        AudioEngine.playFootstep(Game.currentStageId);
+      }
+    } else {
+      Game.walkBobPhase += dt * 1.9;
+    }
+
+    const bobAmp = isWalking ? 0.036 : 0.009;
+    Game.camZ = 0.50 + Math.sin(Game.walkBobPhase) * bobAmp;
+
+    // Gentle living yaw sway + keyboard peek
+    const sway = Math.sin(Game.time * 0.85) * 0.016 + (isWalking ? Math.cos(Game.walkBobPhase * 0.5) * 0.012 : 0);
+    Game.yaw += (Game.targetYaw + sway - Game.yaw) * Math.min(1, dt * 7);
+    Game.dirX = Math.cos(Game.yaw);
+    Game.dirY = Math.sin(Game.yaw);
+
+    // Bonk camera wobble
+    if (Game.shakeTimer > 0) {
+      Game.shakeTimer = Math.max(0, Game.shakeTimer - dt);
+      const s = Game.shakeTimer / 0.38;
+      Game.shakeX = Math.sin(Game.time * 58) * s * 14;
+      Game.shakeY = Math.cos(Game.time * 47) * s * 12;
+      Game.horizonShift = Math.sin(Game.time * 42) * s * 16;
+    } else {
+      Game.shakeX = 0;
+      Game.shakeY = 0;
+      Game.horizonShift *= Math.exp(-dt * 12);
+    }
+
+    // Smooth nose redness & bouncy jelly squash-stretch physics
+    const targetRed = Math.min(1.0, Game.noseBonks / 8.0);
+    Game.noseRedness += (targetRed - Game.noseRedness) * Math.min(1, dt * 5);
+    const springF = -Game.noseSquash * 180 - Game.noseSquashVel * 12;
+    Game.noseSquashVel += springF * dt;
+    Game.noseSquash += Game.noseSquashVel * dt;
+    if (Game.noseWobble > 0) Game.noseWobble = Math.max(0, Game.noseWobble - dt * 1.4);
+
+    // Update nose bonk stars
+    for (let i = Game.noseStars.length - 1; i >= 0; i--) {
+      const st = Game.noseStars[i];
+      st.x += st.vx * dt;
+      st.y += st.vy * dt;
+      st.vy += 320 * dt;
+      st.rot += st.rotSpd * dt;
+      st.life -= dt;
+      if (st.life <= 0) Game.noseStars.splice(i, 1);
+    }
+
+    // Update floating 3D dust motes (world stays alive even with zero input!)
+    for (const m of World.dustMotes) {
+      m.x += m.vx * dt;
+      m.y += (m.vy + Math.sin(Game.time * 0.9 + m.phase) * 0.06) * dt;
+      m.z += Math.sin(Game.time * 1.3 + m.phase) * 0.04 * dt;
+      if (m.x < Game.posX + 0.3) m.x = Game.posX + 12 + Math.random() * 4;
+      if (m.x > Game.posX + 16) m.x = Game.posX + 1 + Math.random() * 3;
+      if (m.z < 0.12) m.z = 0.95;
+      if (m.z > 1.15) m.z = 0.20;
+    }
+
+    // Update 3D celebration confetti
+    for (let i = World.confetti.length - 1; i >= 0; i--) {
+      const c = World.confetti[i];
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.z += c.vz * dt;
+      c.vz -= 2.2 * dt;
+      c.vx *= Math.exp(-dt * 1.4);
+      c.spin += dt * 7;
+      c.life -= dt;
+      if (c.life <= 0 || c.z < 0.02) World.confetti.splice(i, 1);
+    }
+
+    if (Game.lightFlood > 0) Game.lightFlood = Math.max(0, Game.lightFlood - dt * 1.5);
+    if (Game.stageFlash > 0) Game.stageFlash = Math.max(0, Game.stageFlash - dt * 0.9);
+  }
+
+  // =========================================================================
+  // 6. CORE DDA RAYCASTING + ANALYTICAL DOOR INTERSECTION + FLOOR/CEILING + Z-BUFFER SPRITES
+  // =========================================================================
+  const mainCanvas = document.getElementById('gameCanvas');
+  const mainCtx = mainCanvas.getContext('2d');
+
+  // Offscreen pixel buffer for genuine column-by-column DDA raycasting
+  const bufCanvas = document.createElement('canvas');
+  const bufCtx = bufCanvas.getContext('2d');
+  let renderW = 480;
+  let renderH = 270;
+  let frameImg = null;
+  let frameU32 = null;
+  let zBuffer = new Float32Array(renderW);
+
+  function resizeViewport() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    mainCanvas.width = Math.max(1, Math.floor(vw * dpr));
+    mainCanvas.height = Math.max(1, Math.floor(vh * dpr));
+    mainCanvas.style.width = vw + 'px';
+    mainCanvas.style.height = vh + 'px';
+
+    // Keep internal raycast resolution crisp & fast (~500 rays horizontally, matching exact aspect)
+    const aspect = vw / Math.max(1, vh);
+    renderW = Math.max(360, Math.min(540, Math.round(500)));
+    renderH = Math.max(220, Math.min(380, Math.round(renderW / Math.max(0.7, aspect))));
+    bufCanvas.width = renderW;
+    bufCanvas.height = renderH;
+    frameImg = bufCtx.createImageData(renderW, renderH);
+    frameU32 = new Uint32Array(frameImg.data.buffer);
+    zBuffer = new Float32Array(renderW);
+
+    // Position Fixed UI #2 (Top-Right Sound Toggle)
+    Game.soundBtnRect = { x: vw - 38, y: 36, r: 22 };
+  }
+
+  // Pack RGBA into little-endian Uint32 with distance fog & warm lantern lighting
+  function shadePixel(packed, lightFactor, fogAmt, fogR, fogG, fogB) {
+    let r = (packed & 255) * lightFactor;
+    let g = ((packed >>> 8) & 255) * lightFactor;
+    let b = ((packed >>> 16) & 255) * lightFactor;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    const inv = 1 - fogAmt;
+    const fr = (r * inv + fogR * fogAmt) | 0;
+    const fg = (g * inv + fogG * fogAmt) | 0;
+    const fb = (b * inv + fogB * fogAmt) | 0;
+    return (255 << 24) | (fb << 16) | (fg << 8) | fr;
+  }
+
+  function blendPixel(dstPacked, srcPacked, alphaNorm, lightFactor, fogAmt, fogR, fogG, fogB) {
+    const shadedSrc = shadePixel(srcPacked, lightFactor, fogAmt, fogR, fogG, fogB);
+    const sr = shadedSrc & 255;
+    const sg = (shadedSrc >>> 8) & 255;
+    const sb = (shadedSrc >>> 16) & 255;
+    const dr = dstPacked & 255;
+    const dg = (dstPacked >>> 8) & 255;
+    const db = (dstPacked >>> 16) & 255;
+    const inv = 1 - alphaNorm;
+    const or = (sr * alphaNorm + dr * inv) | 0;
+    const og = (sg * alphaNorm + dg * inv) | 0;
+    const ob = (sb * alphaNorm + db * inv) | 0;
+    return (255 << 24) | (ob << 16) | (og << 8) | or;
+  }
+
+  // Exact camera basis helper (1:1 aspect-correct fisheye-free projection!)
+  function getCameraBasis() {
+    const projScale = renderH * 0.92;
+    const planeLen = renderW / (2 * projScale);
+    const planeX = -Game.dirY * planeLen;
+    const planeY = Game.dirX * planeLen;
+    const horizon = (renderH * 0.5) + Game.horizonShift * (renderH / Math.max(1, window.innerHeight));
+    return { projScale, planeLen, planeX, planeY, horizon };
+  }
+
+  // Project a 3D world point (wx, wy, wz) to main viewport CSS coordinates
+  function projectWorldToScreen(wx, wy, wz, cam, vw, vh) {
+    const rx = wx - Game.posX;
+    const ry = wy - Game.posY;
+    const invDet = 1.0 / (cam.planeX * Game.dirY - Game.dirX * cam.planeY);
+    const transformX = invDet * (Game.dirY * rx - Game.dirX * ry);
+    const transformY = invDet * (-cam.planeY * rx + cam.planeX * ry);
+    if (transformY <= 0.08) return null;
+    const bx = (renderW * 0.5) * (1 + transformX / transformY);
+    const by = cam.horizon - ((wz - Game.camZ) * cam.projScale) / transformY;
+    const scale = (cam.projScale / transformY) * (vh / renderH);
+    return {
+      x: (bx / renderW) * vw,
+      y: (by / renderH) * vh,
+      depth: transformY,
+      scale
+    };
+  }
+
+  // MAIN DDA RAYCASTER RENDERER
+  function renderRaycastWorld(cam) {
+    const posX = Game.posX;
+    const posY = Game.posY;
+    const dirX = Game.dirX;
+    const dirY = Game.dirY;
+    const planeX = cam.planeX;
+    const planeY = cam.planeY;
+    const projScale = cam.projScale;
+    const horizon = cam.horizon;
+    const camZ = Game.camZ;
+
+    const activeStage = STAGES[Game.currentStageId];
+    const [fogR, fogG, fogB] = activeStage.fogColor;
+    const flicker = 1.0 + Math.sin(Game.time * 5.2) * 0.025 + Math.sin(Game.time * 11.7) * 0.012;
+    const floodBoost = 1.0 + Game.lightFlood * 0.35;
+
+    // -----------------------------------------------------------------------
+    // PASS A: Perspective Floor & Ceiling Casting (row-by-row exact depth)
+    // -----------------------------------------------------------------------
+    const rayDirX0 = dirX - planeX;
+    const rayDirY0 = dirY - planeY;
+    const rayDirX1 = dirX + planeX;
+    const rayDirY1 = dirY + planeY;
+    const dRayX = (rayDirX1 - rayDirX0) / renderW;
+    const dRayY = (rayDirY1 - rayDirY0) / renderW;
+
+    const hInt = Math.max(1, Math.min(renderH - 2, horizon | 0));
+    const ceilZ = Game.smoothWallHeight - camZ;
+
+    // Ceiling rows (y = 0 .. hInt - 1)
+    for (let y = 0; y < hInt; y++) {
+      const p = horizon - y;
+      if (p < 0.4) continue;
+      const rowDist = (ceilZ * projScale) / p;
+      const fogAmt = Math.min(0.94, rowDist / 19.0);
+      const light = Math.max(0.32, 1.05 - rowDist * 0.045) * activeStage.ambientLight * flicker;
+      let fx = posX + rowDist * rayDirX0;
+      let fy = posY + rowDist * rayDirY0;
+      const stepX = rowDist * dRayX;
+      const stepY = rowDist * dRayY;
+      const rowOffset = y * renderW;
+
+      for (let x = 0; x < renderW; x++) {
+        const cellX = fx | 0;
+        const stId = getCellStageId(cellX);
+        const tex = Textures.ceilings[stId].data;
+        const tx = ((fx * TEX_SIZE) | 0) & (TEX_SIZE - 1);
+        const ty = ((fy * TEX_SIZE) | 0) & (TEX_SIZE - 1);
+        frameU32[rowOffset + x] = shadePixel(tex[(ty << 6) | tx], light, fogAmt, fogR, fogG, fogB);
+        fx += stepX;
+        fy += stepY;
+      }
+    }
+
+    // Floor rows (y = hInt .. renderH - 1)
+    for (let y = hInt; y < renderH; y++) {
+      const p = y - horizon;
+      if (p < 0.4) {
+        const rowOffset = y * renderW;
+        const fill = (255 << 24) | (fogB << 16) | (fogG << 8) | fogR;
+        for (let x = 0; x < renderW; x++) frameU32[rowOffset + x] = fill;
+        continue;
+      }
+      const rowDist = (camZ * projScale) / p;
+      const fogAmt = Math.min(0.94, rowDist / 19.0);
+      const light = Math.max(0.36, 1.12 - rowDist * 0.042) * activeStage.ambientLight * flicker * floodBoost;
+      let fx = posX + rowDist * rayDirX0;
+      let fy = posY + rowDist * rayDirY0;
+      const stepX = rowDist * dRayX;
+      const stepY = rowDist * dRayY;
+      const rowOffset = y * renderW;
+
+      for (let x = 0; x < renderW; x++) {
+        const cellX = fx | 0;
+        const stId = getCellStageId(cellX);
+        const tex = Textures.floors[stId].data;
+        const tx = ((fx * TEX_SIZE) | 0) & (TEX_SIZE - 1);
+        const ty = ((fy * TEX_SIZE) | 0) & (TEX_SIZE - 1);
+        frameU32[rowOffset + x] = shadePixel(tex[(ty << 6) | tx], light, fogAmt, fogR, fogG, fogB);
+        fx += stepX;
+        fy += stepY;
+      }
+    }
+
+    // Collect line segments for nearby animated doors (current - 1 .. current + 3)
+    const nearbyDoorSegs = [];
+    const dStart = Math.max(0, Game.currentDoorIdx - 1);
+    const dEnd = Math.min(World.doors.length - 1, Game.currentDoorIdx + 3);
+    for (let i = dStart; i <= dEnd; i++) {
+      const segs = getDoorSegments(World.doors[i]);
+      for (let k = 0; k < segs.length; k++) nearbyDoorSegs.push(segs[k]);
+    }
+
+    // Reusable per-column hit list for transparent/opaque door segments
+    const colHits = [];
+
+    // -----------------------------------------------------------------------
+    // PASS B: DDA Vertical-Column Wall Raycasting + Analytical Door Segments
+    // -----------------------------------------------------------------------
+    for (let x = 0; x < renderW; x++) {
+      const cameraX = (2 * x) / renderW - 1;
+      const rayDirX = dirX + planeX * cameraX;
+      const rayDirY = dirY + planeY * cameraX;
+
+      let mapX = Math.floor(posX);
+      let mapY = Math.floor(posY);
+
+      const deltaDistX = rayDirX === 0 ? 1e30 : Math.abs(1 / rayDirX);
+      const deltaDistY = rayDirY === 0 ? 1e30 : Math.abs(1 / rayDirY);
+
+      let stepX, sideDistX;
+      if (rayDirX < 0) {
+        stepX = -1;
+        sideDistX = (posX - mapX) * deltaDistX;
+      } else {
+        stepX = 1;
+        sideDistX = (mapX + 1.0 - posX) * deltaDistX;
+      }
+
+      let stepY, sideDistY;
+      if (rayDirY < 0) {
+        stepY = -1;
+        sideDistY = (posY - mapY) * deltaDistY;
+      } else {
+        stepY = 1;
+        sideDistY = (mapY + 1.0 - posY) * deltaDistY;
+      }
+
+      // Standard DDA grid stepping loop
+      let hitCell = 0;
+      let side = 0;
+      let steps = 0;
+      const maxSteps = 26;
+      while (hitCell === 0 && steps < maxSteps) {
+        if (sideDistX < sideDistY) {
+          sideDistX += deltaDistX;
+          mapX += stepX;
+          side = 0;
+        } else {
+          sideDistY += deltaDistY;
+          mapY += stepY;
+          side = 1;
+        }
+        hitCell = getMapCell(mapX, mapY);
+        steps++;
+      }
+
+      // Exact fisheye-corrected perpendicular wall distance!
+      let perpWallDist;
+      if (hitCell === 0) {
+        perpWallDist = 24.0;
+      } else if (side === 0) {
+        perpWallDist = (sideDistX - deltaDistX);
+      } else {
+        perpWallDist = (sideDistY - deltaDistY);
+      }
+      if (perpWallDist < 0.05) perpWallDist = 0.05;
+
+      zBuffer[x] = perpWallDist;
+
+      // Draw opaque DDA wall strip
+      if (hitCell > 0) {
+        const cellStageId = getCellStageId(mapX);
+        const wHeight = STAGES[cellStageId].wallHeight;
+        const unitPx = projScale / perpWallDist;
+
+        const drawStartRaw = horizon - (wHeight - camZ) * unitPx;
+        const drawEndRaw = horizon + camZ * unitPx;
+        const drawStart = Math.max(0, Math.floor(drawStartRaw));
+        const drawEnd = Math.min(renderH - 1, Math.ceil(drawEndRaw));
+
+        let wallX;
+        if (side === 0) wallX = posY + perpWallDist * rayDirY;
+        else wallX = posX + perpWallDist * rayDirX;
+        wallX -= Math.floor(wallX);
+
+        let texX = (wallX * TEX_SIZE) | 0;
+        if ((side === 0 && rayDirX > 0) || (side === 1 && rayDirY < 0)) {
+          texX = TEX_SIZE - texX - 1;
+        }
+        texX &= (TEX_SIZE - 1);
+
+        const texData = (hitCell === 2 ? Textures.frames[cellStageId] : Textures.walls[cellStageId]).data;
+        const fogAmt = Math.min(0.94, perpWallDist / 19.0);
+        const sideShade = side === 1 ? 0.88 : 1.04;
+        const light = Math.max(0.32, (1.12 - perpWallDist * 0.04)) * sideShade * activeStage.ambientLight * flicker * floodBoost;
+
+        const spanPx = Math.max(1, drawEndRaw - drawStartRaw);
+        const texStep = TEX_SIZE / spanPx;
+        let texPos = (drawStart - drawStartRaw) * texStep;
+
+        for (let y = drawStart; y <= drawEnd; y++) {
+          const texY = Math.min(TEX_SIZE - 1, Math.max(0, texPos | 0));
+          texPos += texStep;
+          frameU32[y * renderW + x] = shadePixel(texData[(texY << 6) | texX], light, fogAmt, fogR, fogG, fogB);
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // PASS C: Analytical Ray vs Animated Door Segments (Zero Fisheye!)
+      // ---------------------------------------------------------------------
+      colHits.length = 0;
+      for (let i = 0; i < nearbyDoorSegs.length; i++) {
+        const seg = nearbyDoorSegs[i];
+        const sx = seg.bx - seg.ax;
+        const sy = seg.by - seg.ay;
+        const denom = rayDirX * sy - rayDirY * sx;
+        if (denom > -1e-7 && denom < 1e-7) continue;
+        const rx = seg.ax - posX;
+        const ry = seg.ay - posY;
+        const t = (rx * sy - ry * sx) / denom;
+        if (t <= 0.06 || t >= perpWallDist) continue;
+        const u = (rx * rayDirY - ry * rayDirX) / denom;
+        if (u < 0 || u > 1) continue;
+        colHits.push({ t, u, seg });
+      }
+
+      if (colHits.length > 0) {
+        // Sort farthest-to-nearest so painter's compositing handles glass over opaque doors!
+        if (colHits.length > 1) {
+          colHits.sort((a, b) => b.t - a.t);
+        }
+
+        for (let h = 0; h < colHits.length; h++) {
+          const hit = colHits[h];
+          const seg = hit.seg;
+          const dist = hit.t;
+          const texObj = seg.tex;
+          const tSize = texObj.size;
+          const uMapped = seg.flipU ? (1 - hit.u) : hit.u;
+          const texX = Math.min(tSize - 1, Math.max(0, (uMapped * tSize) | 0));
+
+          const unitPx = projScale / dist;
+          const drawStartRaw = horizon - (seg.wallHeight - camZ) * unitPx;
+          const drawEndRaw = horizon + camZ * unitPx;
+          const drawStart = Math.max(0, Math.floor(drawStartRaw));
+          const drawEnd = Math.min(renderH - 1, Math.ceil(drawEndRaw));
+
+          const fogAmt = Math.min(0.92, dist / 19.0);
+          // Subtle extra brightness on the active door + clue glow pulse!
+          const glowBoost = (seg.door && seg.door.clueGlow > 0) ? (1.0 + seg.door.clueGlow * 0.25) : 1.0;
+          const light = Math.max(0.38, 1.15 - dist * 0.036) * activeStage.ambientLight * glowBoost;
+
+          const spanPx = Math.max(1, drawEndRaw - drawStartRaw);
+          const texStep = tSize / spanPx;
+          let texPos = (drawStart - drawStartRaw) * texStep;
+
+          const tData = texObj.data;
+          const tAlpha = texObj.alpha;
+
+          if (!seg.isGlass) {
+            // Fast opaque door strip + update Z-buffer so sprites behind door are occluded!
+            if (dist < zBuffer[x]) zBuffer[x] = dist;
+            for (let y = drawStart; y <= drawEnd; y++) {
+              const texY = Math.min(tSize - 1, Math.max(0, texPos | 0));
+              texPos += texStep;
+              const idx = texY * tSize + texX;
+              frameU32[y * renderW + x] = shadePixel(tData[idx], light, fogAmt, fogR, fogG, fogB);
+            }
+          } else {
+            // Translucent glass + solid brass frame compositing!
+            for (let y = drawStart; y <= drawEnd; y++) {
+              const texY = Math.min(tSize - 1, Math.max(0, texPos | 0));
+              texPos += texStep;
+              const idx = texY * tSize + texX;
+              const a = tAlpha[idx];
+              if (a === 0) continue;
+              const pIdx = y * renderW + x;
+              if (a >= 245) {
+                frameU32[pIdx] = shadePixel(tData[idx], light, fogAmt, fogR, fogG, fogB);
+                if (dist < zBuffer[x]) zBuffer[x] = dist;
+              } else {
+                frameU32[pIdx] = blendPixel(frameU32[pIdx], tData[idx], a / 255, light, fogAmt, fogR, fogG, fogB);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // PASS D: 1D Z-Buffer Depth-Sorted 3D Sprites (Lanterns, Dust, Confetti)
+    // -----------------------------------------------------------------------
+    const sprites = [];
+    for (let i = 0; i < World.lanterns.length; i++) {
+      const l = World.lanterns[i];
+      const dx = l.x - posX;
+      if (dx < -0.5 || dx > 16) continue;
+      sprites.push({ kind: 'lantern', x: l.x, y: l.y, z: l.z, phase: l.phase, stageId: l.stageId });
+    }
+    for (let i = 0; i < World.dustMotes.length; i++) {
+      const m = World.dustMotes[i];
+      sprites.push({ kind: 'dust', x: m.x, y: m.y, z: m.z, size: m.size, phase: m.phase });
+    }
+    for (let i = 0; i < World.confetti.length; i++) {
+      const c = World.confetti[i];
+      sprites.push({ kind: 'confetti', x: c.x, y: c.y, z: c.z, size: c.size, color: c.color, spin: c.spin, life: c.life });
+    }
+
+    const invDet = 1.0 / (planeX * dirY - dirX * planeY);
+    for (let i = 0; i < sprites.length; i++) {
+      const sp = sprites[i];
+      const rx = sp.x - posX;
+      const ry = sp.y - posY;
+      sp.ty = invDet * (-planeY * rx + planeX * ry);
+      sp.tx = invDet * (dirY * rx - dirX * ry);
+    }
+    sprites.sort((a, b) => b.ty - a.ty);
+
+    for (let i = 0; i < sprites.length; i++) {
+      const sp = sprites[i];
+      if (sp.ty <= 0.14 || sp.ty > 17) continue;
+
+      const sx = ((renderW * 0.5) * (1 + sp.tx / sp.ty)) | 0;
+      const sy = (horizon - ((sp.z - camZ) * projScale) / sp.ty) | 0;
+      const unitPx = projScale / sp.ty;
+
+      if (sp.kind === 'lantern') {
+        const pulse = 0.92 + Math.sin(Game.time * 4.5 + sp.phase) * 0.08;
+        const rad = Math.max(2, Math.min(34, (unitPx * 0.14 * pulse) | 0));
+        const r2 = rad * rad;
+        const x0 = Math.max(0, sx - rad);
+        const x1 = Math.min(renderW - 1, sx + rad);
+        const y0 = Math.max(0, sy - rad);
+        const y1 = Math.min(renderH - 1, sy + rad);
+        const tint = STAGES[sp.stageId].lightTint;
+
+        for (let px = x0; px <= x1; px++) {
+          if (sp.ty >= zBuffer[px] + 0.18) continue;
+          const dx = px - sx;
+          for (let py = y0; py <= y1; py++) {
+            const dy = py - sy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > r2) continue;
+            const f = 1 - Math.sqrt(d2) / rad;
+            const intensity = f * f * 0.72;
+            const idx = py * renderW + px;
+            const dst = frameU32[idx];
+            const nr = Math.min(255, ((dst & 255) + tint[0] * intensity) | 0);
+            const ng = Math.min(255, (((dst >>> 8) & 255) + tint[1] * intensity) | 0);
+            const nb = Math.min(255, (((dst >>> 16) & 255) + tint[2] * intensity) | 0);
+            frameU32[idx] = (255 << 24) | (nb << 16) | (ng << 8) | nr;
+          }
+        }
+      } else if (sp.kind === 'dust') {
+        const rad = Math.max(1, Math.min(4, (unitPx * sp.size) | 0));
+        if (sx < 0 || sx >= renderW || sy < 0 || sy >= renderH) continue;
+        if (sp.ty >= zBuffer[sx]) continue;
+        const alpha = 0.28 + Math.sin(Game.time * 2.2 + sp.phase) * 0.14;
+        for (let px = Math.max(0, sx - rad); px <= Math.min(renderW - 1, sx + rad); px++) {
+          if (sp.ty >= zBuffer[px]) continue;
+          for (let py = Math.max(0, sy - rad); py <= Math.min(renderH - 1, sy + rad); py++) {
+            const idx = py * renderW + px;
+            const dst = frameU32[idx];
+            const nr = Math.min(255, ((dst & 255) + 255 * alpha) | 0);
+            const ng = Math.min(255, (((dst >>> 8) & 255) + 235 * alpha) | 0);
+            const nb = Math.min(255, (((dst >>> 16) & 255) + 185 * alpha) | 0);
+            frameU32[idx] = (255 << 24) | (nb << 16) | (ng << 8) | nr;
+          }
+        }
+      } else if (sp.kind === 'confetti') {
+        const rad = Math.max(2, Math.min(10, (unitPx * sp.size) | 0));
+        const rx = Math.max(1, (rad * (0.4 + 0.6 * Math.abs(Math.cos(sp.spin)))) | 0);
+        const ry = Math.max(1, (rad * (0.4 + 0.6 * Math.abs(Math.sin(sp.spin)))) | 0);
+        const col = (255 << 24) | (sp.color[2] << 16) | (sp.color[1] << 8) | sp.color[0];
+        for (let px = Math.max(0, sx - rx); px <= Math.min(renderW - 1, sx + rx); px++) {
+          if (sp.ty >= zBuffer[px]) continue;
+          for (let py = Math.max(0, sy - ry); py <= Math.min(renderH - 1, sy + ry); py++) {
+            frameU32[py * renderW + px] = col;
+          }
+        }
+      }
+    }
+
+    bufCtx.putImageData(frameImg, 0, 0);
+  }
+
+  // =========================================================================
+  // 7. HIGH-DPI DIEGETIC OVERLAYS, FIRST-PERSON NOSE, & 2 FIXED UI WIDGETS
+  // =========================================================================
+  function renderScreenOverlays(cam) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const ctx = mainCtx;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // 1) Blit DDA raycast buffer cleanly to full viewport (with subtle bonk shake)
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(bufCanvas, Game.shakeX - 16, Game.shakeY - 16, vw + 32, vh + 32);
+
+    // 2) Warm golden light flood when a door swings open!
+    if (Game.lightFlood > 0.01) {
+      const gr = ctx.createRadialGradient(vw * 0.5, vh * 0.48, 10, vw * 0.5, vh * 0.48, Math.max(vw, vh) * 0.62);
+      gr.addColorStop(0, `rgba(255, 245, 200, ${Game.lightFlood * 0.42})`);
+      gr.addColorStop(1, 'rgba(255, 220, 140, 0)');
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, 0, vw, vh);
+    }
+
+    // 3) Subtle cozy architectural vignette
+    const vig = ctx.createRadialGradient(vw * 0.5, vh * 0.5, Math.min(vw, vh) * 0.38, vw * 0.5, vh * 0.5, Math.max(vw, vh) * 0.72);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(12, 8, 6, 0.34)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, vw, vh);
+
+    // 4) Diegetic Handle Glow + Clue Flare + Interactive World-Space Tap/Swipe Chevrons
+    const activeDoor = World.doors[Game.currentDoorIdx];
+    if (activeDoor && !activeDoor.opened) {
+      const hPos = getDoorHandleWorldPos(activeDoor);
+      const hp = projectWorldToScreen(hPos.x, hPos.y, hPos.z, cam, vw, vh);
+
+      if (hp && hp.depth < 6.5) {
+        // Constant living glint on the handle + MASSIVE radiating glow after a bonk!
+        const basePulse = 0.55 + 0.45 * Math.sin(Game.time * 3.4);
+        const clue = activeDoor.clueGlow;
+        const glowRadius = Math.max(24, hp.scale * (0.14 + clue * 0.34 + basePulse * 0.03));
+
+        const hg = ctx.createRadialGradient(hp.x, hp.y, 2, hp.x, hp.y, glowRadius);
+        const isPush = activeDoor.action === 'push';
+        if (clue > 0.05) {
+          // Huge bright clue aura on the handle!
+          hg.addColorStop(0, `rgba(255, 252, 210, ${0.88 * clue + 0.25})`);
+          hg.addColorStop(0.4, isPush ? `rgba(255, 165, 66, ${0.65 * clue})` : `rgba(88, 196, 255, ${0.65 * clue})`);
+          hg.addColorStop(1, 'rgba(255, 220, 120, 0)');
+        } else {
+          hg.addColorStop(0, `rgba(255, 248, 200, ${0.38 * basePulse})`);
+          hg.addColorStop(1, 'rgba(255, 220, 130, 0)');
+        }
+        ctx.fillStyle = hg;
+        ctx.beginPath();
+        ctx.arc(hp.x, hp.y, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Expanding ripple rings & directional hint arrow off the handle when clue is active!
+        if (clue > 0.05) {
+          const ringPhase = (Game.time * 2.2) % 1;
+          ctx.strokeStyle = isPush
+            ? `rgba(255, 190, 96, ${(1 - ringPhase) * clue * 0.9})`
+            : `rgba(120, 215, 255, ${(1 - ringPhase) * clue * 0.9})`;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(hp.x, hp.y, 18 + ringPhase * glowRadius * 1.15, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Gliding directional arrow right off the glowing handle (UP = push, DOWN = pull)
+          const dir = isPush ? -1 : 1;
+          const slide = ((Game.time * 2.4) % 1) * 44;
+          const ay = hp.y + dir * (22 + slide);
+          ctx.save();
+          ctx.globalAlpha = Math.sin(((Game.time * 2.4) % 1) * Math.PI) * Math.min(1, clue * 1.4);
+          ctx.fillStyle = isPush ? '#ffd27a' : '#94e2ff';
+          ctx.strokeStyle = '#301d10';
+          ctx.lineWidth = 2.5;
+          drawChevron(ctx, hp.x, ay, dir, 18);
+          drawChevron(ctx, hp.x, ay - dir * 13, dir, 14);
+          ctx.restore();
+        }
+
+        // Crisp twinkling 4-point star glint right on the brass handle
+        const glintScale = (6 + 5 * basePulse) * (1 + clue * 1.5);
+        drawFourPointStar(ctx, hp.x, hp.y, glintScale, `rgba(255, 253, 224, ${0.6 + clue * 0.4})`);
+      }
+
+      // Diegetic world-space tap/swipe interactive chevrons when waiting in front of the door
+      if (Game.state === 'waiting' || Game.state === 'bonking') {
+        const doorCenter = projectWorldToScreen(activeDoor.x + 0.5, CENTER_Y, STAGES[activeDoor.stageId].wallHeight * 0.52, cam, vw, vh);
+        if (doorCenter) {
+          const fade = Math.min(1, Game.idleAtDoorTime * 2.5 + 0.45);
+          const bob = Math.sin(Game.time * 3.2) * 5;
+          const offY = Math.min(vh * 0.27, Math.max(82, doorCenter.scale * 0.36));
+
+          // Upper interactive Push zone chevron (Push UP)
+          drawDiegeticZonePill(ctx, doorCenter.x, Math.max(88, doorCenter.y - offY - bob), -1, fade,
+            Game.dragActive && (Game.dragCurY < Game.dragStartY - 10));
+
+          // Lower interactive Pull zone chevron (Pull DOWN)
+          drawDiegeticZonePill(ctx, doorCenter.x, Math.min(vh - 125, doorCenter.y + offY + bob), 1, fade,
+            Game.dragActive && (Game.dragCurY > Game.dragStartY + 10));
+        }
+      }
+    }
+
+    // 5) Live elastic drag indicator line when player swipes/drags
+    if (Game.dragActive && !Game.dragTriggered) {
+      const dy = Game.dragCurY - Game.dragStartY;
+      if (Math.abs(dy) > 8) {
+        const dir = dy < 0 ? -1 : 1;
+        ctx.save();
+        ctx.strokeStyle = dir < 0 ? 'rgba(255, 198, 108, 0.85)' : 'rgba(122, 214, 255, 0.85)';
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(Game.dragStartX, Game.dragStartY);
+        ctx.lineTo(Game.dragStartX, Game.dragCurY);
+        ctx.stroke();
+        drawChevron(ctx, Game.dragStartX, Game.dragCurY, dir, 15);
+        ctx.restore();
+      }
+    }
+
+    // 6) Comedic Bonk Impact Lines around screen perimeter
+    if (Game.shakeTimer > 0.08) {
+      const a = Math.min(1, Game.shakeTimer / 0.38);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 232, 170, ${a * 0.55})`;
+      ctx.lineWidth = 3;
+      const cx = vw * 0.5, cy = vh * 0.5;
+      const rIn = Math.min(vw, vh) * 0.36;
+      const rOut = Math.max(vw, vh) * 0.64;
+      for (let i = 0; i < 14; i++) {
+        const ang = (i / 14) * Math.PI * 2 + 0.12;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * rIn, cy + Math.sin(ang) * rIn);
+        ctx.lineTo(cx + Math.cos(ang) * rOut, cy + Math.sin(ang) * rOut);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 7) First-Person Cartoon Nose at bottom-center (Accumulation #2: Nose Redness!)
+    drawFirstPersonNose(ctx, vw, vh);
+
+    // 8) FIXED UI #1 (Top-Left): Opened Doors Parade + Count
+    drawOpenedDoorsParadeUI(ctx);
+
+    // 9) FIXED UI #2 (Top-Right): Sound Toggle Button
+    drawSoundToggleUI(ctx);
+
+    ctx.restore();
+  }
+
+  function drawChevron(ctx, x, y, dir, size) {
+    ctx.beginPath();
+    ctx.moveTo(x - size, y - dir * size * 0.45);
+    ctx.lineTo(x, y + dir * size * 0.45);
+    ctx.lineTo(x + size, y - dir * size * 0.45);
+    ctx.lineTo(x + size * 0.62, y - dir * size * 0.72);
+    ctx.lineTo(x, y - dir * size * 0.08);
+    ctx.lineTo(x - size * 0.62, y - dir * size * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    if (ctx.lineWidth > 0) ctx.stroke();
+  }
+
+  function drawFourPointStar(ctx, x, y, r, color) {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rad = i % 2 === 0 ? r : r * 0.28;
+      const px = x + Math.cos(a) * rad;
+      const py = y + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawDiegeticZonePill(ctx, x, y, dir, alpha, highlighted) {
+    ctx.save();
+    ctx.globalAlpha = highlighted ? 0.96 : alpha * 0.68;
+    const r = highlighted ? 25 : 21;
+    ctx.fillStyle = highlighted
+      ? (dir < 0 ? 'rgba(232, 118, 42, 0.88)' : 'rgba(38, 134, 212, 0.88)')
+      : 'rgba(24, 17, 13, 0.42)';
+    ctx.strokeStyle = dir < 0 ? 'rgba(255, 206, 132, 0.85)' : 'rgba(148, 222, 255, 0.85)';
+    ctx.lineWidth = highlighted ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff9eb';
+    ctx.strokeStyle = 'transparent';
+    ctx.lineWidth = 0;
+    drawChevron(ctx, x, y + dir * 2, dir, 10);
+    ctx.restore();
+  }
+
+  function drawFirstPersonNose(ctx, vw, vh) {
+    const bobY = Math.sin(Game.walkBobPhase) * 6;
+    const wobbleX = Math.sin(Game.time * 28) * Game.noseWobble * 9;
+    const nx = vw * 0.5 + wobbleX - Game.peekY * 22;
+    const ny = vh - 12 + bobY;
+
+    const sqX = 1 + Game.noseSquash * 0.42;
+    const sqY = Math.max(0.55, 1 - Game.noseSquash * 0.34);
+    const red = Game.noseRedness; // 0 (warm peach) -> 1 (radiant cherry Rudolph!)
+
+    // Interpolate nose colors from healthy peach -> rosy pink -> cherry red -> glowing crimson
+    const rCol = Math.round(244 + red * 11);
+    const gCol = Math.round(190 - red * 155);
+    const bCol = Math.round(156 - red * 120);
+    const darkR = Math.round(202 + red * 10);
+    const darkG = Math.round(135 - red * 115);
+    const darkB = Math.round(104 - red * 86);
+
+    ctx.save();
+    ctx.translate(nx, ny);
+
+    // Radiant red glow aura once nose has been bonked 2+ times!
+    if (Game.noseBonks > 0) {
+      const auraR = 54 + red * 52 + Math.sin(Game.time * 5) * 4;
+      const ag = ctx.createRadialGradient(0, -18, 8, 0, -18, auraR);
+      ag.addColorStop(0, `rgba(255, 52, 62, ${0.14 + red * 0.42})`);
+      ag.addColorStop(1, 'rgba(255, 40, 50, 0)');
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(0, -18, auraR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Orbiting cute cartoon stars around a super-bonked nose (4+ bonks)
+    if (Game.noseBonks >= 4) {
+      const starCount = Math.min(4, Math.floor((Game.noseBonks - 2) / 2));
+      for (let i = 0; i < starCount; i++) {
+        const ang = Game.time * 2.6 + (i / starCount) * Math.PI * 2;
+        const ox = Math.cos(ang) * 52;
+        const oy = -36 + Math.sin(ang) * 12;
+        drawFourPointStar(ctx, ox, oy, 7 + Math.sin(Game.time * 6 + i) * 2, '#ffe875');
+      }
+    }
+
+    // Nose bulb shape (squash & stretch!)
+    ctx.save();
+    ctx.scale(sqX, sqY);
+
+    // Drop shadow onto viewport bottom
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 44, 34, 0, Math.PI, 0);
+    ctx.fill();
+
+    // Main spherical nose gradient
+    const ng = ctx.createRadialGradient(-12, -32, 6, 0, -16, 46);
+    ng.addColorStop(0, `rgb(${Math.min(255, rCol + 22)}, ${Math.min(255, gCol + 42)}, ${Math.min(255, bCol + 42)})`);
+    ng.addColorStop(0.55, `rgb(${rCol}, ${gCol}, ${bCol})`);
+    ng.addColorStop(1, `rgb(${darkR}, ${darkG}, ${darkB})`);
+    ctx.fillStyle = ng;
+    ctx.strokeStyle = `rgba(${Math.max(40, darkR - 60)}, ${Math.max(15, darkG - 40)}, ${Math.max(15, darkB - 35)}, 0.85)`;
+    ctx.lineWidth = 2.6;
+
+    ctx.beginPath();
+    ctx.moveTo(-42, 18);
+    ctx.bezierCurveTo(-48, -28, -28, -50, 0, -50);
+    ctx.bezierCurveTo(28, -50, 48, -28, 42, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glossy cartoon highlight (gets brighter & shinier as nose gets redder!)
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.32 + red * 0.44})`;
+    ctx.beginPath();
+    ctx.ellipse(-13, -31, 11, 6.5, -0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.22 + red * 0.35})`;
+    ctx.beginPath();
+    ctx.arc(-22, -21, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute tiny rosy blush hatch marks when bonked 1+ times
+    if (Game.noseBonks >= 1) {
+      ctx.strokeStyle = `rgba(255, 220, 220, ${0.3 + red * 0.35})`;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(14, -24); ctx.lineTo(19, -29);
+      ctx.moveTo(20, -20); ctx.lineTo(25, -25);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Bursting comedic bonk stars flying off the nose!
+    for (const st of Game.noseStars) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, st.life / st.maxLife);
+      ctx.translate(st.x, st.y);
+      ctx.rotate(st.rot);
+      drawFourPointStar(ctx, 0, 0, st.size, st.color);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // FIXED UI #1 (Top-Left): Opened Doors Parade + Total Count (Zero Text!)
+  function drawOpenedDoorsParadeUI(ctx) {
+    const history = Game.openedHistory;
+    const maxVisible = 14;
+    const visible = history.slice(-maxVisible);
+    const padX = 14;
+    const countW = 46;
+    const iconStep = 21;
+    const boxW = Math.max(76, padX * 2 + countW + visible.length * iconStep + (visible.length > 0 ? 6 : 0));
+    const boxH = 44;
+    const bx = 16;
+    const by = 14;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 14, 11, 0.58)';
+    ctx.strokeStyle = 'rgba(246, 210, 122, 0.45)';
+    ctx.lineWidth = 1.5;
+    roundRectPath(ctx, bx, by, boxW, boxH, 22);
+    ctx.fill();
+    ctx.stroke();
+
+    // Mini golden doorway icon + total opened numeric counter
+    const ix = bx + 18;
+    const iy = by + 11;
+    ctx.fillStyle = '#ffe599';
+    ctx.fillRect(ix, iy, 13, 22);
+    ctx.fillStyle = '#995c2d';
+    ctx.beginPath();
+    ctx.moveTo(ix, iy);
+    ctx.lineTo(ix + 8, iy + 2);
+    ctx.lineTo(ix + 8, iy + 20);
+    ctx.lineTo(ix, iy + 22);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fff8e8';
+    ctx.font = '700 18px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(history.length), bx + 36, by + boxH * 0.5 + 1);
+
+    // Growing parade of miniature opened doors (color-coded & shaped by stage!)
+    let dx = bx + padX + countW + 4;
+    for (let i = 0; i < visible.length; i++) {
+      const item = visible[i];
+      const st = STAGES[item.stageId];
+      const my = by + 11;
+
+      // Glowing open threshold behind mini door
+      ctx.fillStyle = '#fff3c4';
+      if (item.kind === 'gate') {
+        ctx.beginPath();
+        ctx.arc(dx + 7, my + 7, 7, Math.PI, 0);
+        ctx.lineTo(dx + 14, my + 22);
+        ctx.lineTo(dx, my + 22);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillRect(dx, my + 2, 14, 20);
+      }
+
+      // Open door leaf silhouette
+      ctx.fillStyle = st.badgeColor;
+      if (item.kind === 'single') {
+        ctx.beginPath();
+        ctx.moveTo(dx, my + 2);
+        ctx.lineTo(dx + 8, my + 4);
+        ctx.lineTo(dx + 8, my + 20);
+        ctx.lineTo(dx, my + 22);
+        ctx.closePath();
+        ctx.fill();
+      } else if (item.kind === 'double' || item.kind === 'gate') {
+        ctx.fillRect(dx, my + 3, 4, 19);
+        ctx.fillRect(dx + 10, my + 3, 4, 19);
+      } else if (item.kind === 'revolving') {
+        ctx.strokeStyle = st.accentColor;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(dx + 7, my + 12, 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(dx + 3, my + 8); ctx.lineTo(dx + 11, my + 16);
+        ctx.moveTo(dx + 11, my + 8); ctx.lineTo(dx + 3, my + 16);
+        ctx.stroke();
+      }
+
+      // Tiny dot above: golden sparkle for clean open, rosy dot for bonked open!
+      ctx.fillStyle = item.clean ? '#ffe46b' : '#ff6b70';
+      ctx.beginPath();
+      ctx.arc(dx + 7, my - 2, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      dx += iconStep;
+    }
+
+    ctx.restore();
+  }
+
+  // FIXED UI #2 (Top-Right): Compact Sound Toggle Icon Button
+  function drawSoundToggleUI(ctx) {
+    const btn = Game.soundBtnRect;
+    const muted = AudioEngine.isMuted();
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 14, 11, 0.58)';
+    ctx.strokeStyle = 'rgba(246, 210, 122, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(btn.x, btn.y, btn.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Speaker silhouette
+    ctx.fillStyle = muted ? 'rgba(255, 240, 220, 0.45)' : '#fff4d6';
+    ctx.beginPath();
+    ctx.moveTo(btn.x - 9, btn.y - 4);
+    ctx.lineTo(btn.x - 4, btn.y - 4);
+    ctx.lineTo(btn.x + 2, btn.y - 9);
+    ctx.lineTo(btn.x + 2, btn.y + 9);
+    ctx.lineTo(btn.x - 4, btn.y + 4);
+    ctx.lineTo(btn.x - 9, btn.y + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = muted ? '#ff7c7c' : '#ffe082';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    if (!muted) {
+      ctx.beginPath();
+      ctx.arc(btn.x + 3, btn.y, 5, -0.7, 0.7);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(btn.x + 3, btn.y, 9, -0.7, 0.7);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(btn.x + 5, btn.y - 5); ctx.lineTo(btn.x + 12, btn.y + 5);
+      ctx.moveTo(btn.x + 12, btn.y - 5); ctx.lineTo(btn.x + 5, btn.y + 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 8. INPUT HANDLING (TAP / DRAG / SWIPE + KEYBOARD AUXILIARY)
+  // =========================================================================
+  function isInsideSoundButton(x, y) {
+    const b = Game.soundBtnRect;
+    const dx = x - b.x;
+    const dy = y - b.y;
+    return dx * dx + dy * dy <= (b.r + 6) * (b.r + 6);
+  }
+
+  function onPointerDown(e) {
+    e.preventDefault();
+    const x = e.clientX;
+    const y = e.clientY;
+    if (isInsideSoundButton(x, y)) {
+      AudioEngine.toggleMute();
+      return;
+    }
+    AudioEngine.ensure();
+    Game.dragActive = true;
+    Game.dragTriggered = false;
+    Game.dragStartX = x;
+    Game.dragStartY = y;
+    Game.dragCurX = x;
+    Game.dragCurY = y;
+  }
+
+  function onPointerMove(e) {
+    if (!Game.dragActive) return;
+    e.preventDefault();
+    Game.dragCurX = e.clientX;
+    Game.dragCurY = e.clientY;
+
+    // Immediate snappy trigger once swipe passes 46px vertically!
+    const dy = Game.dragCurY - Game.dragStartY;
+    if (!Game.dragTriggered && Math.abs(dy) >= 46) {
+      Game.dragTriggered = true;
+      attemptDoorAction(dy < 0 ? 'push' : 'pull');
+    }
+  }
+
+  function onPointerUp(e) {
+    if (!Game.dragActive) return;
+    e.preventDefault();
+    const endY = e.clientY;
+    const dy = endY - Game.dragStartY;
+    Game.dragActive = false;
+
+    if (!Game.dragTriggered) {
+      if (Math.abs(dy) >= 20) {
+        // Short deliberate swipe UP = push, DOWN = pull
+        attemptDoorAction(dy < 0 ? 'push' : 'pull');
+      } else {
+        // Tap! Upper half = PUSH, Lower half = PULL (matches diegetic arrows!)
+        attemptDoorAction(endY < window.innerHeight * 0.5 ? 'push' : 'pull');
+      }
+    }
+    Game.dragTriggered = false;
+  }
+
+  mainCanvas.addEventListener('pointerdown', onPointerDown, { passive: false });
+  window.addEventListener('pointermove', onPointerMove, { passive: false });
+  window.addEventListener('pointerup', onPointerUp, { passive: false });
+  window.addEventListener('pointercancel', () => { Game.dragActive = false; Game.dragTriggered = false; });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+      e.preventDefault();
+      attemptDoorAction('push');
+    } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+      e.preventDefault();
+      attemptDoorAction('pull');
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      Game.peekY = -0.22;
+      Game.targetYaw = 0.08;
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      Game.peekY = 0.22;
+      Game.targetYaw = -0.08;
+    } else if (e.code === 'KeyM') {
+      AudioEngine.toggleMute();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyD') {
+      Game.peekY = 0;
+      Game.targetYaw = 0;
+    }
+  });
+
+  window.addEventListener('resize', resizeViewport);
+
+  // =========================================================================
+  // 9. BOOTSTRAP & MAIN ANIMATION LOOP
+  // =========================================================================
+  buildAllTextures();
+  resizeViewport();
+  ensureCorridorAhead(Game.posX);
+  initDustMotes();
+
+  let lastTs = performance.now();
+  function mainLoop(ts) {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+
+    updateGame(dt);
+    const cam = getCameraBasis();
+    renderRaycastWorld(cam);
+    renderScreenOverlays(cam);
+
+    requestAnimationFrame(mainLoop);
+  }
+  requestAnimationFrame(mainLoop);
+})();
+</script>
+</body>
+</html>
