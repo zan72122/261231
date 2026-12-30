@@ -1,0 +1,3654 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>c207 かみさまの まどぐちで はんこ</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #f5e6c8;
+    touch-action: none;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: grab;
+  }
+  #gameCanvas.grabbing {
+    cursor: grabbing;
+  }
+  .fixed-ui {
+    position: fixed;
+    top: 14px;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    border: 2.5px solid rgba(110, 72, 36, 0.55);
+    background: rgba(255, 248, 232, 0.84);
+    box-shadow: 0 4px 12px rgba(72, 46, 20, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 10;
+    transition: transform 0.14s ease, background 0.14s ease;
+    padding: 0;
+  }
+  .fixed-ui:active {
+    transform: scale(0.91);
+    background: rgba(255, 236, 198, 0.96);
+  }
+  #btnAudio {
+    right: 70px;
+  }
+  #btnReset {
+    right: 14px;
+  }
+  .fixed-ui svg {
+    width: 24px;
+    height: 24px;
+    stroke: #6e4522;
+    fill: none;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<!-- Fixed UI #1: Audio toggle (icon only) -->
+<button id="btnAudio" class="fixed-ui" aria-label="Audio">
+  <svg id="icoSoundOn" viewBox="0 0 24 24">
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#d99a3a" stroke="#6e4522"></polygon>
+    <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+    <path d="M18.8 5.8a9 9 0 0 1 0 12.4"></path>
+  </svg>
+  <svg id="icoSoundOff" viewBox="0 0 24 24" style="display:none;">
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#c9b497" stroke="#6e4522"></polygon>
+    <line x1="22" y1="9" x2="16" y2="15"></line>
+    <line x1="16" y1="9" x2="22" y2="15"></line>
+  </svg>
+</button>
+
+<!-- Fixed UI #2: Reset village (icon only) -->
+<button id="btnReset" class="fixed-ui" aria-label="Reset">
+  <svg viewBox="0 0 24 24">
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+    <polyline points="3 3 3 8 8 8"></polyline>
+  </svg>
+</button>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const btnAudio = document.getElementById('btnAudio');
+  const btnReset = document.getElementById('btnReset');
+  const icoSoundOn = document.getElementById('icoSoundOn');
+  const icoSoundOff = document.getElementById('icoSoundOff');
+
+  // =========================================================================
+  // 1. PROCEDURAL AUDIO SYNTHESIZER (No external audio files)
+  // =========================================================================
+  const AudioSys = {
+    ctx: null,
+    enabled: true,
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+    playStampThunk(isApprove) {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+
+      // Woody low-end stamp thump
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isApprove ? 165 : 130, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.12);
+      gain.gain.setValueAtTime(0.38, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+
+      // Crisp paper/wood impact noise
+      const bufSize = Math.floor(this.ctx.sampleRate * 0.06);
+      const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buf;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = isApprove ? 920 : 620;
+      filt.Q.value = 1.4;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.24, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      noise.connect(filt);
+      filt.connect(ng);
+      ng.connect(this.ctx.destination);
+      noise.start(now);
+    },
+    playMiracleChime(stageLevel) {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
+      const count = Math.min(notes.length, 3 + Math.min(2, stageLevel - 1));
+      for (let i = 0; i < count; i++) {
+        const t = now + 0.05 + i * 0.065;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(notes[i], t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.14, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.45);
+      }
+    },
+    playComicalReject() {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime + 0.04;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(195, now + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(225, now + 0.24);
+      g.gain.setValueAtTime(0.13, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.27);
+    },
+    playSlipSlide() {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(260, now);
+      osc.frequency.exponentialRampToValueAtTime(380, now + 0.07);
+      g.gain.setValueAtTime(0.045, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    },
+    playStageFanfare() {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      chord.forEach((f, idx) => {
+        const t = now + idx * 0.055;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.7);
+      });
+    }
+  };
+
+  btnAudio.addEventListener('click', () => {
+    AudioSys.enabled = !AudioSys.enabled;
+    icoSoundOn.style.display = AudioSys.enabled ? 'block' : 'none';
+    icoSoundOff.style.display = AudioSys.enabled ? 'none' : 'block';
+    if (AudioSys.enabled) AudioSys.playSlipSlide();
+  });
+
+  // =========================================================================
+  // 2. VIEWPORT & MULTI-LAYER PARALLAX PERSPECTIVE CAMERA
+  // =========================================================================
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resizeCanvas() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // Camera state for Multi-Layer Parallax Bird's-Eye Perspective
+  const camera = {
+    x: 0,
+    y: 0,
+    targetX: 0,
+    targetY: 0,
+    height: 0.88,       // Calibrated elevation so village spans horizon (z=10) to desk rim (z=1.7)
+    focal: 1.24,        // Perspective focal multiplier
+    horizonRatio: 0.215,// Horizon line ratio from top of viewport
+    shake: 0,
+    shakeX: 0,
+    shakeY: 0
+  };
+
+  /**
+   * CORE PSEUDO-3D FUNCTION:
+   * Projects a 3D world point (wx, wz, wy) onto 2D screen coordinates
+   * using oblique perspective bird's-eye math + camera parallax shift.
+   *
+   * - wx: horizontal across valley (-2.4 left .. 0 center .. +2.4 right)
+   * - wz: depth from desk rim (1.72) to distant valley horizon (10.5)
+   * - wy: vertical height above the village ground plane (0 = ground)
+   */
+  function projectWorldToScreen(wx, wz, wy = 0) {
+    const zSafe = Math.max(0.55, wz);
+    const invZ = 1.0 / zSafe;
+    const horizonY = H * (camera.horizonRatio + camera.y * 0.025) + camera.shakeY;
+    const cx = W * 0.5 + camera.shakeX;
+    // Perspective scaling factor (calibrated for full-valley framing from hills to counter)
+    const scaleX = W * 0.72 * camera.focal * invZ;
+    const scaleY = H * 0.88 * camera.focal * invZ;
+    // Parallax horizontal shift scales inversely with depth
+    const px = wx - camera.x * 0.30;
+    const sx = cx + px * scaleX;
+    const sy = horizonY + (camera.height - wy) * scaleY;
+    const scale = Math.min(W, H) * 0.00245 * camera.focal * invZ;
+    return { x: sx, y: sy, scale, invZ, z: zSafe };
+  }
+
+  /**
+   * Computes atmospheric perspective fog blend [0..0.52] by world depth z.
+   */
+  function computeDepthFog(wz) {
+    const t = Math.max(0, Math.min(1, (wz - 2.4) / 7.5));
+    return t * t * 0.48;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+  function easeOutBack(t) {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+  function easeOutCubic(t) {
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  // =========================================================================
+  // 3. GAME STATE, VILLAGE ZONES, CONFLICTING PRAYERS & ACCUMULATIONS
+  // =========================================================================
+  // Village Zones (calibrated to span full valley perspective matching target.png)
+  const ZONES = {
+    wedding:  { wx: -0.02, wz: 2.65, wy: 0.05, name: 'wedding' },
+    farm:     { wx: -0.92, wz: 2.95, wy: 0.04, name: 'farm' },
+    windmill: { wx: -0.58, wz: 4.95, wy: 0.14, name: 'windmill' },
+    cottages: { wx: 0.16,  wz: 3.35, wy: 0.08, name: 'cottages' },
+    orchard:  { wx: 0.96,  wz: 3.25, wy: 0.06, name: 'orchard' },
+    river:    { wx: 0.64,  wz: 2.42, wy: 0.04, name: 'river' }
+  };
+
+  // Prayer definitions — ZERO text required, icon-only pictograms!
+  // Each prayer has an icon pair: (weather/element icon + subject icon)
+  const PRAYER_TYPES = {
+    wedding_sun: {
+      id: 'wedding_sun',
+      zone: 'wedding',
+      iconA: 'sun',
+      iconB: 'rings',
+      tint: '#f6b83b',
+      weatherEffect: 'sunny',
+      miracleKey: 'wedding'
+    },
+    farm_rain: {
+      id: 'farm_rain',
+      zone: 'farm',
+      iconA: 'rain',
+      iconB: 'wheat',
+      tint: '#5596c8',
+      weatherEffect: 'rainy',
+      miracleKey: 'farm'
+    },
+    windmill_breeze: {
+      id: 'windmill_breeze',
+      zone: 'windmill',
+      iconA: 'wind',
+      iconB: 'windmill',
+      tint: '#6cb8a6',
+      weatherEffect: 'windy',
+      miracleKey: 'windmill'
+    },
+    cottage_laundry: {
+      id: 'cottage_laundry',
+      zone: 'cottages',
+      iconA: 'sun',
+      iconB: 'laundry',
+      tint: '#ef8f52',
+      weatherEffect: 'sunny',
+      miracleKey: 'cottages'
+    },
+    orchard_bloom: {
+      id: 'orchard_bloom',
+      zone: 'orchard',
+      iconA: 'blossom',
+      iconB: 'apple',
+      tint: '#ec7b9c',
+      weatherEffect: 'sunny',
+      miracleKey: 'orchard'
+    },
+    river_lantern: {
+      id: 'river_lantern',
+      zone: 'river',
+      iconA: 'star',
+      iconB: 'lantern',
+      tint: '#f09c38',
+      weatherEffect: 'festive',
+      miracleKey: 'river'
+    }
+  };
+
+  // Conflicting pairs (mutually exclusive prayers — core of the seed!)
+  const CONFLICT_PAIRS = [
+    ['wedding_sun', 'farm_rain'],       // Sunny wedding vs Rain for crops
+    ['windmill_breeze', 'cottage_laundry'], // Strong breeze for windmill vs Calm sun for laundry
+    ['orchard_bloom', 'farm_rain'],     // Warm harvest sun vs Rain shower
+    ['river_lantern', 'wedding_sun'],   // Starry lantern twilight vs Bright midday sun
+    ['windmill_breeze', 'river_lantern'], // Gusty wind vs Gentle floating lanterns
+    ['cottage_laundry', 'farm_rain']    // Dry sun for laundry vs Rain for crops
+  ];
+
+  // Solo tutorial prayers for Stage 1 (village transforms step by step)
+  const STAGE1_SOLO_SEQ = ['wedding_sun', 'farm_rain', 'orchard_bloom', 'river_lantern'];
+
+  let state = null;
+
+  function createInitialState() {
+    return {
+      time: 0,
+      miracleCount: 0,
+      rejectCount: 0,
+      stage: 1, // 1: Solo awakening (0-3), 2: Conflicts (4-9), 3: Overflowing (10-17), 4: Grand Festival (18+)
+      stageFlash: 0,
+      soloIndex: 0,
+      pairIndex: 0,
+      comboChain: 0,
+
+      // Smooth atmospheric blend values [0..1]
+      weather: {
+        sun: 0.78,
+        rain: 0.12,
+        wind: 0.25,
+        festive: 0.15,
+        rainbow: 0.45,
+        targetSun: 0.78,
+        targetRain: 0.12,
+        targetWind: 0.25,
+        targetFestive: 0.15,
+        targetRainbow: 0.45
+      },
+
+      // Per-zone dynamic visual states (state-diff swap system!)
+      // mood: 0 = neutral, >0 = miracle blessed, <0 = comically disappointed
+      // level: accumulated permanent richness [0..5]
+      zones: {
+        wedding:  { mood: 0.2, targetMood: 0.2, level: 0, pulse: 0, gloomTimer: 0 },
+        farm:     { mood: 0.0, targetMood: 0.0, level: 0, pulse: 0, gloomTimer: 0 },
+        windmill: { mood: 0.1, targetMood: 0.1, level: 0, pulse: 0, gloomTimer: 0 },
+        cottages: { mood: 0.1, targetMood: 0.1, level: 0, pulse: 0, gloomTimer: 0 },
+        orchard:  { mood: 0.2, targetMood: 0.2, level: 0, pulse: 0, gloomTimer: 0 },
+        river:    { mood: 0.1, targetMood: 0.1, level: 0, pulse: 0, gloomTimer: 0 }
+      },
+
+      // Active prayer slips on the foreground counter
+      slips: [],
+      flyingSlips: [],       // Slips animating after being stamped (to sky or to rejected pile)
+      rejectedPile: [],      // Accumulated physical stack of red-stamped slips on counter right
+      miracleBeams: [],      // Perspective light beams shooting from desk into village zones
+      particles: [],         // Petals, confetti, rain, sparkles, smoke, hearts, sigh puffs
+      birds: [],             // Ambient flying birds across depth layers
+      villagers: [],         // Ambient strolling miniature villagers
+      clouds: [],            // Multi-depth drifting sky & frame clouds
+      skyLanterns: [],       // Rising glowing lanterns in festive/high-miracle states
+
+      // Stamp visual animation states (left = golden approve, right = vermilion reject)
+      stamps: {
+        approve: { lift: 0, press: 0, glow: 0, targetX: 0, targetY: 0, animX: 0, animY: 0, active: false },
+        reject:  { lift: 0, press: 0, glow: 0, targetX: 0, targetY: 0, animX: 0, animY: 0, active: false }
+      },
+
+      // Pointer drag/hover state
+      drag: {
+        slipId: null,
+        pointerId: null,
+        startX: 0,
+        startY: 0,
+        offsetX: 0,
+        offsetY: 0,
+        moved: false
+      },
+      hoverSlipId: null,
+      hoverStamp: null, // 'approve' | 'reject' | null
+      idleHintTime: 0,
+      nextSlipSpawnTimer: 0.45,
+      pileWobble: 0,
+      pileWobbleVel: 0,
+      nextSlipUid: 1
+    };
+  }
+
+  function populateAmbientEntities(st) {
+    // Drifting sky clouds across depth layers
+    st.clouds = [];
+    for (let i = 0; i < 12; i++) {
+      st.clouds.push({
+        wx: -2.2 + (i / 12) * 4.4 + (Math.random() - 0.5) * 0.35,
+        wz: 5.2 + (i % 4) * 1.4,
+        wy: 1.75 + (i % 3) * 0.28 + Math.random() * 0.2,
+        size: 0.85 + Math.random() * 0.65,
+        speed: 0.025 + Math.random() * 0.028,
+        seed: Math.random() * 100
+      });
+    }
+
+    // Ambient villagers strolling on perspective paths
+    st.villagers = [];
+    const routes = [
+      { x0: -0.18, z0: 2.15, x1: 0.14, z1: 2.35 },
+      { x0: -0.05, z0: 1.95, x1: 0.04, z1: 3.15 },
+      { x0: -0.62, z0: 2.65, x1: -0.22, z1: 2.85 },
+      { x0: 0.30,  z0: 2.55, x1: 0.72, z1: 2.75 },
+      { x0: -0.35, z0: 3.75, x1: 0.25, z1: 3.92 },
+      { x0: 0.68,  z0: 3.15, x1: 1.02, z1: 3.45 }
+    ];
+    const coats = ['#d45c4c', '#4f7ea8', '#e2a343', '#6b9a63', '#a66d98', '#d97b54'];
+    routes.forEach((r, idx) => {
+      st.villagers.push({
+        ...r,
+        t: Math.random(),
+        dir: idx % 2 === 0 ? 1 : -1,
+        speed: 0.06 + Math.random() * 0.05,
+        color: coats[idx % coats.length],
+        phase: Math.random() * Math.PI * 2
+      });
+    });
+
+    // Ambient white doves / swallows
+    st.birds = [];
+    for (let i = 0; i < 6; i++) {
+      st.birds.push({
+        wx: -1.4 + Math.random() * 2.8,
+        wz: 2.6 + Math.random() * 3.8,
+        wy: 0.65 + Math.random() * 0.75,
+        vx: (0.12 + Math.random() * 0.1) * (i % 2 === 0 ? 1 : -1),
+        wingPhase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function resetGame() {
+    state = createInitialState();
+    populateAmbientEntities(state);
+    spawnNextPrayerBatch();
+  }
+
+  btnReset.addEventListener('click', () => {
+    AudioSys.playSlipSlide();
+    resetGame();
+  });
+
+  // =========================================================================
+  // 4. COUNTER GEOMETRY & PRAYER SLIP SPAWNING / STAMP RESOLUTION
+  // =========================================================================
+  function getCounterLayout() {
+    const deskTopY = H * 0.775;
+    const deskBottomY = H;
+    const deskH = deskBottomY - deskTopY;
+    const deskTopHalfW = Math.min(W * 0.435, H * 0.64);
+    const deskBotHalfW = Math.min(W * 0.51, H * 0.75);
+    const cx = W * 0.5 + camera.x * -16 + camera.shakeX * 0.45;
+
+    const slipW = Math.min(168, Math.max(114, deskTopHalfW * 0.35));
+    const slipH = slipW * 0.58;
+
+    return {
+      cx,
+      deskTopY,
+      deskBottomY,
+      deskH,
+      deskTopHalfW,
+      deskBotHalfW,
+      approveStamp: { x: cx - deskTopHalfW * 0.66, y: deskTopY + deskH * 0.48, r: Math.min(54, deskH * 0.32) },
+      rejectStamp:  { x: cx + deskTopHalfW * 0.48, y: deskTopY + deskH * 0.48, r: Math.min(54, deskH * 0.32) },
+      pilePos:      { x: cx + deskTopHalfW * 0.80, y: deskTopY + deskH * 0.54 },
+      slipW,
+      slipH,
+      slipCenterY: deskTopY + deskH * 0.55
+    };
+  }
+
+  function makeSlipObj(typeKey, slotIndex, totalInBatch, partnerUid) {
+    const def = PRAYER_TYPES[typeKey];
+    const layout = getCounterLayout();
+    const pairCenterX = layout.cx - layout.deskTopHalfW * 0.08;
+    const spread = totalInBatch === 2 ? layout.slipW * 0.56 : 0;
+    const baseX = totalInBatch === 2
+      ? (slotIndex === 0 ? pairCenterX - spread : pairCenterX + spread)
+      : pairCenterX;
+    const baseY = layout.slipCenterY + (totalInBatch === 2 ? (slotIndex === 0 ? -3 : 4) : 0);
+
+    return {
+      uid: state.nextSlipUid++,
+      typeKey,
+      def,
+      partnerUid: partnerUid || null,
+      slotIndex,
+      totalInBatch,
+      x: baseX,
+      y: baseY - 120, // arrives floating down from above!
+      homeX: baseX,
+      homeY: baseY,
+      rot: totalInBatch === 2 ? (slotIndex === 0 ? -0.05 : 0.05) : 0,
+      scale: 0.72,
+      appearT: 0,
+      stamped: null, // null | 'approve' | 'reject'
+      stampProgress: 0
+    };
+  }
+
+  function spawnNextPrayerBatch() {
+    state.slips = [];
+    const usePair = state.miracleCount >= 3 || state.stage >= 2;
+    if (!usePair) {
+      const key = STAGE1_SOLO_SEQ[state.soloIndex % STAGE1_SOLO_SEQ.length];
+      state.soloIndex++;
+      state.slips.push(makeSlipObj(key, 0, 1, null));
+    } else {
+      const pair = CONFLICT_PAIRS[state.pairIndex % CONFLICT_PAIRS.length];
+      state.pairIndex++;
+      // Alternate left/right ordering occasionally for variety
+      const swap = (state.pairIndex % 2 === 1);
+      const keyA = swap ? pair[1] : pair[0];
+      const keyB = swap ? pair[0] : pair[1];
+      const uidA = state.nextSlipUid;
+      const uidB = state.nextSlipUid + 1;
+      const sA = makeSlipObj(keyA, 0, 2, uidB);
+      const sB = makeSlipObj(keyB, 1, 2, uidA);
+      state.slips.push(sA, sB);
+    }
+    state.idleHintTime = 0;
+    AudioSys.playSlipSlide();
+  }
+
+  function updateStageProgression() {
+    const m = state.miracleCount;
+    let nextStage = 1;
+    if (m >= 18) nextStage = 4;
+    else if (m >= 10) nextStage = 3;
+    else if (m >= 4) nextStage = 2;
+
+    if (nextStage > state.stage) {
+      state.stage = nextStage;
+      state.stageFlash = 1.0;
+      AudioSys.playStageFanfare();
+      // Spawn celebratory flock & sparkles
+      for (let i = 0; i < 28; i++) {
+        spawnVillageParticle(
+          (Math.random() - 0.5) * 2.2,
+          2.1 + Math.random() * 2.4,
+          0.35 + Math.random() * 0.9,
+          'sparkle',
+          '#ffe066'
+        );
+      }
+      if (state.stage >= 3) {
+        for (let i = 0; i < 6; i++) {
+          state.skyLanterns.push({
+            wx: -0.9 + Math.random() * 1.8,
+            wz: 2.2 + Math.random() * 2.8,
+            wy: 0.15 + Math.random() * 0.3,
+            vy: 0.08 + Math.random() * 0.06,
+            sway: Math.random() * Math.PI * 2
+          });
+        }
+      }
+    }
+  }
+
+  /**
+   * Resolves a prayer slip with either 'approve' (Golden Stamp ◎)
+   * or 'reject' (Vermilion Stamp ✕).
+   * If the slip has a conflicting partner, the partner automatically
+   * receives the opposite stamp — embodying the core seed mechanic!
+   */
+  function resolveSlip(slip, decision) {
+    if (!slip || slip.stamped) return;
+
+    const partner = slip.partnerUid
+      ? state.slips.find(s => s.uid === slip.partnerUid && !s.stamped)
+      : null;
+
+    applySingleStamp(slip, decision, 0);
+    if (partner) {
+      const opp = decision === 'approve' ? 'reject' : 'approve';
+      applySingleStamp(partner, opp, 0.16);
+    }
+
+    // Clear active slips array immediately after converting to flyingSlips
+    state.slips = state.slips.filter(s => !s.stamped);
+    state.drag.slipId = null;
+    state.hoverSlipId = null;
+    canvas.classList.remove('grabbing');
+    state.nextSlipSpawnTimer = partner ? 0.72 : 0.56;
+  }
+
+  function applySingleStamp(slip, decision, delaySec) {
+    slip.stamped = decision;
+    const layout = getCounterLayout();
+    const isApprove = (decision === 'approve');
+
+    // Trigger physical stamp animation
+    const stObj = isApprove ? state.stamps.approve : state.stamps.reject;
+    stObj.active = true;
+    stObj.press = 1.0;
+    stObj.animX = slip.x;
+    stObj.animY = slip.y;
+
+    // Push into flyingSlips animation queue
+    state.flyingSlips.push({
+      ...slip,
+      decision,
+      delay: delaySec,
+      elapsed: 0,
+      stampedVisual: false,
+      startX: slip.x,
+      startY: slip.y,
+      destX: isApprove ? W * 0.5 + ZONES[slip.def.zone].wx * W * 0.25 : layout.pilePos.x,
+      destY: isApprove ? H * 0.42 : layout.pilePos.y - Math.min(state.rejectedPile.length, 38) * 3.2,
+      addedToPile: false
+    });
+  }
+
+  function triggerStampImpactEffects(fSlip) {
+    const isApprove = fSlip.decision === 'approve';
+    const def = fSlip.def;
+    const zInfo = ZONES[def.zone];
+    const zState = state.zones[def.zone];
+
+    camera.shake = Math.max(camera.shake, isApprove ? 7.5 : 4.5);
+    AudioSys.playStampThunk(isApprove);
+
+    if (isApprove) {
+      state.miracleCount++;
+      state.comboChain++;
+      zState.targetMood = 1.0;
+      zState.level = Math.min(5, zState.level + 1);
+      zState.pulse = 1.0;
+      zState.gloomTimer = 0;
+
+      // Update global weather atmosphere based on granted miracle
+      const w = state.weather;
+      if (def.weatherEffect === 'sunny') {
+        w.targetSun = 1.0;
+        w.targetRain = 0.04;
+        w.targetWind = 0.22;
+        w.targetFestive = Math.max(0.12, w.targetFestive * 0.65);
+        w.targetRainbow = Math.min(1.0, 0.55 + state.miracleCount * 0.035);
+      } else if (def.weatherEffect === 'rainy') {
+        w.targetRain = 0.95;
+        w.targetSun = 0.32;
+        w.targetWind = 0.38;
+        w.targetRainbow = 0.88; // Sunshower rainbow!
+      } else if (def.weatherEffect === 'windy') {
+        w.targetWind = 0.98;
+        w.targetSun = 0.78;
+        w.targetRain = 0.08;
+        w.targetRainbow = 0.6;
+      } else if (def.weatherEffect === 'festive') {
+        w.targetFestive = 0.96;
+        w.targetSun = 0.48;
+        w.targetRain = 0.05;
+        w.targetRainbow = 0.72;
+      }
+
+      // Chain reactions across neighboring village zones!
+      if (def.id === 'farm_rain') {
+        // Rain speeds up waterwheel & fills river!
+        state.zones.river.pulse = 0.75;
+        if (state.zones.wedding.targetMood > 0) {
+          state.zones.wedding.gloomTimer = 3.5; // Wedding guests pop cute umbrellas briefly
+        }
+      } else if (def.id === 'wedding_sun') {
+        state.zones.cottages.pulse = 0.65;
+      } else if (def.id === 'orchard_bloom') {
+        state.zones.river.pulse = 0.7;
+      } else if (def.id === 'river_lantern') {
+        for (let i = 0; i < 4; i++) {
+          state.skyLanterns.push({
+            wx: zInfo.wx + (Math.random() - 0.5) * 0.6,
+            wz: zInfo.wz + (Math.random() - 0.5) * 0.7,
+            wy: 0.14,
+            vy: 0.09 + Math.random() * 0.05,
+            sway: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      // Shoot perspective golden miracle beam from foreground desk into the village zone!
+      state.miracleBeams.push({
+        fromX: fSlip.startX,
+        fromY: fSlip.startY,
+        wx: zInfo.wx,
+        wz: zInfo.wz,
+        wy: zInfo.wy,
+        color: def.tint,
+        t: 0,
+        duration: 0.85
+      });
+
+      // Spawn celebratory village particles at the target zone
+      const pType = def.id === 'wedding_sun' ? 'heart'
+        : def.id === 'orchard_bloom' ? 'petal'
+        : def.id === 'farm_rain' ? 'droplet'
+        : 'sparkle';
+      for (let i = 0; i < 20; i++) {
+        spawnVillageParticle(
+          zInfo.wx + (Math.random() - 0.5) * 0.42,
+          zInfo.wz + (Math.random() - 0.5) * 0.35,
+          zInfo.wy + 0.06 + Math.random() * 0.25,
+          pType,
+          def.tint
+        );
+      }
+
+      AudioSys.playMiracleChime(state.stage);
+      updateStageProgression();
+    } else {
+      // Rejected — comical disappointment, light-hearted reaction!
+      state.rejectCount++;
+      zState.targetMood = -1.0;
+      zState.gloomTimer = 6.5;
+      zState.pulse = 0.8;
+
+      // Comical sigh/sweat puffs over the disappointed village zone
+      for (let i = 0; i < 8; i++) {
+        spawnVillageParticle(
+          zInfo.wx + (Math.random() - 0.5) * 0.3,
+          zInfo.wz + (Math.random() - 0.5) * 0.2,
+          zInfo.wy + 0.16 + Math.random() * 0.16,
+          'gloom',
+          '#89a4ba'
+        );
+      }
+      AudioSys.playComicalReject();
+    }
+  }
+
+  function spawnVillageParticle(wx, wz, wy, type, color) {
+    state.particles.push({
+      wx, wz, wy,
+      vx: (Math.random() - 0.5) * 0.24,
+      vz: (Math.random() - 0.5) * 0.12,
+      vy: type === 'droplet' ? -0.35 : (0.14 + Math.random() * 0.26),
+      size: 5 + Math.random() * 5,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 5,
+      t: 0,
+      life: 1.0 + Math.random() * 0.9,
+      type,
+      color
+    });
+  }
+
+  // =========================================================================
+  // 5. INPUT HANDLING (TAP / DRAG / SWIPE + OPTIONAL KEYBOARD)
+  //    Guarantees moving any slip ALWAYS stamps it cleanly!
+  // =========================================================================
+  function getPointerPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top
+    };
+  }
+
+  function hitTestSlip(px, py) {
+    const layout = getCounterLayout();
+    const hw = layout.slipW * 0.56;
+    const hh = layout.slipH * 0.62;
+    for (let i = state.slips.length - 1; i >= 0; i--) {
+      const s = state.slips[i];
+      if (s.stamped) continue;
+      if (Math.abs(px - s.x) <= hw && Math.abs(py - s.y) <= hh) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  function hitTestStamp(px, py) {
+    const layout = getCounterLayout();
+    const dA = Math.hypot(px - layout.approveStamp.x, py - layout.approveStamp.y);
+    if (dA <= layout.approveStamp.r * 1.35) return 'approve';
+    const dR = Math.hypot(px - layout.rejectStamp.x, py - layout.rejectStamp.y);
+    if (dR <= layout.rejectStamp.r * 1.35) return 'reject';
+    return null;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    AudioSys.init();
+    const pos = getPointerPos(e);
+    camera.targetX = clamp((pos.x / W - 0.5) * 2.0, -1, 1);
+    camera.targetY = clamp((pos.y / H - 0.5) * 2.0, -1, 1);
+
+    const slip = hitTestSlip(pos.x, pos.y);
+    if (slip) {
+      state.drag.slipId = slip.uid;
+      state.drag.pointerId = e.pointerId;
+      state.drag.startX = pos.x;
+      state.drag.startY = pos.y;
+      state.drag.offsetX = slip.x - pos.x;
+      state.drag.offsetY = slip.y - pos.y;
+      state.drag.moved = false;
+      canvas.setPointerCapture(e.pointerId);
+      canvas.classList.add('grabbing');
+      AudioSys.playSlipSlide();
+      return;
+    }
+
+    // Direct tap on Golden or Vermilion stamp resolves active slip immediately!
+    const stampHit = hitTestStamp(pos.x, pos.y);
+    if (stampHit && state.slips.length > 0) {
+      const targetSlip = state.slips[0];
+      resolveSlip(targetSlip, stampHit);
+      return;
+    }
+
+    // Tap directly on a village landmark if it matches a currently active prayer slip!
+    if (state.slips.length > 0) {
+      for (const s of state.slips) {
+        const zInfo = ZONES[s.def.zone];
+        const p = projectWorldToScreen(zInfo.wx, zInfo.wz, zInfo.wy + 0.08);
+        if (Math.hypot(pos.x - p.x, pos.y - p.y) < Math.max(68, W * 0.085)) {
+          resolveSlip(s, 'approve');
+          return;
+        }
+      }
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const pos = getPointerPos(e);
+    camera.targetX = clamp((pos.x / W - 0.5) * 2.0, -1, 1);
+    camera.targetY = clamp((pos.y / H - 0.5) * 2.0, -1, 1);
+
+    if (state.drag.slipId !== null && e.pointerId === state.drag.pointerId) {
+      const slip = state.slips.find(s => s.uid === state.drag.slipId);
+      if (slip) {
+        const dx = pos.x - state.drag.startX;
+        const dy = pos.y - state.drag.startY;
+        if (Math.hypot(dx, dy) > 9) state.drag.moved = true;
+        slip.x = clamp(pos.x + state.drag.offsetX, W * 0.08, W * 0.92);
+        slip.y = clamp(pos.y + state.drag.offsetY, H * 0.48, H * 0.95);
+        slip.rot = clamp((slip.x - slip.homeX) * 0.0022, -0.32, 0.32);
+      }
+      return;
+    }
+
+    const hSlip = hitTestSlip(pos.x, pos.y);
+    state.hoverSlipId = hSlip ? hSlip.uid : null;
+    state.hoverStamp = hitTestStamp(pos.x, pos.y);
+  });
+
+  function finishDrag(e) {
+    if (state.drag.slipId === null) return;
+    if (e.pointerId !== undefined && e.pointerId !== state.drag.pointerId) return;
+
+    const slip = state.slips.find(s => s.uid === state.drag.slipId);
+    state.drag.slipId = null;
+    state.drag.pointerId = null;
+    canvas.classList.remove('grabbing');
+
+    if (!slip || slip.stamped) return;
+
+    const layout = getCounterLayout();
+    const dx = slip.x - slip.homeX;
+    const distApprove = Math.hypot(slip.x - layout.approveStamp.x, slip.y - layout.approveStamp.y);
+    const distReject = Math.hypot(slip.x - layout.rejectStamp.x, slip.y - layout.rejectStamp.y);
+
+    // RULE: "札を運べば必ずどちらかの判子が押されること"
+    // Any tap OR any drag always resolves cleanly to Approve or Reject!
+    if (!state.drag.moved) {
+      // Quick tap on a slip grants it (and if paired, auto-rejects rival)
+      resolveSlip(slip, 'approve');
+    } else if (dx < -18 || distApprove <= distReject) {
+      resolveSlip(slip, 'approve');
+    } else {
+      resolveSlip(slip, 'reject');
+    }
+  }
+
+  canvas.addEventListener('pointerup', finishDrag);
+  canvas.addEventListener('pointercancel', finishDrag);
+
+  // Optional keyboard helper (Left = Approve / Choice 1, Right = Reject / Choice 2)
+  window.addEventListener('keydown', (e) => {
+    if (!state.slips.length) return;
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      resolveSlip(state.slips[0], 'approve');
+    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      if (state.slips.length >= 2) resolveSlip(state.slips[1], 'approve');
+      else resolveSlip(state.slips[0], 'reject');
+    }
+  });
+
+  // =========================================================================
+  // 6. SIMULATION UPDATE (World stays alive even with zero input!)
+  // =========================================================================
+  let lastTs = performance.now();
+
+  function update(dt) {
+    state.time += dt;
+    state.idleHintTime += dt;
+
+    // Gentle living breathing sway + pointer parallax interpolation
+    const idleSwayX = Math.sin(state.time * 0.42) * 0.14;
+    const idleSwayY = Math.cos(state.time * 0.31) * 0.08;
+    camera.x = lerp(camera.x, camera.targetX * 0.65 + idleSwayX, clamp(dt * 4.0, 0, 1));
+    camera.y = lerp(camera.y, camera.targetY * 0.45 + idleSwayY, clamp(dt * 4.0, 0, 1));
+
+    // Camera impact shake decay
+    if (camera.shake > 0.05) {
+      camera.shake *= Math.pow(0.015, dt);
+      camera.shakeX = (Math.random() - 0.5) * camera.shake * 2;
+      camera.shakeY = (Math.random() - 0.5) * camera.shake * 1.4;
+    } else {
+      camera.shake = 0;
+      camera.shakeX = 0;
+      camera.shakeY = 0;
+    }
+
+    if (state.stageFlash > 0) {
+      state.stageFlash = Math.max(0, state.stageFlash - dt * 0.9);
+    }
+
+    // Weather smooth blending
+    const w = state.weather;
+    const wRate = clamp(dt * 1.4, 0, 1);
+    w.sun = lerp(w.sun, w.targetSun, wRate);
+    w.rain = lerp(w.rain, w.targetRain, wRate);
+    w.wind = lerp(w.wind, w.targetWind, wRate);
+    w.festive = lerp(w.festive, w.targetFestive, wRate);
+    w.rainbow = lerp(w.rainbow, w.targetRainbow, wRate);
+
+    // Per-zone mood & glow updates
+    for (const key in state.zones) {
+      const z = state.zones[key];
+      z.mood = lerp(z.mood, z.targetMood, clamp(dt * 2.2, 0, 1));
+      if (z.pulse > 0) z.pulse = Math.max(0, z.pulse - dt * 1.2);
+      if (z.gloomTimer > 0) {
+        z.gloomTimer = Math.max(0, z.gloomTimer - dt);
+        if (z.gloomTimer === 0 && z.targetMood < 0) {
+          z.targetMood = 0.05; // Recovers cheerfully after comical disappointment!
+        }
+      }
+    }
+
+    // Drifting sky clouds
+    const windSpeedMult = 1 + w.wind * 2.2;
+    for (const c of state.clouds) {
+      c.wx += c.speed * windSpeedMult * dt;
+      if (c.wx > 2.45) c.wx = -2.45;
+    }
+
+    // Ambient villagers walking along perspective paths
+    for (const v of state.villagers) {
+      v.t += v.dir * v.speed * dt;
+      if (v.t > 1) { v.t = 1; v.dir = -1; }
+      if (v.t < 0) { v.t = 0; v.dir = 1; }
+    }
+
+    // Ambient birds soaring across valley
+    for (const b of state.birds) {
+      b.wx += b.vx * (1 + w.wind * 0.6) * dt;
+      b.wingPhase += dt * 11;
+      if (b.wx > 1.85) b.wx = -1.85;
+      if (b.wx < -1.85) b.wx = 1.85;
+    }
+
+    // Ambient chimney smoke particles (gentle crisp wisps from foreground & mid cottages)
+    if (Math.random() < dt * 6.5) {
+      const chimneys = [
+        { wx: -0.34, wz: 2.15, wy: 0.25 },
+        { wx: 0.28,  wz: 2.18, wy: 0.23 },
+        { wx: -0.24, wz: 3.12, wy: 0.28 },
+        { wx: 0.26,  wz: 3.22, wy: 0.28 }
+      ];
+      const ch = chimneys[Math.floor(Math.random() * chimneys.length)];
+      state.particles.push({
+        wx: ch.wx, wz: ch.wz, wy: ch.wy,
+        vx: 0.03 + w.wind * 0.16,
+        vz: 0.02,
+        vy: 0.09 + Math.random() * 0.04,
+        size: 1.9 + Math.random() * 1.4,
+        rot: Math.random() * 6,
+        vrot: 0.4,
+        t: 0,
+        life: 1.9,
+        type: 'smoke',
+        color: '#ffffff'
+      });
+    }
+
+    // Ambient cherry petals when orchard is blessed or windy
+    if (Math.random() < dt * (2.5 + state.zones.orchard.level * 2.5 + w.wind * 6)) {
+      state.particles.push({
+        wx: 0.45 + Math.random() * 0.85,
+        wz: 2.1 + Math.random() * 1.4,
+        wy: 0.24 + Math.random() * 0.35,
+        vx: -0.14 - w.wind * 0.35,
+        vz: (Math.random() - 0.5) * 0.08,
+        vy: -0.06 - Math.random() * 0.04,
+        size: 4 + Math.random() * 3,
+        rot: Math.random() * 6,
+        vrot: 3.5,
+        t: 0,
+        life: 2.8,
+        type: 'petal',
+        color: '#ffbfd2'
+      });
+    }
+
+    // Rising sky lanterns in festive / Stage 3+
+    if ((w.festive > 0.4 || state.stage >= 3) && state.skyLanterns.length < 14 && Math.random() < dt * 0.8) {
+      state.skyLanterns.push({
+        wx: -0.8 + Math.random() * 1.6,
+        wz: 2.4 + Math.random() * 2.8,
+        wy: 0.12,
+        vy: 0.075 + Math.random() * 0.045,
+        sway: Math.random() * Math.PI * 2
+      });
+    }
+    for (let i = state.skyLanterns.length - 1; i >= 0; i--) {
+      const l = state.skyLanterns[i];
+      l.wy += l.vy * dt;
+      l.wx += Math.sin(state.time * 1.2 + l.sway) * 0.04 * dt + w.wind * 0.08 * dt;
+      if (l.wy > 2.4) state.skyLanterns.splice(i, 1);
+    }
+
+    // Update active prayer slips on counter
+    const layout = getCounterLayout();
+    const pairCenterX = layout.cx - layout.deskTopHalfW * 0.08;
+    for (const s of state.slips) {
+      s.appearT = Math.min(1, s.appearT + dt * 3.2);
+      const spread = s.totalInBatch === 2 ? layout.slipW * 0.56 : 0;
+      s.homeX = s.totalInBatch === 2
+        ? (s.slotIndex === 0 ? pairCenterX - spread : pairCenterX + spread)
+        : pairCenterX;
+      s.homeY = layout.slipCenterY + (s.totalInBatch === 2 ? (s.slotIndex === 0 ? -3 : 4) : 0);
+
+      if (state.drag.slipId !== s.uid) {
+        const ease = easeOutBack(s.appearT);
+        const bob = Math.sin(state.time * 2.6 + s.slotIndex * 1.8) * 3.2;
+        s.x = lerp(s.x, s.homeX, clamp(dt * 11, 0, 1));
+        s.y = lerp(s.y, s.homeY + bob + (1 - ease) * -85, clamp(dt * 11, 0, 1));
+        const targetRot = s.totalInBatch === 2 ? (s.slotIndex === 0 ? -0.045 : 0.045) : Math.sin(state.time * 1.4) * 0.015;
+        s.rot = lerp(s.rot, targetRot, clamp(dt * 9, 0, 1));
+        const isHov = state.hoverSlipId === s.uid;
+        s.scale = lerp(s.scale, isHov ? 1.06 : 1.0, clamp(dt * 12, 0, 1));
+      } else {
+        s.scale = lerp(s.scale, 1.09, clamp(dt * 14, 0, 1));
+      }
+    }
+
+    // Spawn next batch when counter is clear
+    if (state.slips.length === 0) {
+      state.nextSlipSpawnTimer -= dt;
+      if (state.nextSlipSpawnTimer <= 0) {
+        spawnNextPrayerBatch();
+      }
+    }
+
+    // Update flying stamped slips
+    for (let i = state.flyingSlips.length - 1; i >= 0; i--) {
+      const f = state.flyingSlips[i];
+      if (f.delay > 0) {
+        f.delay -= dt;
+        continue;
+      }
+      if (!f.stampedVisual) {
+        f.stampedVisual = true;
+        triggerStampImpactEffects(f);
+      }
+      f.elapsed += dt;
+      const dur = f.decision === 'approve' ? 0.68 : 0.64;
+      const p = clamp(f.elapsed / dur, 0, 1);
+
+      if (p < 0.28) {
+        // Hold momentarily to savor the crisp stamp impression!
+        f.x = f.startX;
+        f.y = f.startY;
+        f.scale = 1.0 + Math.sin((p / 0.28) * Math.PI) * 0.08;
+      } else {
+        const flyT = easeOutCubic((p - 0.28) / 0.72);
+        const arcH = f.decision === 'approve' ? -130 : -95;
+        f.x = lerp(f.startX, f.destX, flyT);
+        f.y = lerp(f.startY, f.destY, flyT) + Math.sin(flyT * Math.PI) * arcH;
+        f.scale = lerp(1.0, f.decision === 'approve' ? 0.25 : 0.56, flyT);
+        f.rot += (f.decision === 'approve' ? -2.2 : 3.2) * dt;
+      }
+
+      if (p >= 1) {
+        if (f.decision === 'reject' && !f.addedToPile) {
+          f.addedToPile = true;
+          state.rejectedPile.push({
+            typeKey: f.typeKey,
+            rot: (Math.random() - 0.5) * 0.22,
+            ox: (Math.random() - 0.5) * 8
+          });
+          state.pileWobbleVel += (Math.random() > 0.5 ? 1 : -1) * 5.2;
+        }
+        state.flyingSlips.splice(i, 1);
+      }
+    }
+
+    // Rejected slip pile spring wobble
+    state.pileWobbleVel += -state.pileWobble * 48 * dt;
+    state.pileWobbleVel *= Math.pow(0.06, dt);
+    state.pileWobble += state.pileWobbleVel * dt;
+
+    // Stamp press animations
+    for (const k of ['approve', 'reject']) {
+      const st = state.stamps[k];
+      if (st.press > 0) {
+        st.press = Math.max(0, st.press - dt * 3.1);
+        if (st.press === 0) st.active = false;
+      }
+      const targetGlow = (state.hoverStamp === k || (state.drag.slipId !== null && isDragAimedAt(k))) ? 1 : 0;
+      st.glow = lerp(st.glow, targetGlow, clamp(dt * 10, 0, 1));
+    }
+
+    // Miracle beams
+    for (let i = state.miracleBeams.length - 1; i >= 0; i--) {
+      const b = state.miracleBeams[i];
+      b.t += dt / b.duration;
+      if (b.t >= 1) state.miracleBeams.splice(i, 1);
+    }
+
+    // Particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.t += dt;
+      p.wx += p.vx * dt;
+      p.wz += p.vz * dt;
+      p.wy += p.vy * dt;
+      p.rot += p.vrot * dt;
+      if (p.type === 'petal') p.wx += Math.sin(state.time * 4 + p.rot) * 0.08 * dt;
+      if (p.t >= p.life) state.particles.splice(i, 1);
+    }
+  }
+
+  function isDragAimedAt(stampKind) {
+    if (state.drag.slipId === null) return false;
+    const s = state.slips.find(x => x.uid === state.drag.slipId);
+    if (!s) return false;
+    const layout = getCounterLayout();
+    const dA = Math.hypot(s.x - layout.approveStamp.x, s.y - layout.approveStamp.y);
+    const dR = Math.hypot(s.x - layout.rejectStamp.x, s.y - layout.rejectStamp.y);
+    return stampKind === 'approve' ? dA <= dR : dR < dA;
+  }
+
+  // =========================================================================
+  // 7. MULTI-LAYER PARALLAX VILLAGE RENDERER (Pure Canvas 2D Code Drawing)
+  // =========================================================================
+
+  // Layer 0: Sky, Sunbeams, Rainbow & Distant Rainclouds
+  function drawSkyLayer() {
+    const w = state.weather;
+    const horizonY = H * (camera.horizonRatio + camera.y * 0.028) + camera.shakeY;
+
+    // Sky gradient shifting smoothly with weather (sun / rain / festive twilight)
+    const skyGrad = ctx.createLinearGradient(0, 0, W, horizonY * 1.4);
+    const leftTop = blendHex('#fff1c6', '#c6d6e2', w.rain * 0.55);
+    const leftTopFest = blendHex(leftTop, '#f8cc99', w.festive * 0.55);
+    const midSky = blendHex('#f4ebd3', '#d4e2ea', w.rain * 0.5);
+    const rightSky = blendHex('#b9dced', '#8ba7bc', w.rain * 0.72);
+    const rightSkyFest = blendHex(rightSky, '#7d8bb8', w.festive * 0.65);
+
+    skyGrad.addColorStop(0, leftTopFest);
+    skyGrad.addColorStop(0.52, midSky);
+    skyGrad.addColorStop(1, rightSkyFest);
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, horizonY + H * 0.14);
+
+    // Subtle twinkling stars during festive lantern twilight
+    if (w.festive > 0.32 || state.stage >= 4) {
+      const alpha = Math.max((w.festive - 0.32) * 1.1, state.stage >= 4 ? 0.38 : 0);
+      ctx.save();
+      for (let i = 0; i < 24; i++) {
+        const sx = ((i * 197.3) % W) - camera.x * 10;
+        const sy = ((i * 73.1) % (horizonY * 0.85)) + 8;
+        const tw = 0.5 + 0.5 * Math.sin(state.time * 3.1 + i * 1.7);
+        ctx.fillStyle = `rgba(255, 248, 200, ${alpha * tw * 0.85})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.5 + tw * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Golden sun glow & diagonal god-rays from upper-left (like target.png!)
+    const sunAlpha = clamp(w.sun * 0.85 + 0.15, 0.15, 1);
+    const sunX = W * 0.11 - camera.x * 18;
+    const sunY = H * 0.04;
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, W * 0.42);
+    sunGlow.addColorStop(0, `rgba(255, 249, 210, ${0.72 * sunAlpha})`);
+    sunGlow.addColorStop(0.45, `rgba(255, 232, 165, ${0.28 * sunAlpha})`);
+    sunGlow.addColorStop(1, 'rgba(255, 232, 165, 0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, W, H * 0.65);
+
+    ctx.save();
+    for (let i = 0; i < 5; i++) {
+      const ang = 0.44 + i * 0.14 + Math.sin(state.time * 0.35 + i) * 0.015;
+      const beamW = W * (0.045 + (i % 2) * 0.028);
+      const bx0 = sunX + i * W * 0.048;
+      const bx1 = bx0 + Math.cos(ang) * H * 0.72;
+      const by1 = sunY + Math.sin(ang) * H * 0.72;
+      const rg = ctx.createLinearGradient(bx0, sunY, bx1, by1);
+      rg.addColorStop(0, `rgba(255, 248, 212, ${0.24 * sunAlpha})`);
+      rg.addColorStop(1, 'rgba(255, 248, 212, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.moveTo(bx0 - beamW * 0.3, sunY);
+      ctx.lineTo(bx0 + beamW * 0.5, sunY);
+      ctx.lineTo(bx1 + beamW * 1.35, by1);
+      ctx.lineTo(bx1 - beamW * 0.85, by1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Translucent storybook rainbow arc across center-right sky!
+    if (w.rainbow > 0.08) {
+      const rbCx = W * 0.625 - camera.x * 26;
+      const rbCy = horizonY + H * 0.125;
+      const rbR = Math.min(W * 0.22, H * 0.31);
+      const bands = [
+        'rgba(245, 130, 125,',
+        'rgba(250, 185, 110,',
+        'rgba(252, 232, 135,',
+        'rgba(148, 218, 162,',
+        'rgba(130, 198, 238,',
+        'rgba(174, 154, 224,'
+      ];
+      ctx.save();
+      bands.forEach((col, idx) => {
+        ctx.strokeStyle = `${col} ${w.rainbow * 0.34})`;
+        ctx.lineWidth = Math.max(3, rbR * 0.036);
+        ctx.beginPath();
+        ctx.arc(rbCx, rbCy, rbR - idx * (rbR * 0.034), Math.PI * 1.07, Math.PI * 1.92);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    // Soft sky clouds across far sky depth
+    for (const c of state.clouds) {
+      const p = projectWorldToScreen(c.wx, c.wz + 2.5, c.wy);
+      if (p.x < -160 || p.x > W + 160) continue;
+      const r = 36 * c.size * (p.scale * 3.8);
+      const isRightRain = c.wx > 0.35;
+      const fill = isRightRain
+        ? blendHex('#eef4f7', '#a6bccb', w.rain * 0.72)
+        : blendHex('#fff9eb', '#d8e3ea', w.rain * 0.35);
+      drawFluffyCloudCluster(p.x, p.y, r, fill, blendHex('#e5d2b5', '#7e99ad', isRightRain ? 0.65 : w.rain * 0.5), 0.88);
+    }
+
+    // Distant right-side raincloud curtain (matches upper-right of target.png!)
+    const rainCloudX = W * 0.88 - camera.x * 22;
+    const rainCloudY = horizonY * 0.38;
+    const rainCurtainAlpha = 0.25 + w.rain * 0.72;
+    drawFluffyCloudCluster(rainCloudX, rainCloudY, W * 0.095, '#d6e4ec', '#8ea8bb', 0.92);
+    drawFluffyCloudCluster(rainCloudX - W * 0.09, rainCloudY + 12, W * 0.068, '#e3eef3', '#9db5c6', 0.86);
+
+    // Distant rain streaks under upper-right cloud
+    ctx.save();
+    ctx.strokeStyle = `rgba(130, 168, 194, ${rainCurtainAlpha * 0.5})`;
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 18; i++) {
+      const rx = rainCloudX - W * 0.14 + i * (W * 0.015) + ((state.time * 28 + i * 19) % 14);
+      const ry = rainCloudY + 26 + ((state.time * 95 + i * 31) % (horizonY * 0.85));
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 9, ry + 26);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Layer 1: Far Snowy Mountain Range & Rolling Green Foothills (Multi-layer parallax)
+  function drawMountainsAndHills() {
+    const horizonY = H * (camera.horizonRatio + camera.y * 0.028) + camera.shakeY;
+    const fogTint = blendHex('#e5eedf', '#c7d9e3', state.weather.rain * 0.65);
+
+    // Far snow-dusted mountain silhouette (slow parallax)
+    const farShift = -camera.x * 36;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-40, horizonY + H * 0.12);
+    const farPts = [
+      [-0.08, 0.02], [0.06, -0.055], [0.16, -0.025], [0.28, -0.105],
+      [0.37, -0.045], [0.43, -0.07], [0.52, -0.01], [0.61, -0.07],
+      [0.72, -0.04], [0.85, -0.095], [0.95, -0.065], [1.08, -0.02]
+    ];
+    for (const [rx, ry] of farPts) {
+      ctx.lineTo(rx * W + farShift, horizonY + ry * H);
+    }
+    ctx.lineTo(W + 40, horizonY + H * 0.12);
+    ctx.closePath();
+    const mGrad = ctx.createLinearGradient(0, horizonY - H * 0.11, 0, horizonY + H * 0.06);
+    mGrad.addColorStop(0, '#a4bec8');
+    mGrad.addColorStop(0.55, '#bfd3d7');
+    mGrad.addColorStop(1, fogTint);
+    ctx.fillStyle = mGrad;
+    ctx.fill();
+
+    // Snow caps on the high left peak (like target.png)
+    const peakX = 0.28 * W + farShift;
+    const peakY = horizonY - 0.105 * H;
+    ctx.fillStyle = 'rgba(246, 251, 252, 0.88)';
+    ctx.beginPath();
+    ctx.moveTo(peakX, peakY);
+    ctx.lineTo(peakX - W * 0.055, peakY + H * 0.052);
+    ctx.lineTo(peakX - W * 0.018, peakY + H * 0.036);
+    ctx.lineTo(peakX + W * 0.012, peakY + H * 0.048);
+    ctx.lineTo(peakX + W * 0.048, peakY + H * 0.045);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid-distant emerald & olive-gold rolling hills (medium parallax)
+    const midShift = -camera.x * 62;
+    ctx.beginPath();
+    ctx.moveTo(-60, horizonY + H * 0.2);
+    ctx.quadraticCurveTo(W * 0.12 + midShift, horizonY - H * 0.09, W * 0.34 + midShift, horizonY + H * 0.015);
+    ctx.quadraticCurveTo(W * 0.50 + midShift, horizonY + H * 0.06, W * 0.68 + midShift, horizonY - H * 0.075);
+    ctx.quadraticCurveTo(W * 0.85 + midShift, horizonY - H * 0.11, W * 1.08 + midShift, horizonY + H * 0.01);
+    ctx.lineTo(W + 60, horizonY + H * 0.2);
+    ctx.closePath();
+    const hGrad = ctx.createLinearGradient(0, horizonY - H * 0.09, 0, horizonY + H * 0.12);
+    hGrad.addColorStop(0, '#85ad6b');
+    hGrad.addColorStop(0.55, '#a2c276');
+    hGrad.addColorStop(1, '#c3d589');
+    ctx.fillStyle = hGrad;
+    ctx.fill();
+
+    // Soft valley mist band between far peaks and village
+    const mistGrad = ctx.createLinearGradient(0, horizonY - H * 0.02, 0, horizonY + H * 0.09);
+    mistGrad.addColorStop(0, 'rgba(232, 243, 236, 0.52)');
+    mistGrad.addColorStop(1, 'rgba(232, 243, 236, 0)');
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, horizonY - H * 0.02, W, H * 0.11);
+    ctx.restore();
+  }
+
+  // Layer 2: Perspective-Projected Village Ground Plane, Fields, Road & River
+  function projectPoly(points) {
+    ctx.beginPath();
+    for (let i = 0; i < points.length; i++) {
+      const p = projectWorldToScreen(points[i][0], points[i][1], points[i][2] || 0);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+  }
+
+  function drawProjectedGroundPlane() {
+    const horizonY = H * (camera.horizonRatio + camera.y * 0.025) + camera.shakeY;
+    const lushFactor = clamp(0.45 + state.zones.farm.level * 0.12 + state.zones.farm.mood * 0.3, 0.2, 1.0);
+
+    // Base meadow perspective gradient from horizon to foreground desk
+    const gGrad = ctx.createLinearGradient(0, horizonY, 0, H * 0.85);
+    gGrad.addColorStop(0, blendHex('#cad990', '#b1cf8a', lushFactor));
+    gGrad.addColorStop(0.28, blendHex('#b3ca72', '#97c16c', lushFactor));
+    gGrad.addColorStop(0.65, blendHex('#90b25a', '#78a852', lushFactor));
+    gGrad.addColorStop(1, blendHex('#6f9144', '#5c8b3f', lushFactor));
+    ctx.fillStyle = gGrad;
+    ctx.fillRect(0, horizonY + H * 0.02, W, H - horizonY);
+
+    // Distant sunlit hillside meadows & patchwork fields right below the foothills (fills z=5.5..10.5!)
+    const distantPatches = [
+      [[-2.9, 9.8], [-1.1, 9.8], [-0.95, 6.2], [-2.5, 6.2], '#d6dc88'],
+      [[-0.95, 9.5], [0.45, 9.5], [0.55, 6.5], [-0.75, 6.5], '#b8d17c'],
+      [[0.48, 9.6], [2.4, 9.6], [2.1, 6.4], [0.58, 6.4], '#a4c574'],
+      [[0.15, 7.6], [0.95, 7.4], [0.85, 6.0], [0.12, 6.1], '#e1d783'],
+      [[-1.85, 7.8], [-0.85, 7.6], [-0.75, 5.8], [-1.75, 5.9], '#c7d57d']
+    ];
+    for (const patch of distantPatches) {
+      projectPoly(patch.slice(0, 4));
+      ctx.fillStyle = patch[4];
+      ctx.fill();
+    }
+
+    // Perspective grass elevation bands for stronger 3D depth perception
+    for (let strip = 0; strip < 7; strip++) {
+      const z0 = 9.0 - strip * 1.0;
+      const z1 = z0 - 1.0;
+      projectPoly([[-3.2, z0], [3.2, z0], [3.2, z1], [-3.2, z1]]);
+      ctx.fillStyle = strip % 2 === 0 ? 'rgba(255, 246, 198, 0.06)' : 'rgba(55, 92, 38, 0.045)';
+      ctx.fill();
+    }
+
+    // ---- LEFT ZONE: Terraced Wheat Fields & Striped Vegetable Plots ----
+    drawTerracedFields();
+
+    // ---- LEFT-NEAR: Farm Pond ----
+    drawFarmPond();
+
+    // ---- RIGHT ZONE: Winding Perspective River ----
+    drawProjectedRiver();
+
+    // ---- CENTER ZONE: Cobblestone Perspective Road & Central Wedding Plaza ----
+    drawProjectedRoadAndPlaza();
+  }
+
+  function drawTerracedFields() {
+    const fState = state.zones.farm;
+    const isDry = fState.mood < -0.25;
+    const isLush = fState.mood > 0.35 || fState.level >= 1;
+    const sway = Math.sin(state.time * (2.2 + state.weather.wind * 5)) * (0.012 + state.weather.wind * 0.02);
+
+    // Upper terraced golden wheat fields spanning deep valley to mid-left (matching target.png!)
+    const wheatPatches = [
+      [[-2.55, 6.8], [-1.05, 6.7], [-0.95, 5.1], [-2.25, 5.15]],
+      [[-2.20, 5.0], [-0.96, 4.95], [-1.08, 3.85], [-2.12, 3.92]],
+      [[-2.08, 3.78], [-1.15, 3.72], [-1.25, 3.05], [-2.05, 3.12]]
+    ];
+    wheatPatches.forEach((poly, idx) => {
+      projectPoly(poly);
+      const col = isDry ? '#cbb67e' : (isLush ? (idx % 2 === 0 ? '#edc859' : '#e0b445') : '#d7be6e');
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(122, 92, 42, 0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Furrow stripes in perspective
+      for (let r = 1; r <= 5; r++) {
+        const t = r / 6;
+        const pL = projectWorldToScreen(lerp(poly[0][0], poly[3][0], t), lerp(poly[0][1], poly[3][1], t), 0);
+        const pR = projectWorldToScreen(lerp(poly[1][0], poly[2][0], t), lerp(poly[1][1], poly[2][1], t), 0);
+        ctx.strokeStyle = isDry ? 'rgba(145,118,72,0.3)' : 'rgba(182,126,32,0.38)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pL.x, pL.y);
+        ctx.lineTo(pR.x + sway * 110, pR.y);
+        ctx.stroke();
+      }
+    });
+
+    // Lower terraced striped vegetable garden (perspective rows clearly visible above pond!)
+    const vegPoly = [[-1.56, 3.18], [-0.92, 3.08], [-0.74, 2.48], [-1.36, 2.55]];
+    projectPoly(vegPoly);
+    ctx.fillStyle = isDry ? '#9f8764' : '#6c5138';
+    ctx.fill();
+    ctx.strokeStyle = '#6f5236';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Vegetable crop rows & little cabbages/sprouts
+    const rows = 5;
+    for (let r = 0; r < rows; r++) {
+      const f0 = (r + 0.25) / rows;
+      const f1 = (r + 0.72) / rows;
+      const xA = lerp(vegPoly[0][0], vegPoly[3][0], f0);
+      const zA = lerp(vegPoly[0][1], vegPoly[3][1], f0);
+      const xB = lerp(vegPoly[1][0], vegPoly[2][0], f0);
+      const zB = lerp(vegPoly[1][1], vegPoly[2][1], f0);
+
+      for (let c = 0; c < 6; c++) {
+        const ct = (c + 0.5) / 6;
+        const wx = lerp(xA, xB, ct);
+        const wz = lerp(zA, zB, ct);
+        const p = projectWorldToScreen(wx, wz, 0.01);
+        const rad = Math.max(3, (isLush ? 7.8 : isDry ? 4.0 : 5.8) * p.scale * 2.4);
+        ctx.fillStyle = isDry ? '#989a61' : (c % 2 === 0 ? '#5ea446' : '#7ac055');
+        ctx.beginPath();
+        ctx.arc(p.x + sway * 45, p.y - rad * 0.3, rad, 0, Math.PI * 2);
+        ctx.fill();
+        if (isLush && (r + c) % 3 === 0) {
+          ctx.fillStyle = '#f6b93b';
+          ctx.beginPath();
+          ctx.arc(p.x + rad * 0.35, p.y - rad * 0.45, rad * 0.38, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const p0 = projectWorldToScreen(lerp(vegPoly[0][0], vegPoly[3][0], f1), lerp(vegPoly[0][1], vegPoly[3][1], f1));
+      const p1 = projectWorldToScreen(lerp(vegPoly[1][0], vegPoly[2][0], f1), lerp(vegPoly[1][1], vegPoly[2][1], f1));
+      ctx.strokeStyle = 'rgba(72, 48, 28, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    }
+  }
+
+  function drawFarmPond() {
+    const p = projectWorldToScreen(-0.74, 2.18, 0);
+    const rx = 56 * p.scale * 2.4;
+    const ry = 23 * p.scale * 2.4;
+    const waterFull = 0.88 + clamp(state.weather.rain * 0.16 + state.zones.farm.level * 0.04, 0, 0.25);
+
+    ctx.save();
+    ctx.fillStyle = '#8b9d68';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, rx * 1.12, ry * 1.14, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+
+    const wGrad = ctx.createRadialGradient(p.x - rx * 0.2, p.y - ry * 0.2, 4, p.x, p.y, rx);
+    wGrad.addColorStop(0, '#c8ebf4');
+    wGrad.addColorStop(0.55, '#82bfd3');
+    wGrad.addColorStop(1, '#5897b0');
+    ctx.fillStyle = wGrad;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, rx * waterFull, ry * waterFull, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+
+    const rippleCount = state.weather.rain > 0.35 ? 4 : 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < rippleCount; i++) {
+      const rp = (state.time * 0.9 + i * 0.33) % 1;
+      ctx.globalAlpha = (1 - rp) * 0.65;
+      ctx.beginPath();
+      ctx.ellipse(p.x + (i - 1) * rx * 0.22, p.y + (i % 2 - 0.5) * ry * 0.25, rx * 0.35 * rp, ry * 0.35 * rp, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawProjectedRiver() {
+    // S-curve river winding from far hills (z=9.6) all the way to foreground right (z=1.7)
+    const steps = 22;
+    const leftEdge = [];
+    const rightEdge = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const wz = lerp(9.6, 1.68, t);
+      const centerWx = 0.44 + Math.sin(t * Math.PI * 2.35 - 0.45) * 0.28 + t * 0.14;
+      const halfW = lerp(0.05, 0.135, t);
+      leftEdge.push(projectWorldToScreen(centerWx - halfW, wz, 0));
+      rightEdge.push(projectWorldToScreen(centerWx + halfW, wz, 0));
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    leftEdge.forEach((p, i) => i === 0 ? ctx.moveTo(p.x - 4, p.y) : ctx.lineTo(p.x - 4, p.y));
+    for (let i = rightEdge.length - 1; i >= 0; i--) ctx.lineTo(rightEdge[i].x + 4, rightEdge[i].y);
+    ctx.closePath();
+    ctx.fillStyle = '#9aa873';
+    ctx.fill();
+
+    ctx.beginPath();
+    leftEdge.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    for (let i = rightEdge.length - 1; i >= 0; i--) ctx.lineTo(rightEdge[i].x, rightEdge[i].y);
+    ctx.closePath();
+    const rGrad = ctx.createLinearGradient(W * 0.55, H * 0.28, W * 0.78, H * 0.8);
+    rGrad.addColorStop(0, '#c6e8f2');
+    rGrad.addColorStop(0.5, '#7fc2d9');
+    rGrad.addColorStop(1, '#589eb8');
+    ctx.fillStyle = rGrad;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.6;
+    for (let k = 0; k < 7; k++) {
+      const flowT = (k / 7 + state.time * 0.15) % 1;
+      const wz = lerp(8.8, 1.8, flowT);
+      const cx = 0.44 + Math.sin(flowT * Math.PI * 2.35 - 0.45) * 0.28 + flowT * 0.14;
+      const p0 = projectWorldToScreen(cx - 0.02, wz, 0);
+      const p1 = projectWorldToScreen(cx + 0.02, wz - 0.22, 0);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawProjectedRoadAndPlaza() {
+    // Winding cobblestone road from distant hills (z=9.2) through central wedding plaza (z=2.65) to desk rim (z=1.68)
+    const steps = 20;
+    const leftPts = [];
+    const rightPts = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const wz = lerp(9.2, 1.68, t);
+      const cx = Math.sin(t * Math.PI * 1.55) * 0.085 - 0.02;
+      const hw = lerp(0.035, 0.15, t) + Math.exp(-Math.pow((wz - 2.65) / 0.42, 2)) * 0.19;
+      leftPts.push(projectWorldToScreen(cx - hw, wz, 0));
+      rightPts.push(projectWorldToScreen(cx + hw, wz, 0));
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    leftPts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    for (let i = rightPts.length - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y);
+    ctx.closePath();
+    ctx.fillStyle = '#ddd0b7';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(138, 118, 88, 0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Side branch road to farm left
+    projectPoly([[-0.22, 2.95], [-0.18, 2.74], [-0.68, 3.02], [-0.72, 3.22]]);
+    ctx.fillStyle = '#d8cab0';
+    ctx.fill();
+
+    // Central wedding plaza cobblestone ring (dead center, completely visible!)
+    const plaza = projectWorldToScreen(-0.02, 2.65, 0);
+    const prx = 76 * plaza.scale * 2.55;
+    const pry = 32 * plaza.scale * 2.55;
+    ctx.fillStyle = '#e6dbc5';
+    ctx.beginPath();
+    ctx.ellipse(plaza.x, plaza.y, prx, pry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(155, 134, 102, 0.48)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(158, 140, 112, 0.28)';
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.ellipse(plaza.x + Math.cos(a) * prx * 0.68, plaza.y + Math.sin(a) * pry * 0.68, 4.5, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 8. DEPTH-SORTED VILLAGE OBJECTS (Painter's Algorithm Back-to-Front)
+  // =========================================================================
+  function buildVillageRenderList() {
+    const items = [];
+    const add = (wz, drawFn) => items.push({ wz, draw: drawFn });
+
+    // --- Distant background cottages & barns right under the foothills (z = 6.2 .. 8.8) ---
+    add(8.6, () => drawCottage(-1.75, 8.6, 1.05, '#a36b4b', '#ede1c8', false));
+    add(8.2, () => drawCottage(1.48, 8.2, 1.15, '#b67353', '#f2e6ce', false));
+    add(7.4, () => drawCottage(0.26, 7.4, 1.00, '#c9684b', '#f2e6ce', false));
+    add(6.6, () => drawCottage(-0.18, 6.6, 0.95, '#cb6245', '#f6ebd4', false));
+
+    // --- Classic Wooden Windmill on Upper-Left Rise (z = 4.95) ---
+    add(4.95, () => drawWindmill(-0.58, 4.95));
+
+    // --- Upper-mid village cottages ---
+    add(4.55, () => drawCottage(-0.22, 4.55, 0.96, '#cb6245', '#f6ebd4', true));
+    add(4.45, () => drawCottage(0.18, 4.45, 0.98, '#c27b4b', '#f6ebd4', true));
+
+    // --- Wooden Barn / Farmhouse (Left Farm Zone) ---
+    add(3.75, () => drawFarmBarn(-0.92, 3.75));
+
+    // --- Mid Village Cottages (Flanking plaza) ---
+    add(3.22, () => drawCottage(-0.28, 3.22, 1.12, '#c7583e', '#f7ecda', true));
+    add(3.28, () => drawCottage(0.26, 3.28, 1.14, '#b84f3a', '#f6ebd6', true));
+
+    // --- Laundry Line between mid cottages ---
+    add(3.32, () => drawLaundryLine(-0.14, 3.32, 0.14, 3.34));
+
+    // --- River Bridges (Arched wooden bridges clearly visible on right!) ---
+    add(3.28, () => drawArchedBridge(0.75, 3.28, 0.96));
+    add(2.26, () => drawArchedBridge(0.62, 2.26, 1.16));
+
+    // --- Festival Lantern & Pennant Garlands along Riverbank ---
+    add(2.72, () => drawRiverLanterns());
+
+    // --- Cherry Blossom & Apple Orchard Trees (Right Zone) ---
+    const sakuraCoords = [
+      [0.82, 5.45, 1.05], [1.10, 5.25, 1.15], [1.35, 5.05, 1.10],
+      [0.95, 4.35, 1.12], [1.18, 4.18, 1.18], [1.42, 3.92, 1.10],
+      [0.92, 2.52, 1.15]
+    ];
+    sakuraCoords.forEach(([wx, wz, sc], i) => {
+      add(wz, () => drawOrchardTree(wx, wz, sc, 'sakura', i));
+    });
+
+    const appleCoords = [
+      [1.36, 3.45, 1.12], [1.58, 3.32, 1.06],
+      [1.20, 2.95, 1.16], [1.44, 2.84, 1.12], [1.62, 2.62, 1.06]
+    ];
+    appleCoords.forEach(([wx, wz, sc], i) => {
+      add(wz, () => drawOrchardTree(wx, wz, sc, 'apple', i + 10));
+    });
+
+    // --- Background & Midground Green Trees & Hedgerows ---
+    const greenTrees = [
+      [-1.95, 7.6, 1.15], [-1.32, 7.4, 1.05], [-0.45, 7.5, 1.0], [0.68, 7.8, 1.10], [1.75, 7.4, 1.12],
+      [-1.55, 5.4, 1.02], [-0.88, 5.3, 0.96], [-0.34, 5.1, 0.88], [0.54, 5.25, 0.96],
+      [-1.22, 3.42, 0.95], [-0.56, 2.48, 0.88], [0.52, 2.92, 0.94]
+    ];
+    greenTrees.forEach(([wx, wz, sc], i) => {
+      add(wz, () => drawOrchardTree(wx, wz, sc, 'green', i + 25));
+    });
+
+    // --- Spinning Waterwheel by the Pond ---
+    add(2.22, () => drawWaterwheel(-0.92, 2.22));
+
+    // --- Central Wedding Arch, Couple & Guests (Center Plaza — prominent & unobstructed!) ---
+    add(2.65, () => drawWeddingPlaza(-0.02, 2.65));
+
+    // --- Near Thatched & Red-Tiled Cottages (Framing Foreground Plaza just above desk) ---
+    add(2.15, () => drawCottage(-0.34, 2.15, 1.24, '#cf5d40', '#f7ecd8', true));
+    add(2.18, () => drawThatchedCottage(0.28, 2.18, 1.22));
+    add(2.84, () => drawThatchedCottage(0.46, 2.84, 1.05));
+
+    // --- Ambient Strolling Villagers ---
+    for (const v of state.villagers) {
+      const wx = lerp(v.x0, v.x1, v.t);
+      const wz = lerp(v.z0, v.z1, v.t);
+      add(wz, () => drawTinyVillager(wx, wz, v.color, v.phase + state.time * 9, state.weather.rain > 0.45));
+    }
+
+    // --- Rising Sky Lanterns ---
+    for (const l of state.skyLanterns) {
+      add(l.wz, () => drawSkyLantern(l));
+    }
+
+    // --- Ambient Birds ---
+    for (const b of state.birds) {
+      add(b.wz, () => drawBird(b));
+    }
+
+    // --- Village Particles ---
+    for (const pt of state.particles) {
+      add(pt.wz, () => drawVillageParticle(pt));
+    }
+
+    // Sort back-to-front (largest z drawn first!)
+    items.sort((a, b) => b.wz - a.wz);
+    return items;
+  }
+
+  function drawCottage(wx, wz, sizeMul, roofColor, wallColor, hasChimney) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 44 * sizeMul;
+    if (s < 3) return;
+    const fog = computeDepthFog(wz);
+    const cState = state.zones.cottages;
+    const lit = state.weather.festive > 0.35 || cState.mood > 0.4 || state.stage >= 3;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Ground drop shadow
+    ctx.fillStyle = 'rgba(54, 72, 34, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(s * 0.14, s * 0.04, s * 0.78, s * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Front gable wall
+    ctx.fillStyle = wallColor;
+    ctx.strokeStyle = '#5c402c';
+    ctx.lineWidth = Math.max(1, s * 0.042);
+    ctx.beginPath();
+    ctx.rect(-s * 0.52, -s * 0.62, s * 0.66, s * 0.62);
+    ctx.fill();
+    ctx.stroke();
+
+    // Side shaded wall (gives strong 2.5D oblique volume!)
+    ctx.fillStyle = '#dfcfb4';
+    ctx.beginPath();
+    ctx.moveTo(s * 0.14, -s * 0.62);
+    ctx.lineTo(s * 0.56, -s * 0.76);
+    ctx.lineTo(s * 0.56, -s * 0.14);
+    ctx.lineTo(s * 0.14, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Timber framing lines
+    ctx.strokeStyle = 'rgba(112, 74, 42, 0.55)';
+    ctx.lineWidth = Math.max(0.8, s * 0.028);
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.52, -s * 0.31);
+    ctx.lineTo(s * 0.14, -s * 0.31);
+    ctx.stroke();
+
+    // Door & glowing windows
+    ctx.fillStyle = '#8b5734';
+    ctx.fillRect(-s * 0.14, -s * 0.28, s * 0.16, s * 0.28);
+    const winColor = lit ? '#ffdf78' : '#7ea2b3';
+    ctx.fillStyle = winColor;
+    ctx.fillRect(-s * 0.42, -s * 0.48, s * 0.16, s * 0.16);
+    ctx.fillRect(-s * 0.14, -s * 0.48, s * 0.16, s * 0.14);
+    ctx.fillRect(s * 0.28, -s * 0.54, s * 0.14, s * 0.15);
+
+    if (lit) {
+      ctx.fillStyle = 'rgba(255, 224, 118, 0.28)';
+      ctx.beginPath();
+      ctx.arc(-s * 0.34, -s * 0.40, s * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pitched Roof (Front & Side)
+    ctx.fillStyle = roofColor;
+    ctx.strokeStyle = '#5c3422';
+    ctx.lineWidth = Math.max(1, s * 0.042);
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.62, -s * 0.58);
+    ctx.lineTo(-s * 0.19, -s * 1.12);
+    ctx.lineTo(s * 0.24, -s * 0.58);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Roof sloped side face
+    ctx.fillStyle = blendHex(roofColor, '#6e2f1e', 0.25);
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.19, -s * 1.12);
+    ctx.lineTo(s * 0.28, -s * 1.22);
+    ctx.lineTo(s * 0.64, -s * 0.72);
+    ctx.lineTo(s * 0.24, -s * 0.58);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Chimney
+    if (hasChimney) {
+      ctx.fillStyle = '#c8baa6';
+      ctx.fillRect(s * 0.08, -s * 1.32, s * 0.15, s * 0.28);
+      ctx.strokeRect(s * 0.08, -s * 1.32, s * 0.15, s * 0.28);
+    }
+
+    // Flower box bloom when cottages are blessed!
+    if (cState.level >= 1 || cState.mood > 0.3) {
+      ctx.fillStyle = '#5ea448';
+      ctx.fillRect(-s * 0.45, -s * 0.31, s * 0.22, s * 0.06);
+      ctx.fillStyle = '#f26d85';
+      ctx.beginPath();
+      ctx.arc(-s * 0.40, -s * 0.32, s * 0.04, 0, Math.PI * 2);
+      ctx.arc(-s * 0.29, -s * 0.32, s * 0.04, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Atmospheric depth haze overlay
+    if (fog > 0.05) {
+      ctx.fillStyle = `rgba(225, 238, 234, ${fog * 0.55})`;
+      ctx.fillRect(-s * 0.65, -s * 1.35, s * 1.35, s * 1.4);
+    }
+    ctx.restore();
+  }
+
+  function drawThatchedCottage(wx, wz, sizeMul) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 42 * sizeMul;
+    const lit = state.weather.festive > 0.3 || state.stage >= 2;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(54, 72, 34, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(s * 0.08, s * 0.04, s * 0.78, s * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Walls
+    ctx.fillStyle = '#f4e8d2';
+    ctx.strokeStyle = '#5d422c';
+    ctx.lineWidth = Math.max(1.1, s * 0.042);
+    ctx.fillRect(-s * 0.52, -s * 0.56, s * 0.68, s * 0.56);
+    ctx.strokeRect(-s * 0.52, -s * 0.56, s * 0.68, s * 0.56);
+
+    ctx.fillStyle = '#dfd0b6';
+    ctx.beginPath();
+    ctx.moveTo(s * 0.16, -s * 0.56);
+    ctx.lineTo(s * 0.56, -s * 0.70);
+    ctx.lineTo(s * 0.56, -s * 0.12);
+    ctx.lineTo(s * 0.16, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Door & windows
+    ctx.fillStyle = '#9a5434';
+    ctx.fillRect(-s * 0.24, -s * 0.30, s * 0.18, s * 0.30);
+    ctx.fillStyle = lit ? '#ffdf75' : '#85a7b6';
+    ctx.fillRect(s * 0.28, -s * 0.46, s * 0.16, s * 0.16);
+
+    // Fluffy rounded golden-straw thatched roof (matches foreground-right cottage in target.png!)
+    const rGrad = ctx.createLinearGradient(-s * 0.4, -s * 1.15, s * 0.5, -s * 0.5);
+    rGrad.addColorStop(0, '#e8c474');
+    rGrad.addColorStop(0.6, '#cc9d50');
+    rGrad.addColorStop(1, '#a97b38');
+    ctx.fillStyle = rGrad;
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.62, -s * 0.52);
+    ctx.quadraticCurveTo(-s * 0.35, -s * 1.12, -s * 0.08, -s * 1.12);
+    ctx.lineTo(s * 0.32, -s * 1.18);
+    ctx.quadraticCurveTo(s * 0.58, -s * 1.05, s * 0.65, -s * 0.62);
+    ctx.lineTo(s * 0.22, -s * 0.48);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Chimney
+    ctx.fillStyle = '#c5b8a4';
+    ctx.fillRect(-s * 0.12, -s * 1.32, s * 0.14, s * 0.24);
+    ctx.strokeRect(-s * 0.12, -s * 1.32, s * 0.14, s * 0.24);
+    ctx.restore();
+  }
+
+  function drawFarmBarn(wx, wz) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 48;
+    const fState = state.zones.farm;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Fenced paddock
+    ctx.strokeStyle = '#7b5535';
+    ctx.lineWidth = Math.max(1.2, s * 0.045);
+    ctx.beginPath();
+    ctx.ellipse(s * 0.12, s * 0.08, s * 0.92, s * 0.34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Tiny cute sheep in the paddock
+    for (let i = 0; i < 2; i++) {
+      const sx = -s * 0.2 + i * s * 0.32 + Math.sin(state.time * 1.2 + i) * s * 0.04;
+      const sy = s * 0.18 + i * s * 0.04;
+      ctx.fillStyle = '#fff9ee';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, s * 0.10, s * 0.07, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5c4b3b';
+      ctx.beginPath();
+      ctx.arc(sx + s * 0.09, sy - s * 0.01, s * 0.038, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Wooden barn body
+    ctx.fillStyle = '#a4774c';
+    ctx.strokeStyle = '#523620';
+    ctx.lineWidth = Math.max(1.2, s * 0.045);
+    ctx.fillRect(-s * 0.56, -s * 0.58, s * 0.72, s * 0.58);
+    ctx.strokeRect(-s * 0.56, -s * 0.58, s * 0.72, s * 0.58);
+
+    ctx.fillStyle = '#8b613b';
+    ctx.beginPath();
+    ctx.moveTo(s * 0.16, -s * 0.58);
+    ctx.lineTo(s * 0.58, -s * 0.72);
+    ctx.lineTo(s * 0.58, -s * 0.14);
+    ctx.lineTo(s * 0.16, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Barn double doors
+    ctx.fillStyle = '#6f4828';
+    ctx.fillRect(-s * 0.32, -s * 0.34, s * 0.28, s * 0.34);
+
+    // Timber pitched roof
+    ctx.fillStyle = '#7e5536';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.64, -s * 0.56);
+    ctx.lineTo(-s * 0.18, -s * 1.02);
+    ctx.lineTo(s * 0.26, -s * 0.56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#69442a';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.18, -s * 1.02);
+    ctx.lineTo(s * 0.28, -s * 1.12);
+    ctx.lineTo(s * 0.64, -s * 0.70);
+    ctx.lineTo(s * 0.26, -s * 0.56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Farmer character reacting to farm state!
+    drawZoneMoodCharacter(s * 0.68, s * 0.12, s * 0.28, '#5f8b4c', fState.mood, 'farm');
+
+    ctx.restore();
+  }
+
+  function drawWindmill(wx, wz) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 54;
+    const wState = state.zones.windmill;
+    const spinSpeed = wState.mood < -0.25 ? 0.35 : (1.1 + state.weather.wind * 3.8 + wState.level * 0.45);
+    const angle = state.time * spinSpeed;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Stone base
+    ctx.fillStyle = '#a39988';
+    ctx.strokeStyle = '#5a4431';
+    ctx.lineWidth = Math.max(1.1, s * 0.04);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s * 0.42, s * 0.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tapered wooden tower
+    ctx.fillStyle = '#c89b66';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.34, 0);
+    ctx.lineTo(-s * 0.20, -s * 1.18);
+    ctx.lineTo(s * 0.20, -s * 1.18);
+    ctx.lineTo(s * 0.34, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Conical cap
+    ctx.fillStyle = '#9a633b';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.24, -s * 1.16);
+    ctx.lineTo(0, -s * 1.54);
+    ctx.lineTo(s * 0.24, -s * 1.16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Door & tiny window
+    ctx.fillStyle = '#6a4427';
+    ctx.fillRect(-s * 0.08, -s * 0.28, s * 0.16, s * 0.28);
+    ctx.fillStyle = '#fff0b2';
+    ctx.fillRect(-s * 0.06, -s * 0.72, s * 0.12, s * 0.14);
+
+    // Spinning wooden lattice sails
+    ctx.save();
+    ctx.translate(0, -s * 1.12);
+    ctx.rotate(angle);
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = '#f5e8cc';
+      ctx.strokeStyle = '#6f4a29';
+      ctx.lineWidth = Math.max(1, s * 0.035);
+      ctx.beginPath();
+      ctx.rect(s * 0.08, -s * 0.04, s * 0.86, s * 0.20);
+      ctx.fill();
+      ctx.stroke();
+      // Lattice bars
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(s * 0.94, 0);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#734a28';
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Breeze aura swirl when windmill miracle is active
+    if (wState.mood > 0.35 || state.weather.wind > 0.65) {
+      ctx.strokeStyle = 'rgba(218, 250, 240, 0.58)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -s * 1.12, s * 1.05, angle, angle + 1.4);
+      ctx.stroke();
+    }
+
+    // Comical droop sign when rejected
+    if (wState.mood < -0.25) {
+      drawComicalGloomIcon(s * 0.45, -s * 0.9, s * 0.25);
+    }
+
+    ctx.restore();
+  }
+
+  function drawWaterwheel(wx, wz) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 34;
+    const speed = 0.7 + state.weather.rain * 3.2 + state.zones.farm.level * 0.4;
+    const ang = state.time * speed;
+
+    ctx.save();
+    ctx.translate(p.x, p.y - s * 0.35);
+    ctx.rotate(ang);
+    ctx.strokeStyle = '#6c4526';
+    ctx.lineWidth = Math.max(1.5, s * 0.11);
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 0.65, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * s * 0.76, Math.sin(a) * s * 0.76);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Water splash sparkles
+    ctx.fillStyle = 'rgba(235, 250, 255, 0.8)';
+    for (let i = 0; i < 3; i++) {
+      const sp = (state.time * 3 + i * 0.33) % 1;
+      ctx.beginPath();
+      ctx.arc(p.x + s * 0.35 + sp * s * 0.35, p.y - Math.sin(sp * Math.PI) * s * 0.35, Math.max(1.5, s * 0.08), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawLaundryLine(wx0, wz0, wx1, wz1) {
+    const p0 = projectWorldToScreen(wx0, wz0, 0.24);
+    const p1 = projectWorldToScreen(wx1, wz1, 0.24);
+    const cState = state.zones.cottages;
+    const windFlap = state.weather.wind * 18;
+    const isMessy = cState.mood < -0.25 || state.weather.wind > 0.72;
+
+    ctx.save();
+    ctx.strokeStyle = '#6e5840';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.quadraticCurveTo((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5 + 8, p1.x, p1.y);
+    ctx.stroke();
+
+    const colors = ['#fff5e6', '#f28b82', '#9ecae8', '#fce28d', '#a8d5a2'];
+    for (let i = 0; i < 5; i++) {
+      const t = (i + 0.5) / 5;
+      const lx = lerp(p0.x, p1.x, t);
+      const ly = lerp(p0.y, p1.y, t) + Math.sin(t * Math.PI) * 5;
+      const flap = Math.sin(state.time * (isMessy ? 14 : 3.5) + i) * (isMessy ? 0.65 : 0.14);
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(flap - (windFlap * 0.02));
+      ctx.fillStyle = colors[i];
+      ctx.fillRect(-4.5, 0, 9, 11);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawArchedBridge(wx, wz, sizeMul) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 46 * sizeMul;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.strokeStyle = '#5e3d24';
+    ctx.lineWidth = Math.max(1.2, s * 0.06);
+
+    // Bridge deck arch
+    ctx.fillStyle = '#ba8856';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.82, s * 0.12);
+    ctx.quadraticCurveTo(0, -s * 0.42, s * 0.82, s * 0.12);
+    ctx.lineTo(s * 0.82, s * 0.30);
+    ctx.quadraticCurveTo(0, -s * 0.22, -s * 0.82, s * 0.30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Wooden railing arch
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.80, -s * 0.04);
+    ctx.quadraticCurveTo(0, -s * 0.58, s * 0.80, -s * 0.04);
+    ctx.stroke();
+
+    // Railing posts
+    for (let i = -3; i <= 3; i++) {
+      const tx = (i / 3) * s * 0.72;
+      const archY = -Math.cos((i / 3) * Math.PI * 0.5) * s * 0.26;
+      ctx.beginPath();
+      ctx.moveTo(tx, archY + s * 0.12);
+      ctx.lineTo(tx, archY - s * 0.06);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawRiverLanterns() {
+    const rState = state.zones.river;
+    const glowing = rState.mood > 0.25 || state.weather.festive > 0.35 || rState.level >= 1 || state.stage >= 2;
+    const posts = [
+      [0.36, 2.16], [0.52, 2.32], [0.74, 2.58], [0.88, 2.95], [0.88, 3.45], [0.78, 3.95]
+    ];
+    const pts = posts.map(([wx, wz]) => projectWorldToScreen(wx, wz, 0.14));
+
+    ctx.save();
+    // Pennant string curving along riverbank
+    ctx.strokeStyle = 'rgba(110, 74, 42, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.stroke();
+
+    const flagCols = ['#ef6c57', '#f6c85f', '#6eb8d6', '#f29cb8', '#83c57a'];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      for (let f = 1; f <= 3; f++) {
+        const ft = f / 4;
+        const fx = lerp(a.x, b.x, ft);
+        const fy = lerp(a.y, b.y, ft) + Math.sin(ft * Math.PI) * 5;
+        ctx.fillStyle = flagCols[(i * 3 + f) % flagCols.length];
+        ctx.beginPath();
+        ctx.moveTo(fx - 3.5, fy);
+        ctx.lineTo(fx + 3.5, fy);
+        ctx.lineTo(fx, fy + 7.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Properly scaled warm glowing paper lanterns hanging from posts
+    pts.forEach((p, i) => {
+      const sway = Math.sin(state.time * (2.2 + state.weather.wind * 4) + i) * (2 + state.weather.wind * 4);
+      const r = clamp(4.8 * p.scale * 1.4, 3.2, 8.2);
+      if (glowing) {
+        const gg = ctx.createRadialGradient(p.x + sway, p.y + 4, 1, p.x + sway, p.y + 4, r * 2.8);
+        gg.addColorStop(0, 'rgba(255, 226, 120, 0.78)');
+        gg.addColorStop(1, 'rgba(255, 180, 70, 0)');
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(p.x + sway, p.y + 4, r * 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = glowing ? '#ffda72' : '#d6c3a4';
+      ctx.strokeStyle = '#7d4c25';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(p.x + sway, p.y + 4, r * 0.76, r, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    if (rState.mood < -0.25) {
+      drawComicalGloomIcon(pts[2].x, pts[2].y - 18, 10);
+    }
+    ctx.restore();
+  }
+
+  function drawOrchardTree(wx, wz, sizeMul, kind, seed) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 34 * sizeMul;
+    if (s < 3) return;
+    const oState = state.zones.orchard;
+    const sway = Math.sin(state.time * (1.8 + state.weather.wind * 4.5) + seed) * (s * 0.04 + state.weather.wind * s * 0.14);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Soft tree shadow
+    ctx.fillStyle = 'rgba(46, 68, 32, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(s * 0.12, s * 0.04, s * 0.58, s * 0.18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Trunk
+    ctx.fillStyle = '#7c5334';
+    ctx.fillRect(-s * 0.11, -s * 0.62, s * 0.22, s * 0.62);
+
+    // Canopy puffs
+    let cMain = '#689d4e', cHi = '#8bc265', cSh = '#4e7c3c';
+    if (kind === 'sakura') {
+      const bloomBoost = oState.mood > 0.2 || oState.level >= 1;
+      cMain = bloomBoost ? '#f8b2c4' : '#e8b6c2';
+      cHi   = bloomBoost ? '#ffe0ea' : '#f7d8e0';
+      cSh   = '#d9889e';
+    } else if (kind === 'apple') {
+      cMain = '#6da44d';
+      cHi   = '#8ec466';
+      cSh   = '#4f7f38';
+    }
+
+    const puff = (ox, oy, r, col) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(ox + sway, oy, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    puff(-s * 0.34, -s * 0.72, s * 0.42, cSh);
+    puff(s * 0.34, -s * 0.70, s * 0.40, cSh);
+    puff(0, -s * 0.92, s * 0.52, cMain);
+    puff(-s * 0.24, -s * 0.86, s * 0.36, cMain);
+    puff(s * 0.24, -s * 0.84, s * 0.34, cMain);
+    puff(-s * 0.08, -s * 1.04, s * 0.30, cHi);
+
+    // Ruby-red apples when orchard is alive / blessed!
+    if (kind === 'apple') {
+      const appleCount = oState.mood < -0.25 ? 2 : (4 + Math.min(4, oState.level));
+      ctx.fillStyle = '#e54d42';
+      for (let a = 0; a < appleCount; a++) {
+        const ang = (a / appleCount) * Math.PI * 2 + seed;
+        const ax = Math.cos(ang) * s * 0.34 + sway;
+        const ay = -s * 0.86 + Math.sin(ang) * s * 0.22;
+        ctx.beginPath();
+        ctx.arc(ax, ay, Math.max(1.8, s * 0.085), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    if (kind === 'apple' && seed === 10 && oState.mood < -0.25) {
+      drawComicalGloomIcon(s * 0.35, -s * 1.35, s * 0.25);
+    }
+
+    ctx.restore();
+  }
+
+  function drawWeddingPlaza(wx, wz) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 42;
+    const wState = state.zones.wedding;
+    const isRainGloom = wState.mood < -0.2 || state.weather.rain > 0.52;
+    const isBlessed = !isRainGloom && (wState.mood > 0.35 || wState.level >= 1);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Floral Wedding Arch (centerpiece matching target.png!)
+    ctx.strokeStyle = '#5f8b46';
+    ctx.lineWidth = Math.max(3, s * 0.14);
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.52, s * 0.44, Math.PI, 0);
+    ctx.moveTo(-s * 0.44, -s * 0.52);
+    ctx.lineTo(-s * 0.44, 0);
+    ctx.moveTo(s * 0.44, -s * 0.52);
+    ctx.lineTo(s * 0.44, 0);
+    ctx.stroke();
+
+    // Flowers adorning the arch
+    const flCols = ['#fff4f0', '#f79cb4', '#f8d264', '#f2798f'];
+    for (let i = 0; i <= 8; i++) {
+      const a = Math.PI + (i / 8) * Math.PI;
+      const fx = Math.cos(a) * s * 0.44;
+      const fy = -s * 0.52 + Math.sin(a) * s * 0.44;
+      ctx.fillStyle = flCols[i % flCols.length];
+      ctx.beginPath();
+      ctx.arc(fx, fy, s * (isBlessed ? 0.10 : 0.07), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bride (white gown) & Groom (navy suit)
+    const bounce = isBlessed ? Math.abs(Math.sin(state.time * 6.5)) * s * 0.09 : 0;
+    // Bride
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#7e6d63';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.14, -s * 0.42 - bounce);
+    ctx.lineTo(-s * 0.28, -bounce);
+    ctx.lineTo(0, -bounce);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f5cfb2';
+    ctx.beginPath();
+    ctx.arc(-s * 0.14, -s * 0.50 - bounce, s * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Groom
+    ctx.fillStyle = '#3d4c5c';
+    ctx.fillRect(s * 0.06, -s * 0.40 - bounce, s * 0.15, s * 0.40);
+    ctx.fillStyle = '#f5cfb2';
+    ctx.beginPath();
+    ctx.arc(s * 0.135, -s * 0.49 - bounce, s * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wedding guests cheering (or comically popping umbrellas when rained on / rejected!)
+    const guestPos = [
+      [-0.86, 0.10, '#cf6a5b'], [-0.62, 0.22, '#628eb8'], [-0.36, 0.30, '#e3a548'],
+      [0.42, 0.28, '#996da2'], [0.68, 0.20, '#6ba368'], [0.88, 0.08, '#d97f54']
+    ];
+    guestPos.forEach(([gx, gy, col], idx) => {
+      const gb = isBlessed ? Math.abs(Math.sin(state.time * 5.2 + idx)) * s * 0.08 : 0;
+      const px = gx * s;
+      const py = gy * s - gb;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(px - s * 0.07, py - s * 0.28, s * 0.14, s * 0.28, 3);
+      ctx.fill();
+      ctx.fillStyle = '#f5cfb2';
+      ctx.beginPath();
+      ctx.arc(px, py - s * 0.35, s * 0.068, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isRainGloom) {
+        // Comical miniature umbrella!
+        const uCols = ['#e66d63', '#61a5d6', '#f2c44d'];
+        ctx.fillStyle = uCols[idx % uCols.length];
+        ctx.beginPath();
+        ctx.arc(px, py - s * 0.44, s * 0.18, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    });
+
+    if (isRainGloom) {
+      // Couple shares a cute umbrella + comical gloom puff
+      ctx.fillStyle = '#f78ca2';
+      ctx.beginPath();
+      ctx.arc(0, -s * 0.62, s * 0.28, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      drawComicalGloomIcon(s * 0.42, -s * 0.85, s * 0.22);
+    } else if (isBlessed) {
+      // Floating joyful heart above arch
+      const hy = -s * 1.08 + Math.sin(state.time * 4) * s * 0.06;
+      drawHeartIcon(0, hy, s * 0.14, '#f26b8a');
+    }
+
+    ctx.restore();
+  }
+
+  function drawZoneMoodCharacter(x, y, r, color, mood, kind) {
+    ctx.save();
+    ctx.translate(x, y);
+    const bounce = mood > 0.3 ? Math.abs(Math.sin(state.time * 6)) * r * 0.3 : 0;
+    const slump = mood < -0.25 ? r * 0.16 : 0;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.32, -r * 0.9 - bounce + slump, r * 0.64, r * 0.9 - slump * 0.4, 3);
+    ctx.fill();
+    ctx.fillStyle = '#f5cfb2';
+    ctx.beginPath();
+    ctx.arc(0, -r * 1.15 - bounce + slump, r * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    if (mood < -0.25) {
+      drawComicalGloomIcon(r * 0.7, -r * 1.45, r * 0.65);
+    }
+    ctx.restore();
+  }
+
+  function drawComicalGloomIcon(x, y, r) {
+    // Cute cartoon blue sweat-drop / sigh cloud (comical, never sad/scary!)
+    const bob = Math.sin(state.time * 6) * 2.5;
+    ctx.save();
+    ctx.translate(x, y + bob);
+    ctx.fillStyle = 'rgba(134, 174, 206, 0.88)';
+    ctx.beginPath();
+    ctx.arc(-r * 0.3, 0, r * 0.42, 0, Math.PI * 2);
+    ctx.arc(r * 0.28, 0, r * 0.38, 0, Math.PI * 2);
+    ctx.arc(0, -r * 0.25, r * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    // Little comical sweat drop
+    ctx.fillStyle = '#a8e1ff';
+    ctx.beginPath();
+    ctx.moveTo(r * 0.55, r * 0.18);
+    ctx.quadraticCurveTo(r * 0.85, r * 0.62, r * 0.55, r * 0.75);
+    ctx.quadraticCurveTo(r * 0.25, r * 0.62, r * 0.55, r * 0.18);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTinyVillager(wx, wz, color, walkPhase, hasUmbrella) {
+    const p = projectWorldToScreen(wx, wz, 0);
+    const s = p.scale * 13;
+    const hop = Math.abs(Math.sin(walkPhase)) * s * 0.22;
+    ctx.save();
+    ctx.translate(p.x, p.y - hop);
+    ctx.fillStyle = 'rgba(48, 56, 36, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, hop, s * 0.42, s * 0.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(-s * 0.26, -s * 0.9, s * 0.52, s * 0.9, 2);
+    ctx.fill();
+    ctx.fillStyle = '#f5d0b3';
+    ctx.beginPath();
+    ctx.arc(0, -s * 1.15, s * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    if (hasUmbrella) {
+      ctx.fillStyle = '#5fa4d4';
+      ctx.beginPath();
+      ctx.arc(0, -s * 1.45, s * 0.56, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBird(b) {
+    const p = projectWorldToScreen(b.wx, b.wz, b.wy);
+    const flap = Math.sin(b.wingPhase) * 4.5;
+    const sz = Math.max(3.5, p.scale * 14);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.strokeStyle = 'rgba(255, 252, 240, 0.92)';
+    ctx.lineWidth = Math.max(1.4, sz * 0.22);
+    ctx.beginPath();
+    ctx.moveTo(-sz, flap);
+    ctx.quadraticCurveTo(-sz * 0.4, -sz * 0.45, 0, 0);
+    ctx.quadraticCurveTo(sz * 0.4, -sz * 0.45, sz, flap);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSkyLantern(l) {
+    const p = projectWorldToScreen(l.wx, l.wz, l.wy);
+    const r = clamp(p.scale * 7.5, 3, 7.5);
+    ctx.save();
+    const g = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r * 3.0);
+    g.addColorStop(0, 'rgba(255, 232, 130, 0.82)');
+    g.addColorStop(1, 'rgba(255, 165, 65, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r * 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe285';
+    ctx.beginPath();
+    ctx.roundRect(p.x - r * 0.55, p.y - r * 0.72, r * 1.1, r * 1.44, r * 0.35);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawVillageParticle(pt) {
+    const p = projectWorldToScreen(pt.wx, pt.wz, pt.wy);
+    const alpha = clamp(1 - pt.t / pt.life, 0, 1);
+    const sz = pt.size * (p.scale * 2.1);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(pt.rot);
+
+    if (pt.type === 'smoke') {
+      ctx.fillStyle = 'rgba(255, 252, 245, 0.52)';
+      ctx.beginPath();
+      ctx.arc(0, 0, sz * (0.75 + pt.t * 0.6), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pt.type === 'petal') {
+      ctx.fillStyle = '#ffb7cc';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sz * 0.65, sz * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pt.type === 'heart') {
+      drawHeartIcon(0, 0, sz * 0.7, '#f26b8a');
+    } else if (pt.type === 'droplet') {
+      ctx.fillStyle = '#7ec8f2';
+      ctx.beginPath();
+      ctx.arc(0, 0, sz * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pt.type === 'gloom') {
+      ctx.fillStyle = '#92b3cc';
+      ctx.beginPath();
+      ctx.arc(0, 0, sz * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Sparkle star
+      ctx.fillStyle = pt.color || '#ffe470';
+      drawFourPointStar(0, 0, sz * 0.8);
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 9. WEATHER OVERLAY, MIRACLE BEAMS & TARGET ZONE BEACON
+  // =========================================================================
+  function drawWeatherAndMiracleBeams() {
+    const w = state.weather;
+
+    // Falling rain streaks across the village when rainy
+    if (w.rain > 0.25) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(198, 226, 245, ${(w.rain - 0.2) * 0.62})`;
+      ctx.lineWidth = 1.4;
+      const count = Math.floor(w.rain * 85);
+      for (let i = 0; i < count; i++) {
+        const rx = ((i * 113.7 + state.time * 180) % (W + 120)) - 60;
+        const ry = ((i * 67.3 + state.time * 520) % (H * 0.82));
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 9 - w.wind * 12, ry + 24);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Translucent wind ribbons when windy
+    if (w.wind > 0.45) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(248, 255, 250, ${(w.wind - 0.4) * 0.48})`;
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 4; i++) {
+        const prog = (state.time * 0.6 + i * 0.27) % 1;
+        const y = H * (0.28 + i * 0.11);
+        const x = prog * (W + 260) - 130;
+        ctx.beginPath();
+        ctx.moveTo(x - 95, y);
+        ctx.bezierCurveTo(x - 35, y - 16, x + 25, y + 16, x + 85, y - 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Target Zone Beacon: highlights the exact village landmark linked to the hovered/dragged prayer slip!
+    let focusSlip = null;
+    if (state.drag.slipId !== null) {
+      focusSlip = state.slips.find(s => s.uid === state.drag.slipId);
+    } else if (state.hoverSlipId !== null) {
+      focusSlip = state.slips.find(s => s.uid === state.hoverSlipId);
+    } else if (state.slips.length === 1 && state.idleHintTime > 1.2) {
+      focusSlip = state.slips[0];
+    }
+
+    if (focusSlip) {
+      const zInfo = ZONES[focusSlip.def.zone];
+      const p = projectWorldToScreen(zInfo.wx, zInfo.wz, zInfo.wy);
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * 6);
+      const rx = (52 + pulse * 14) * p.scale * 3.5;
+      const ry = rx * 0.44;
+      ctx.save();
+      ctx.strokeStyle = focusSlip.def.tint;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Vertical soft spotlight pillar from heaven onto the zone
+      const beamG = ctx.createLinearGradient(p.x, p.y - 160, p.x, p.y);
+      beamG.addColorStop(0, 'rgba(255, 244, 185, 0)');
+      beamG.addColorStop(1, 'rgba(255, 236, 150, 0.36)');
+      ctx.fillStyle = beamG;
+      ctx.beginPath();
+      ctx.moveTo(p.x - rx * 0.42, p.y - 160);
+      ctx.lineTo(p.x + rx * 0.42, p.y - 160);
+      ctx.lineTo(p.x + rx * 0.9, p.y);
+      ctx.lineTo(p.x - rx * 0.9, p.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Active Miracle Beams arcing from counter into the village!
+    for (const b of state.miracleBeams) {
+      const dest = projectWorldToScreen(b.wx, b.wz, b.wy);
+      const p = b.t;
+      const alpha = Math.sin(p * Math.PI);
+      const ctrlX = (b.fromX + dest.x) * 0.5;
+      const ctrlY = Math.min(b.fromY, dest.y) - 120;
+
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 232, 130, ${alpha * 0.88})`;
+      ctx.lineWidth = 10 * (1 - p * 0.5);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(b.fromX, b.fromY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, dest.x, dest.y);
+      ctx.stroke();
+
+      // Expanding miracle shockwave ring at target village zone
+      const ringR = easeOutCubic(p) * 95 * dest.scale * 3.5;
+      ctx.strokeStyle = `rgba(255, 244, 168, ${(1 - p) * 0.95})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(dest.x, dest.y, ringR, ringR * 0.44, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // 10. MID-FOREGROUND PARTING CLOUD CURTAINS (Frames the heavenly window!)
+  // =========================================================================
+  function drawCloudFrameLayer() {
+    const px = -camera.x * 46;
+    const py = -camera.y * 16;
+
+    // Left sunlit cloud bank curling around edge & desk
+    drawFluffyCloudCluster(W * 0.03 + px, H * 0.36 + py, W * 0.11, '#fff6e4', '#e3c09d', 0.94);
+    drawFluffyCloudCluster(W * 0.01 + px * 1.25, H * 0.72 + py, W * 0.15, '#fff4df', '#dbb48d', 0.97);
+    drawFluffyCloudCluster(W * 0.12 + px * 1.3, H * 0.86 + py, W * 0.13, '#fff7e8', '#dfba94', 0.98);
+
+    // Right sunlit cloud bank
+    drawFluffyCloudCluster(W * 0.97 + px, H * 0.35 + py, W * 0.115, '#fff4e0', '#dfbc9a', 0.94);
+    drawFluffyCloudCluster(W * 0.99 + px * 1.25, H * 0.71 + py, W * 0.155, '#fff2db', '#d9b18a', 0.97);
+    drawFluffyCloudCluster(W * 0.88 + px * 1.3, H * 0.86 + py, W * 0.13, '#fff7e8', '#dfba94', 0.98);
+  }
+
+  function drawFluffyCloudCluster(cx, cy, r, lightCol, shadeCol, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const puffs = [
+      [-0.58, 0.22, 0.54, shadeCol],
+      [0.58, 0.20, 0.52, shadeCol],
+      [0, 0.28, 0.62, shadeCol],
+      [-0.45, 0.05, 0.52, lightCol],
+      [0.44, 0.04, 0.50, lightCol],
+      [0, -0.10, 0.64, lightCol]
+    ];
+    for (const [ox, oy, rm, col] of puffs) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(cx + ox * r, cy + oy * r, rm * r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 11. FOREGROUND CELESTIAL COUNTER, STAMPS, PRAYER SLIPS & REJECTED PILE
+  // =========================================================================
+  function drawForegroundCounter() {
+    const layout = getCounterLayout();
+    const { cx, deskTopY, deskBottomY, deskH, deskTopHalfW, deskBotHalfW } = layout;
+
+    ctx.save();
+
+    // Soft drop shadow on clouds beneath desk
+    ctx.fillStyle = 'rgba(112, 74, 38, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(cx - deskTopHalfW - 14, deskTopY + 12);
+    ctx.lineTo(cx + deskTopHalfW + 14, deskTopY + 12);
+    ctx.lineTo(cx + deskBotHalfW + 20, deskBottomY + 10);
+    ctx.lineTo(cx - deskBotHalfW - 20, deskBottomY + 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main wooden counter top (trapezoid perspective plank desk matching target.png!)
+    const deskGrad = ctx.createLinearGradient(cx, deskTopY, cx, deskBottomY);
+    deskGrad.addColorStop(0, '#d8aa74');
+    deskGrad.addColorStop(0.55, '#be8c57');
+    deskGrad.addColorStop(1, '#9b6c3e');
+    ctx.fillStyle = deskGrad;
+    ctx.strokeStyle = '#633f20';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx - deskTopHalfW, deskTopY);
+    ctx.lineTo(cx + deskTopHalfW, deskTopY);
+    ctx.lineTo(cx + deskBotHalfW, deskBottomY + 4);
+    ctx.lineTo(cx - deskBotHalfW, deskBottomY + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Wood plank grooves & grain lines in perspective
+    ctx.strokeStyle = 'rgba(92, 56, 26, 0.24)';
+    ctx.lineWidth = 1.6;
+    for (let i = 1; i <= 4; i++) {
+      const y = deskTopY + deskH * (i / 5);
+      const half = lerp(deskTopHalfW, deskBotHalfW, i / 5);
+      ctx.beginPath();
+      ctx.moveTo(cx - half + 6, y);
+      ctx.lineTo(cx + half - 6, y);
+      ctx.stroke();
+    }
+
+    // Subtle inlaid wooden edge bevel highlight
+    ctx.strokeStyle = 'rgba(255, 240, 206, 0.48)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - deskTopHalfW + 8, deskTopY + 3);
+    ctx.lineTo(cx + deskTopHalfW - 8, deskTopY + 3);
+    ctx.stroke();
+
+    // ---- Diegetic Carved Counters on the Desk Rim (Zero required text!) ----
+    drawDiegeticDeskCounters(layout);
+
+    // ---- Growing 2.5D Rejected Prayer Slip Stack (Right side of desk) ----
+    drawRejectedSlipStack(layout);
+
+    // ---- Left Golden Stamp Pad & Right Vermilion Stamp Pad Zones ----
+    drawStampPadGuide(layout.approveStamp.x, layout.approveStamp.y, layout.approveStamp.r, true, state.stamps.approve.glow);
+    drawStampPadGuide(layout.rejectStamp.x, layout.rejectStamp.y, layout.rejectStamp.r, false, state.stamps.reject.glow);
+
+    // ---- Subtle visual drag/tap hint arrows when idle ----
+    if (state.slips.length > 0 && state.drag.slipId === null && state.miracleCount < 2) {
+      drawGestureHintArcs(layout);
+    }
+
+    // ---- Conflict lightning/balance link when 2 competing prayers are on desk ----
+    if (state.slips.length === 2 && !state.slips[0].stamped && !state.slips[1].stamped) {
+      drawConflictTensionLink(state.slips[0], state.slips[1]);
+    }
+
+    // ---- Active Prayer Slips (Wooden Ema with pure pictograms) ----
+    for (const s of state.slips) {
+      if (s.uid !== state.drag.slipId) drawPrayerSlip(s, layout.slipW, layout.slipH);
+    }
+
+    // ---- Flying / Stamped Slips ----
+    for (const f of state.flyingSlips) {
+      drawPrayerSlip(f, layout.slipW, layout.slipH, f.stampedVisual ? f.decision : null);
+    }
+
+    // ---- Currently Dragged Slip on top ----
+    if (state.drag.slipId !== null) {
+      const ds = state.slips.find(s => s.uid === state.drag.slipId);
+      if (ds) drawPrayerSlip(ds, layout.slipW, layout.slipH, null, true);
+    }
+
+    // ---- Physical Wooden Stamps (Golden Approve & Vermilion Reject) ----
+    drawWoodenStamp(layout.approveStamp, state.stamps.approve, true);
+    drawWoodenStamp(layout.rejectStamp, state.stamps.reject, false);
+
+    ctx.restore();
+  }
+
+  function drawDiegeticDeskCounters(layout) {
+    const { cx, deskTopY, deskH, deskTopHalfW } = layout;
+    const y = deskTopY + deskH * 0.14;
+
+    // Left badge: Golden Miracles Granted (Sun/Star icon + crisp numeral)
+    const lx = cx - deskTopHalfW * 0.80;
+    ctx.save();
+    ctx.fillStyle = 'rgba(82, 50, 22, 0.36)';
+    ctx.beginPath();
+    ctx.roundRect(lx - 38, y - 14, 76, 28, 14);
+    ctx.fill();
+    drawFourPointStar(lx - 18, y, 8.5, '#ffdf6b');
+    ctx.fillStyle = '#fff6dc';
+    ctx.font = '700 16px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(state.miracleCount), lx - 4, y + 1);
+
+    // Center-top 4 Stage Gems inlaid in the counter trim
+    for (let i = 0; i < 4; i++) {
+      const gx = cx + (i - 1.5) * 20;
+      const unlocked = i < state.stage;
+      ctx.fillStyle = unlocked ? '#ffe066' : 'rgba(92, 56, 26, 0.38)';
+      ctx.strokeStyle = '#633d1e';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(gx, deskTopY + 13, unlocked ? 5.5 : 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Right badge: Rejected Pile count (Red X mark + crisp numeral)
+    const rx = cx + deskTopHalfW * 0.80;
+    ctx.fillStyle = 'rgba(82, 50, 22, 0.36)';
+    ctx.beginPath();
+    ctx.roundRect(rx - 38, y - 14, 76, 28, 14);
+    ctx.fill();
+    ctx.strokeStyle = '#f26b5b';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(rx - 22, y - 5);
+    ctx.lineTo(rx - 12, y + 5);
+    ctx.moveTo(rx - 12, y - 5);
+    ctx.lineTo(rx - 22, y + 5);
+    ctx.stroke();
+    ctx.fillStyle = '#ffeae4';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(state.rejectCount), rx - 4, y + 1);
+    ctx.restore();
+  }
+
+  function drawRejectedSlipStack(layout) {
+    const base = layout.pilePos;
+    const count = state.rejectedPile.length;
+    const w = layout.slipW * 0.56;
+    const h = layout.slipH * 0.58;
+
+    ctx.save();
+    ctx.translate(base.x, base.y);
+
+    // Subtle tray outline on the desk when empty
+    if (count === 0) {
+      ctx.strokeStyle = 'rgba(92, 56, 26, 0.25)';
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.5, -h * 0.4, w, h * 0.8, 6);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // Stack shadow
+    ctx.fillStyle = 'rgba(72, 42, 18, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(4, 10, w * 0.58, h * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Render up to 42 physical 2.5D stacked wooden slips growing taller!
+    const visible = Math.min(count, 42);
+    for (let i = 0; i < visible; i++) {
+      const item = state.rejectedPile[count - visible + i];
+      const yOff = -i * 3.1;
+      const swayX = state.pileWobble * (i / Math.max(1, visible)) * 4.5 + item.ox * 0.45;
+      ctx.save();
+      ctx.translate(swayX, yOff);
+      ctx.rotate(item.rot * 0.65);
+
+      // Slip thickness rim
+      ctx.fillStyle = '#b48a5a';
+      ctx.strokeStyle = '#5e3d21';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.5, -h * 0.44 + 3, w, h * 0.88, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Slip face
+      ctx.fillStyle = i === visible - 1 ? '#f0d8af' : '#e0c294';
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.5, -h * 0.44, w, h * 0.88, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // On top slip, show its icon & crisp vermilion X stamp!
+      if (i === visible - 1) {
+        const def = PRAYER_TYPES[item.typeKey];
+        drawPictogram(def.iconA, -w * 0.16, 0, w * 0.17);
+        drawPictogram(def.iconB, w * 0.16, 0, w * 0.17);
+        drawStampMark(0, 0, w * 0.24, false, 0.82);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawStampPadGuide(x, y, r, isApprove, glow) {
+    ctx.save();
+    ctx.translate(x, y + r * 0.24);
+    const pulse = glow * (0.85 + 0.15 * Math.sin(state.time * 8));
+    if (glow > 0.04) {
+      const gg = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.45);
+      gg.addColorStop(0, isApprove ? `rgba(255, 224, 96, ${0.65 * pulse})` : `rgba(242, 92, 72, ${0.55 * pulse})`);
+      gg.addColorStop(1, 'rgba(255, 224, 96, 0)');
+      ctx.fillStyle = gg;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.45, r * 0.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle carved ring on desk under stamp
+    ctx.strokeStyle = isApprove ? 'rgba(255, 222, 102, 0.55)' : 'rgba(218, 76, 58, 0.5)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.92, r * 0.44, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawGestureHintArcs(layout) {
+    const s = state.slips[0];
+    if (!s) return;
+    const alpha = 0.36 + 0.28 * Math.sin(state.time * 4.5);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 2.6;
+
+    // Left arc -> Golden Approve
+    ctx.strokeStyle = '#ffdf6b';
+    ctx.beginPath();
+    ctx.moveTo(s.x - layout.slipW * 0.45, s.y - 6);
+    ctx.quadraticCurveTo((s.x + layout.approveStamp.x) * 0.5, s.y - 44, layout.approveStamp.x + 26, layout.approveStamp.y - 10);
+    ctx.stroke();
+
+    // Right arc -> Vermilion Reject
+    ctx.strokeStyle = '#e8614e';
+    ctx.beginPath();
+    ctx.moveTo(s.x + layout.slipW * 0.45, s.y - 6);
+    ctx.quadraticCurveTo((s.x + layout.rejectStamp.x) * 0.5, s.y - 44, layout.rejectStamp.x - 26, layout.rejectStamp.y - 10);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawConflictTensionLink(sA, sB) {
+    const mx = (sA.x + sB.x) * 0.5;
+    const my = (sA.y + sB.y) * 0.5 - 4;
+    const pulse = 1 + 0.12 * Math.sin(state.time * 7);
+
+    ctx.save();
+    // Dotted conflict arc linking the two mutually exclusive prayers
+    ctx.strokeStyle = 'rgba(255, 240, 185, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(sA.x, sA.y - 26);
+    ctx.quadraticCurveTo(mx, my - 58, sB.x, sB.y - 26);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Small circular conflict badge ("VS" rendered as pure lightning-bolt icon — zero letters!)
+    ctx.translate(mx, my - 42);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = '#c84b36';
+    ctx.strokeStyle = '#ffe588';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pure zigzag bolt icon
+    ctx.fillStyle = '#fff5be';
+    ctx.beginPath();
+    ctx.moveTo(2, -9);
+    ctx.lineTo(-6, 1);
+    ctx.lineTo(0, 1);
+    ctx.lineTo(-3, 9);
+    ctx.lineTo(6, -1);
+    ctx.lineTo(0, -1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPrayerSlip(slip, w, h, stampedMark = null, isDragged = false) {
+    ctx.save();
+    ctx.translate(slip.x, slip.y);
+    ctx.rotate(slip.rot);
+    ctx.scale(slip.scale, slip.scale);
+
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    const roofPeak = hh * 0.34;
+
+    // Ground shadow under wooden Ema plaque
+    ctx.fillStyle = isDragged ? 'rgba(65, 38, 16, 0.34)' : 'rgba(65, 38, 16, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(-hw + 4, -hh + roofPeak + 8);
+    ctx.lineTo(4, -hh + 8);
+    ctx.lineTo(hw + 4, -hh + roofPeak + 8);
+    ctx.lineTo(hw + 6, hh + 9);
+    ctx.lineTo(-hw + 6, hh + 9);
+    ctx.closePath();
+    ctx.fill();
+
+    // Wooden Ema 5-sided plaque thickness edge
+    ctx.fillStyle = '#a87d4e';
+    ctx.strokeStyle = '#5c3b1e';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-hw, -hh + roofPeak + 4);
+    ctx.lineTo(0, -hh + 4);
+    ctx.lineTo(hw, -hh + roofPeak + 4);
+    ctx.lineTo(hw, hh + 5);
+    ctx.lineTo(-hw, hh + 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Wooden Ema front face (warm cypress grain matching target.png!)
+    const woodGrad = ctx.createLinearGradient(-hw, -hh, hw, hh);
+    woodGrad.addColorStop(0, '#f4dfba');
+    woodGrad.addColorStop(0.5, '#ebd0a2');
+    woodGrad.addColorStop(1, '#dfc08b');
+    ctx.fillStyle = woodGrad;
+    ctx.beginPath();
+    ctx.moveTo(-hw, -hh + roofPeak);
+    ctx.lineTo(0, -hh);
+    ctx.lineTo(hw, -hh + roofPeak);
+    ctx.lineTo(hw, hh);
+    ctx.lineTo(-hw, hh);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle wood grain lines
+    ctx.strokeStyle = 'rgba(138, 96, 52, 0.16)';
+    ctx.lineWidth = 1.2;
+    for (let i = -1; i <= 2; i++) {
+      const gy = i * (hh * 0.32);
+      ctx.beginPath();
+      ctx.moveTo(-hw + 8, gy);
+      ctx.lineTo(hw - 8, gy);
+      ctx.stroke();
+    }
+
+    // Hanging hole & braided red-cream cord at top of Ema
+    ctx.fillStyle = '#6e4724';
+    ctx.beginPath();
+    ctx.arc(0, -hh + roofPeak * 0.72, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c89b6d';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -hh + roofPeak * 0.72);
+    ctx.quadraticCurveTo(14, -hh - 10, 26, -hh + 6);
+    ctx.stroke();
+
+    // Crisp burned-ink pictograms (ZERO TEXT!)
+    const iconSz = Math.min(w, h) * 0.34;
+    drawPictogram(slip.def.iconA, -hw * 0.42, hh * 0.12, iconSz);
+    drawPictogram(slip.def.iconB, hw * 0.40, hh * 0.12, iconSz);
+
+    // Subtle hover highlight rim
+    if (state.hoverSlipId === slip.uid || isDragged) {
+      ctx.strokeStyle = slip.def.tint;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-hw, -hh + roofPeak);
+      ctx.lineTo(0, -hh);
+      ctx.lineTo(hw, -hh + roofPeak);
+      ctx.lineTo(hw, hh);
+      ctx.lineTo(-hw, hh);
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    // Crisp Stamped Impression (Golden ◎ or Vermilion ✕)
+    if (stampedMark) {
+      drawStampMark(0, hh * 0.08, Math.min(hw, hh) * 0.74, stampedMark === 'approve', 0.94);
+    }
+
+    ctx.restore();
+  }
+
+  function drawWoodenStamp(pos, animState, isApprove) {
+    // Animate stamp jumping over slip and slamming down!
+    let x = pos.x;
+    let y = pos.y;
+    let scale = 1.0;
+    let liftY = 0;
+
+    if (animState.active && animState.press > 0) {
+      const p = 1 - animState.press; // 0 -> 1
+      if (p < 0.35) {
+        const k = p / 0.35;
+        x = lerp(pos.x, animState.animX, k);
+        y = lerp(pos.y, animState.animY, k);
+        liftY = -Math.sin(k * Math.PI) * 58;
+        scale = 1 + Math.sin(k * Math.PI) * 0.15;
+      } else if (p < 0.55) {
+        x = animState.animX;
+        y = animState.animY;
+        liftY = 8; // Slam down!
+        scale = 0.95;
+      } else {
+        const k = (p - 0.55) / 0.45;
+        x = lerp(animState.animX, pos.x, easeOutCubic(k));
+        y = lerp(animState.animY, pos.y, easeOutCubic(k));
+        liftY = -Math.sin(k * Math.PI) * 26;
+      }
+    } else if (animState.glow > 0.05) {
+      liftY = -animState.glow * 8;
+      scale = 1 + animState.glow * 0.06;
+    }
+
+    const r = pos.r;
+    ctx.save();
+    ctx.translate(x, y + liftY);
+    ctx.scale(scale, scale);
+
+    // Shadow on counter
+    ctx.fillStyle = 'rgba(65, 38, 16, 0.30)';
+    ctx.beginPath();
+    ctx.ellipse(3, r * 0.38 - liftY * 0.35, r * 0.78, r * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stamp base block (ornate golden block on left, vermilion lacquer block on right — matching target.png!)
+    const baseMain = isApprove ? '#eab949' : '#d2513d';
+    const baseTop  = isApprove ? '#f9d877' : '#e66c55';
+    const baseDark = isApprove ? '#b68323' : '#9b3324';
+    const strokeC  = isApprove ? '#6e4a14' : '#5e1e15';
+
+    // Base lower rim
+    ctx.fillStyle = baseDark;
+    ctx.strokeStyle = strokeC;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.74, r * 0.02, r * 1.48, r * 0.42, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Base upper face
+    ctx.fillStyle = baseTop;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.72, -r * 0.14, r * 1.44, r * 0.34, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Icon badge on front face of stamp (◎ for Approve, ✕ for Reject)
+    if (isApprove) {
+      ctx.strokeStyle = '#fff3be';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.25, r * 0.13, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#ffdfd8';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.10, r * 0.16);
+      ctx.lineTo(r * 0.10, r * 0.34);
+      ctx.moveTo(r * 0.10, r * 0.16);
+      ctx.lineTo(-r * 0.10, r * 0.34);
+      ctx.stroke();
+    }
+
+    // Turned wooden stamp handle neck
+    const hGrad = ctx.createLinearGradient(-r * 0.28, -r * 1.0, r * 0.28, -r * 0.1);
+    hGrad.addColorStop(0, baseTop);
+    hGrad.addColorStop(0.55, baseMain);
+    hGrad.addColorStop(1, baseDark);
+    ctx.fillStyle = hGrad;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.24, -r * 0.05);
+    ctx.quadraticCurveTo(-r * 0.12, -r * 0.45, -r * 0.16, -r * 0.74);
+    ctx.lineTo(r * 0.16, -r * 0.74);
+    ctx.quadraticCurveTo(r * 0.12, -r * 0.45, r * 0.24, -r * 0.05);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Round knob top
+    ctx.beginPath();
+    ctx.ellipse(0, -r * 0.88, r * 0.34, r * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Specular highlight on knob
+    ctx.fillStyle = 'rgba(255, 255, 240, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.11, -r * 0.98, r * 0.11, r * 0.08, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawStampMark(x, y, r, isApprove, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    if (isApprove) {
+      // Golden double-circle Hanamaru / Miracle Seal ◎
+      ctx.strokeStyle = '#d98f16';
+      ctx.lineWidth = Math.max(3, r * 0.17);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(2, r * 0.11);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+      ctx.stroke();
+      // Petal notches
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        ctx.fillStyle = '#f2b824';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * r * 0.88, Math.sin(a) * r * 0.88, r * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Vermilion bold Reject Stamp ✕ inside square frame
+      ctx.strokeStyle = '#c83424';
+      ctx.lineWidth = Math.max(3, r * 0.15);
+      ctx.strokeRect(-r * 0.78, -r * 0.78, r * 1.56, r * 1.56);
+      ctx.lineWidth = Math.max(4, r * 0.22);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.48, -r * 0.48);
+      ctx.lineTo(r * 0.48, r * 0.48);
+      ctx.moveTo(r * 0.48, -r * 0.48);
+      ctx.lineTo(-r * 0.48, r * 0.48);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 12. ZERO-TEXT PICTOGRAM ICONS (Drawn purely with Canvas 2D paths)
+  // =========================================================================
+  function drawPictogram(kind, cx, cy, sz) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const ink = '#6b4222';
+
+    if (kind === 'sun') {
+      ctx.fillStyle = '#f7be38';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, sz * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * sz * 0.58, Math.sin(a) * sz * 0.58);
+        ctx.lineTo(Math.cos(a) * sz * 0.86, Math.sin(a) * sz * 0.86);
+        ctx.stroke();
+      }
+    } else if (kind === 'rings') {
+      ctx.strokeStyle = '#d49522';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.arc(-sz * 0.26, sz * 0.12, sz * 0.42, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sz * 0.26, sz * 0.12, sz * 0.42, 0, Math.PI * 2);
+      ctx.stroke();
+      // Little diamond spark on top ring
+      ctx.fillStyle = '#e5f7ff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(sz * 0.26, -sz * 0.54);
+      ctx.lineTo(sz * 0.44, -sz * 0.34);
+      ctx.lineTo(sz * 0.26, -sz * 0.22);
+      ctx.lineTo(sz * 0.08, -sz * 0.34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'rain') {
+      ctx.fillStyle = '#7bb2d6';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-sz * 0.3, -sz * 0.16, sz * 0.30, 0, Math.PI * 2);
+      ctx.arc(sz * 0.28, -sz * 0.14, sz * 0.28, 0, Math.PI * 2);
+      ctx.arc(0, -sz * 0.32, sz * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#3b82b8';
+      ctx.lineWidth = 2.6;
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * sz * 0.3, sz * 0.16);
+        ctx.lineTo(i * sz * 0.3 - sz * 0.1, sz * 0.58);
+        ctx.stroke();
+      }
+    } else if (kind === 'wheat') {
+      ctx.strokeStyle = '#5c8c38';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(0, sz * 0.72);
+      ctx.quadraticCurveTo(0, 0, sz * 0.1, -sz * 0.65);
+      ctx.stroke();
+      ctx.fillStyle = '#e5b23a';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 4; i++) {
+        const y = sz * 0.28 - i * sz * 0.28;
+        ctx.beginPath();
+        ctx.ellipse(-sz * 0.18, y, sz * 0.18, sz * 0.10, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(sz * 0.22, y - sz * 0.06, sz * 0.18, sz * 0.10, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (kind === 'wind') {
+      ctx.strokeStyle = '#4c9a8d';
+      ctx.lineWidth = 3;
+      for (let i = -1; i <= 1; i++) {
+        const y = i * sz * 0.36;
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.68, y);
+        ctx.lineTo(sz * 0.34, y);
+        ctx.arc(sz * 0.34, y - sz * 0.16, sz * 0.16, Math.PI * 0.5, -Math.PI * 0.7, true);
+        ctx.stroke();
+      }
+    } else if (kind === 'windmill') {
+      ctx.fillStyle = '#c48f5a';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-sz * 0.28, sz * 0.65);
+      ctx.lineTo(-sz * 0.14, -sz * 0.25);
+      ctx.lineTo(sz * 0.14, -sz * 0.25);
+      ctx.lineTo(sz * 0.28, sz * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-sz * 0.55, -sz * 0.62);
+      ctx.lineTo(sz * 0.55, sz * 0.25);
+      ctx.moveTo(sz * 0.55, -sz * 0.62);
+      ctx.lineTo(-sz * 0.55, sz * 0.25);
+      ctx.stroke();
+    } else if (kind === 'laundry') {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-sz * 0.75, -sz * 0.42);
+      ctx.quadraticCurveTo(0, -sz * 0.22, sz * 0.75, -sz * 0.42);
+      ctx.stroke();
+      // Cute hanging shirt
+      ctx.fillStyle = '#ee7b64';
+      ctx.beginPath();
+      ctx.moveTo(-sz * 0.48, -sz * 0.30);
+      ctx.lineTo(-sz * 0.15, -sz * 0.30);
+      ctx.lineTo(-sz * 0.04, -sz * 0.08);
+      ctx.lineTo(-sz * 0.18, 0);
+      ctx.lineTo(-sz * 0.18, sz * 0.46);
+      ctx.lineTo(-sz * 0.46, sz * 0.46);
+      ctx.lineTo(-sz * 0.46, 0);
+      ctx.lineTo(-sz * 0.60, -sz * 0.08);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Hanging towel
+      ctx.fillStyle = '#8cc4e8';
+      ctx.fillRect(sz * 0.10, -sz * 0.28, sz * 0.42, sz * 0.68);
+      ctx.strokeRect(sz * 0.10, -sz * 0.28, sz * 0.42, sz * 0.68);
+    } else if (kind === 'blossom') {
+      ctx.fillStyle = '#f8a5be';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * sz * 0.36, Math.sin(a) * sz * 0.36, sz * 0.26, sz * 0.18, a, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffdf6b';
+      ctx.beginPath();
+      ctx.arc(0, 0, sz * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'apple') {
+      ctx.fillStyle = '#e25144';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, sz * 0.12, sz * 0.50, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#6db24c';
+      ctx.beginPath();
+      ctx.ellipse(sz * 0.20, -sz * 0.48, sz * 0.24, sz * 0.12, -0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'star') {
+      ctx.fillStyle = '#ffcf48';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? sz * 0.68 : sz * 0.30;
+        const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'lantern') {
+      ctx.fillStyle = '#f8ba48';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, sz * 0.04, sz * 0.42, sz * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#6b4222';
+      ctx.fillRect(-sz * 0.24, -sz * 0.55, sz * 0.48, sz * 0.12);
+      ctx.fillRect(-sz * 0.20, sz * 0.50, sz * 0.40, sz * 0.12);
+    }
+
+    ctx.restore();
+  }
+
+  function drawHeartIcon(x, y, r, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, r * 0.8);
+    ctx.bezierCurveTo(-r * 1.2, r * 0.1, -r * 0.9, -r * 0.9, 0, -r * 0.25);
+    ctx.bezierCurveTo(r * 0.9, -r * 0.9, r * 1.2, r * 0.1, 0, r * 0.8);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFourPointStar(x, y, r, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (color) ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.quadraticCurveTo(r * 0.15, -r * 0.15, r, 0);
+    ctx.quadraticCurveTo(r * 0.15, r * 0.15, 0, r);
+    ctx.quadraticCurveTo(-r * 0.15, r * 0.15, -r, 0);
+    ctx.quadraticCurveTo(-r * 0.15, -r * 0.15, 0, -r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function blendHex(hexA, hexB, t) {
+    const k = clamp(t, 0, 1);
+    const parseCol = (c) => {
+      if (c.startsWith('#')) {
+        const n = parseInt(c.slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+      const m = c.match(/\d+/g);
+      return m ? [+m[0], +m[1], +m[2]] : [255, 255, 255];
+    };
+    const [ar, ag, ab] = parseCol(hexA);
+    const [br, bg, bb] = parseCol(hexB);
+    const r = Math.round(ar + (br - ar) * k);
+    const g = Math.round(ag + (bg - ag) * k);
+    const bl = Math.round(ab + (bb - ab) * k);
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1);
+  }
+
+  // =========================================================================
+  // 13. MAIN RENDER PIPELINE & LOOP
+  // =========================================================================
+  function render() {
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. Far Sky, Sunbeams, Rainbow & Rainclouds
+    drawSkyLayer();
+
+    // 2. Parallax Mountain Peaks & Rolling Foothills
+    drawMountainsAndHills();
+
+    // 3. Perspective-Projected Village Ground Plane (Fields, Pond, River, Plaza)
+    drawProjectedGroundPlane();
+
+    // 4. Depth-Sorted Village Entities (Cottages, Windmill, Wedding, Orchard, Villagers)
+    const entities = buildVillageRenderList();
+    for (let i = 0; i < entities.length; i++) {
+      entities[i].draw();
+    }
+
+    // 5. Dynamic Weather Overlay, Target Landmark Beacon & Miracle Beams
+    drawWeatherAndMiracleBeams();
+
+    // 6. Mid-Foreground Parting Cloud Curtains
+    drawCloudFrameLayer();
+
+    // 7. Foreground Celestial Wooden Counter, Stamps, Prayer Slips & Rejected Pile
+    drawForegroundCounter();
+
+    // 8. Subtle Golden Stage-Up Shimmer
+    if (state.stageFlash > 0) {
+      ctx.fillStyle = `rgba(255, 240, 170, ${state.stageFlash * 0.25})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function loop(ts) {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Initialize & start immediately (zero start-menu text barrier!)
+  resetGame();
+  requestAnimationFrame(loop);
+
+  // Expose lightweight debug hook for automated visual inspection if needed
+  window.__GODWINDOW__ = {
+    getState: () => state,
+    grantDemoMiracles: (n) => {
+      for (let i = 0; i < n; i++) {
+        if (!state.slips.length) spawnNextPrayerBatch();
+        const s = state.slips[0];
+        if (s) {
+          resolveSlip(s, 'approve');
+          // Fast-forward flying slips
+          for (let step = 0; step < 30; step++) update(0.04);
+        }
+      }
+      if (!state.slips.length) spawnNextPrayerBatch();
+      for (let step = 0; step < 12; step++) update(0.04);
+    }
+  };
+})();
+</script>
+</body>
+</html>
