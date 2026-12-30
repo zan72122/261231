@@ -1,0 +1,2776 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Cake Island Split</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #8fd0e8;
+    touch-action: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Maru Gothic ProN", "Segoe UI", sans-serif;
+  }
+  canvas#game {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: crosshair;
+  }
+  /* Strictly 2 compact iconic fixed UI badges (no text required to play) */
+  .hud-pill {
+    position: fixed;
+    top: 16px;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(255, 250, 242, 0.88);
+    border: 2.5px solid rgba(124, 83, 58, 0.38);
+    box-shadow: 0 5px 16px rgba(34, 86, 112, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    color: #5d3b2c;
+    font-weight: 800;
+    font-size: 20px;
+    line-height: 1;
+    pointer-events: auto;
+  }
+  #hud-left {
+    left: 18px;
+    cursor: pointer;
+    transition: transform 0.14s ease;
+  }
+  #hud-left:active {
+    transform: scale(0.95);
+  }
+  #hud-right {
+    right: 18px;
+    pointer-events: none;
+  }
+  .stage-dots {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    margin-right: 4px;
+  }
+  .stage-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #e5d2bf;
+    border: 2px solid #9e7459;
+    transition: all 0.25s ease;
+  }
+  .stage-dot.active {
+    background: #ee5253;
+    border-color: #7c352d;
+    transform: scale(1.22);
+    box-shadow: 0 0 8px rgba(238, 82, 83, 0.55);
+  }
+  .stage-dot.done {
+    background: #f2be5c;
+    border-color: #8a5e27;
+  }
+  .hud-sep {
+    width: 2px;
+    height: 18px;
+    background: rgba(130, 88, 62, 0.25);
+    border-radius: 2px;
+  }
+  .hud-val {
+    min-width: 22px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-svg {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- Fixed UI 1: Stage progress dots + Accumulated Split Islands count -->
+<div id="hud-left" class="hud-pill" aria-label="Stage and Split Islands">
+  <div class="stage-dots" id="stage-dots">
+    <span class="stage-dot active"></span>
+    <span class="stage-dot"></span>
+    <span class="stage-dot"></span>
+  </div>
+  <span class="hud-sep"></span>
+  <svg class="hud-svg" viewBox="0 0 28 28" aria-hidden="true">
+    <ellipse cx="14" cy="21" rx="12" ry="4.5" fill="#46b6c7" opacity="0.5"/>
+    <path d="M3 18 Q8 14 12 18 L11 22 Q6 23 3 20 Z" fill="#c79563" stroke="#6c4c3a" stroke-width="1.4"/>
+    <path d="M16 18 Q20 14 25 18 L25 20 Q22 23 17 22 Z" fill="#c79563" stroke="#6c4c3a" stroke-width="1.4"/>
+    <path d="M5 17 L11 17 L11 10 L7 10 Z" fill="#fff7e8" stroke="#6c4c3a" stroke-width="1.4"/>
+    <path d="M17 17 L23 17 L21 10 L17 10 Z" fill="#fff7e8" stroke="#6c4c3a" stroke-width="1.4"/>
+    <circle cx="8.5" cy="9" r="2.2" fill="#e14746"/>
+    <circle cx="19.5" cy="9" r="2.2" fill="#e14746"/>
+  </svg>
+  <span id="island-count" class="hud-val">0</span>
+</div>
+
+<!-- Fixed UI 2: Reunited Jumping Guests Crowd count -->
+<div id="hud-right" class="hud-pill" aria-label="Reunited Guests">
+  <svg class="hud-svg" viewBox="0 0 28 28" aria-hidden="true">
+    <path d="M14 23 C14 23 4 16.5 4 10.2 C4 6.8 6.8 4.5 9.8 4.5 C11.8 4.5 13.2 5.6 14 7.1 C14.8 5.6 16.2 4.5 18.2 4.5 C21.2 4.5 24 6.8 24 10.2 C24 16.5 14 23 14 23 Z" fill="#f16885" stroke="#7a3242" stroke-width="1.5"/>
+    <circle cx="10.2" cy="10.5" r="2" fill="#fff4e4" opacity="0.7"/>
+  </svg>
+  <span id="crowd-count" class="hud-val">0</span>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CANVAS & VIEWPORT SETUP
+  // =========================================================================
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const islandCountEl = document.getElementById('island-count');
+  const crowdCountEl = document.getElementById('crowd-count');
+  const stageDotEls = Array.from(document.querySelectorAll('.stage-dot'));
+  const hudLeftEl = document.getElementById('hud-left');
+
+  let W = 1366;
+  let H = 1024;
+  let DPR = 1;
+
+  function resizeCanvas() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  // =========================================================================
+  // 2. PROCEDURAL WEB AUDIO ENGINE
+  // =========================================================================
+  const Sound = {
+    ctx: null,
+    unlock() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+    playSlice(strength = 1) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1060, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14 * strength, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+
+      const chime = this.ctx.createOscillator();
+      const cGain = this.ctx.createGain();
+      chime.type = 'sine';
+      chime.frequency.setValueAtTime(1520 + Math.random() * 260, now + 0.02);
+      cGain.gain.setValueAtTime(0.07 * strength, now + 0.02);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      chime.connect(cGain).connect(this.ctx.destination);
+      chime.start(now + 0.02);
+      chime.stop(now + 0.38);
+    },
+    playSplash(intensity = 0.7) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const len = Math.floor(this.ctx.sampleRate * 0.26);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.34));
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(760, now);
+      flt.frequency.exponentialRampToValueAtTime(280, now + 0.25);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.11 * intensity, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      src.connect(flt).connect(g).connect(this.ctx.destination);
+      src.start(now);
+    },
+    playJump(pitchShift = 0) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      const base = 440 + pitchShift * 55;
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.65, now + 0.14);
+      g.gain.setValueAtTime(0.08, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    },
+    playReunite(combo = 1) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+      const f = scale[Math.min(combo, scale.length - 1)];
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.setValueAtTime(f * 1.25, now + 0.06);
+      g.gain.setValueAtTime(0.09, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.29);
+    },
+    playFanfare() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, idx) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        const t = now + idx * 0.07;
+        osc.frequency.setValueAtTime(n, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.09, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.44);
+      });
+    }
+  };
+
+  // =========================================================================
+  // 3. PERSPECTIVE OCEAN PROJECTION (Auxiliary Pseudo-3D Technique)
+  // =========================================================================
+  const SEA_CAM = {
+    focal: 605,
+    camHeight: 280,
+    horizonRatio: 0.255,
+    islandDepthZ: 605
+  };
+
+  function getHorizonY() {
+    return H * SEA_CAM.horizonRatio;
+  }
+
+  /**
+   * Projects a 3D sea-plane point (wx, wz, wy) onto 2D screen coordinates.
+   * wz > 0 is depth from camera toward horizon; wy is vertical elevation.
+   */
+  function projectSea(wx, wz, wy = 0) {
+    const zClamped = Math.max(40, wz);
+    const viewScale = Math.min(W / 1320, H / 740);
+    const scale = (SEA_CAM.focal * viewScale) / zClamped;
+    const horizonY = getHorizonY();
+    const sx = W * 0.5 + wx * scale;
+    const sy = horizonY + (SEA_CAM.camHeight - wy) * scale;
+    return { x: sx, y: sy, scale };
+  }
+
+  // =========================================================================
+  // 4. STAGE DEFINITIONS (3 Escalating Stages + Endless Encore)
+  // =========================================================================
+  const STAGES = [
+    {
+      id: 0,
+      cutsRequired: 2,
+      islandRx: 235,
+      islandRy: 112,
+      deckThickness: 42,
+      hasGazebo: false,
+      palmCount: 2,
+      tableCount: 4,
+      guestPairs: 5,
+      sliceStepY: 2.9,
+      tiers: [
+        { rx: 88, ry: 44, layers: 28, berries: 12 }
+      ]
+    },
+    {
+      id: 1,
+      cutsRequired: 3,
+      islandRx: 318,
+      islandRy: 140,
+      deckThickness: 48,
+      hasGazebo: true,
+      palmCount: 4,
+      tableCount: 6,
+      guestPairs: 10,
+      sliceStepY: 3.0,
+      tiers: [
+        { rx: 112, ry: 55, layers: 24, berries: 14 },
+        { rx: 84,  ry: 42, layers: 21, berries: 12 },
+        { rx: 58,  ry: 30, layers: 18, berries: 9 }
+      ]
+    },
+    {
+      id: 2,
+      cutsRequired: 4,
+      islandRx: 350,
+      islandRy: 152,
+      deckThickness: 52,
+      hasGazebo: true,
+      palmCount: 6,
+      tableCount: 8,
+      guestPairs: 14,
+      sliceStepY: 2.5,
+      tiers: [
+        { rx: 120, ry: 58, layers: 19, berries: 16 },
+        { rx: 98,  ry: 48, layers: 17, berries: 14 },
+        { rx: 78,  ry: 38, layers: 16, berries: 12 },
+        { rx: 60,  ry: 30, layers: 15, berries: 10 },
+        { rx: 44,  ry: 22, layers: 14, berries: 8 }
+      ]
+    }
+  ];
+
+  // =========================================================================
+  // 5. SPRITE-STACKING CAKE LAYER CACHE (Core Pseudo-3D Technique)
+  // =========================================================================
+  const cakeStackCache = new Map();
+
+  /**
+   * Pre-renders ordered horizontal cross-section slices (z = 0..totalZ-1)
+   * onto offscreen canvases for crisp, fast height-ordered Sprite-Stacking!
+   */
+  function buildCakeLayerStack(stageCfg, cutFrac) {
+    const qCut = Math.round(cutFrac * 20) / 20;
+    const key = `${stageCfg.id}_${qCut}`;
+    if (cakeStackCache.has(key)) return cakeStackCache.get(key);
+
+    const layers = [];
+    let globalZ = 0;
+
+    stageCfg.tiers.forEach((tier, tierIdx) => {
+      const n = tier.layers;
+      const jamLow = Math.floor(n * 0.34);
+      const jamHigh = Math.floor(n * 0.68);
+
+      for (let i = 0; i < n; i++) {
+        const localFrac = i / Math.max(1, n - 1);
+        const isBasePiping = i <= 1;
+        const isTopSurface = i === n - 1;
+        const isTopTrim = i === n - 2;
+
+        // True layered interior composition at elevation z!
+        let crossKind = 'sponge';
+        if (i === 0 || isTopSurface || isTopTrim) crossKind = 'cream_outer';
+        else if (i === jamLow || i === jamLow + 1 || i === jamHigh || i === jamHigh + 1) crossKind = 'jam';
+        else if (i === jamLow - 1 || i === jamLow + 2 || i === jamHigh - 1 || i === jamHigh + 2) crossKind = 'cream_fill';
+
+        const pad = 16;
+        const cw = Math.ceil(tier.rx * 2 + pad * 2);
+        const ch = Math.ceil(tier.ry * 2 + pad * 2);
+        const cx = cw * 0.5;
+        const cy = ch * 0.5;
+        const cutLocalX = cx + qCut * tier.rx * 0.44;
+
+        const leftCanvas = document.createElement('canvas');
+        leftCanvas.width = cw;
+        leftCanvas.height = ch;
+        const lctx = leftCanvas.getContext('2d');
+
+        const rightCanvas = document.createElement('canvas');
+        rightCanvas.width = cw;
+        rightCanvas.height = ch;
+        const rctx = rightCanvas.getContext('2d');
+
+        for (const side of [-1, 1]) {
+          const sctx = side < 0 ? lctx : rctx;
+          sctx.save();
+          sctx.beginPath();
+          // 1px overlap ensures seamless fusion before cutting
+          if (side < 0) sctx.rect(0, 0, cutLocalX + 1, ch);
+          else sctx.rect(cutLocalX - 1, 0, cw - cutLocalX + 1, ch);
+          sctx.clip();
+
+          const rx = tier.rx + (isBasePiping ? 3.5 : isTopTrim ? 1.5 : 0);
+          const ry = tier.ry + (isBasePiping ? 2.2 : isTopTrim ? 1.0 : 0);
+
+          sctx.beginPath();
+          sctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+
+          if (isTopSurface) {
+            const topGrad = sctx.createRadialGradient(cx - rx * 0.22, cy - ry * 0.22, 4, cx, cy, rx * 1.1);
+            topGrad.addColorStop(0, '#fffefa');
+            topGrad.addColorStop(0.7, '#fff5e2');
+            topGrad.addColorStop(1, '#f3dec0');
+            sctx.fillStyle = topGrad;
+            sctx.fill();
+            sctx.lineWidth = 1.7;
+            sctx.strokeStyle = '#996f55';
+            sctx.stroke();
+          } else {
+            const bodyGrad = sctx.createLinearGradient(cx - rx, cy, cx + rx, cy);
+            const lift = Math.floor(localFrac * 8);
+            bodyGrad.addColorStop(0, `rgb(248, ${234 + lift}, ${212 + lift})`);
+            bodyGrad.addColorStop(0.32, '#fffbf2');
+            bodyGrad.addColorStop(0.72, '#fff5e2');
+            bodyGrad.addColorStop(1, `rgb(242, ${222 + lift}, ${198 + lift})`);
+            sctx.fillStyle = bodyGrad;
+            sctx.fill();
+
+            if (i === 0) {
+              sctx.lineWidth = 2.0;
+              sctx.strokeStyle = '#8b6149';
+              sctx.stroke();
+            } else {
+              // Crisp cel-shaded left/right silhouette edges without striping the face
+              sctx.fillStyle = '#8a6048';
+              sctx.beginPath();
+              if (side < 0) sctx.arc(cx - rx, cy, 1.5, 0, Math.PI * 2);
+              else sctx.arc(cx + rx, cy, 1.5, 0, Math.PI * 2);
+              sctx.fill();
+            }
+          }
+
+          // Piped buttercream rosettes on base & top rim slices
+          if (isBasePiping || isTopSurface) {
+            const puffs = Math.max(12, Math.floor(tier.rx * 0.25));
+            for (let p = 0; p < puffs; p++) {
+              const ang = (p / puffs) * Math.PI * 2;
+              const px = cx + Math.cos(ang) * (rx - 1.5);
+              const py = cy + Math.sin(ang) * (ry - 1.0);
+              sctx.beginPath();
+              sctx.arc(px, py, isBasePiping ? 5.2 : 4.2, 0, Math.PI * 2);
+              sctx.fillStyle = '#fffbf2';
+              sctx.fill();
+              sctx.lineWidth = 1.1;
+              sctx.strokeStyle = '#bc9476';
+              sctx.stroke();
+            }
+          }
+
+          sctx.restore();
+        }
+
+        const dx = cutLocalX - cx;
+        const chordHalfY = Math.abs(dx) < tier.rx - 2
+          ? tier.ry * Math.sqrt(Math.max(0, 1 - (dx * dx) / (tier.rx * tier.rx)))
+          : 0;
+
+        layers.push({
+          z: globalZ,
+          tierIdx,
+          localIdx: i,
+          tierLayers: n,
+          rx: tier.rx,
+          ry: tier.ry,
+          cw,
+          ch,
+          cx,
+          cy,
+          cutLocalX,
+          chordHalfY,
+          crossKind,
+          isTopSurface,
+          isBasePiping,
+          leftCanvas,
+          rightCanvas
+        });
+        globalZ++;
+      }
+    });
+
+    const result = { layers, totalZ: globalZ, cutFrac: qCut };
+    if (cakeStackCache.size > 24) cakeStackCache.clear();
+    cakeStackCache.set(key, result);
+    return result;
+  }
+
+  // =========================================================================
+  // 6. WORLD STATE, BUOYANCY PHYSICS, GUESTS, TABLES & ACCUMULATION
+  // =========================================================================
+  const PALETTE_DRESSES = ['#f28ca6', '#7bc4e8', '#c69ce6', '#f7c572', '#82d1b2', '#f79c84'];
+  const PALETTE_SUITS = ['#364863', '#495a73', '#2e3b4e', '#58697f', '#3d5a6c'];
+  const PALETTE_HAIR = ['#5d3a27', '#8c5630', '#d6a056', '#332620', '#70442e'];
+  const PALETTE_SKIN = ['#fbd8be', '#f2c19d', '#d99e77', '#a8704e'];
+  const PALETTE_BONDS = ['#ff6b8b', '#ff9f43', '#54a0ff', '#a55eea', '#26de81', '#fd79a8', '#feca57'];
+
+  const state = {
+    time: 0,
+    stageIdx: 0,
+    encoreLoop: 0,
+    splitIslandsTotal: 0,
+    reunitedGuestsTotal: 0,
+    cutProgress: 0,
+    cutTarget: 0,
+    cutFrac: 0,
+    cutsDone: 0,
+    grandSplitTimer: 0,
+    isGrandSplit: false,
+    introRise: 1,
+    comboCount: 0,
+    comboTimer: 0,
+
+    halves: [
+      { side: -1, drift: 0, driftVel: 0, tilt: 0, tiltVel: 0, bobY: 0, bobVel: 0, splashTimer: 0, mass: 1 },
+      { side:  1, drift: 0, driftVel: 0, tilt: 0, tiltVel: 0, bobY: 0, bobVel: 0, splashTimer: 0, mass: 1 }
+    ],
+
+    tables: [],
+    guests: [],
+    jumpingGuests: [],
+    particles: [],
+    waterPetals: [],
+    shoreSplashes: [],
+    slashEffects: [],
+    miniIslands: [],
+    clouds: [],
+
+    pointer: {
+      down: false,
+      startX: 0,
+      startY: 0,
+      currX: 0,
+      currY: 0,
+      trail: []
+    },
+    idleTime: 0
+  };
+
+  function initAmbientWorld() {
+    state.clouds = [
+      { x: 0.08, y: 0.14, scale: 1.38, speed: 0.0022 },
+      { x: 0.21, y: 0.09, scale: 0.85, speed: 0.0026 },
+      { x: 0.42, y: 0.16, scale: 0.65, speed: 0.0019 },
+      { x: 0.77, y: 0.08, scale: 0.92, speed: 0.0024 },
+      { x: 0.91, y: 0.14, scale: 1.44, speed: 0.0021 },
+      { x: 0.56, y: 0.11, scale: 0.72, speed: 0.0028 }
+    ];
+    state.waterPetals = [];
+    for (let i = 0; i < 42; i++) {
+      state.waterPetals.push({
+        wx: (Math.random() - 0.5) * 1450,
+        wz: 250 + Math.random() * 1450,
+        color: Math.random() < 0.72 ? (Math.random() < 0.5 ? '#f57696' : '#ffa7bd') : '#f6d16b',
+        size: 5 + Math.random() * 5,
+        phase: Math.random() * Math.PI * 2,
+        vx: (Math.random() - 0.5) * 12,
+        vz: -16 - Math.random() * 12
+      });
+    }
+  }
+
+  function getCurrentStageCfg() {
+    return STAGES[state.stageIdx % STAGES.length];
+  }
+
+  function updateHud() {
+    islandCountEl.textContent = String(state.splitIslandsTotal);
+    crowdCountEl.textContent = String(state.reunitedGuestsTotal);
+    const activeIdx = state.stageIdx % STAGES.length;
+    stageDotEls.forEach((dot, i) => {
+      dot.classList.toggle('active', i === activeIdx);
+      dot.classList.toggle('done', i < activeIdx || state.encoreLoop > 0);
+    });
+  }
+
+  function setupStage(stageIndex) {
+    state.stageIdx = stageIndex;
+    const cfg = getCurrentStageCfg();
+    state.cutProgress = 0;
+    state.cutTarget = 0;
+    state.cutFrac = 0;
+    state.cutsDone = 0;
+    state.isGrandSplit = false;
+    state.grandSplitTimer = 0;
+    state.introRise = 1;
+    state.jumpingGuests = [];
+    state.slashEffects = [];
+    state.shoreSplashes = [];
+
+    for (const h of state.halves) {
+      h.drift = 0;
+      h.driftVel = 0;
+      h.tilt = 0;
+      h.tiltVel = 0;
+      h.bobY = 0;
+      h.bobVel = 0;
+      h.splashTimer = 0;
+    }
+
+    state.tables = [];
+    const halfTables = Math.floor(cfg.tableCount / 2);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < halfTables; i++) {
+        const t = halfTables === 1 ? 0.5 : i / (halfTables - 1);
+        const angle = (side < 0 ? Math.PI : 0) + (side < 0 ? -1 : 1) * (-0.58 + t * 1.18);
+        const dist = 0.61 + (i % 2) * 0.11;
+        const lx = Math.cos(angle) * cfg.islandRx * dist;
+        const ly = Math.sin(angle) * cfg.islandRy * dist;
+        state.tables.push({
+          side,
+          lx,
+          ly,
+          baseLx: lx,
+          baseLy: ly,
+          vx: 0,
+          vy: 0,
+          r: 24,
+          mass: 2.3,
+          flowerColor: PALETTE_DRESSES[(i + (side > 0 ? 2 : 0)) % PALETTE_DRESSES.length],
+          wobble: Math.random() * Math.PI * 2,
+          dishes: [
+            { ox: -7, oy: -4, type: 'plate' },
+            { ox:  7, oy: -3, type: 'plate' },
+            { ox: -5, oy:  5, type: 'glass' },
+            { ox:  6, oy:  4, type: 'glass' }
+          ]
+        });
+      }
+    }
+
+    state.guests = [];
+    for (let p = 0; p < cfg.guestPairs; p++) {
+      const bondColor = PALETTE_BONDS[p % PALETTE_BONDS.length];
+      const spreadMode = p % 3;
+      let sideA, sideB, lxA, lyA, lxB, lyB;
+
+      if (spreadMode === 0) {
+        sideA = -1;
+        sideB = 1;
+        const yOff = (Math.random() - 0.5) * cfg.islandRy * 1.08;
+        lxA = -cfg.islandRx * (0.50 + Math.random() * 0.34);
+        lyA = yOff;
+        lxB = cfg.islandRx * (0.50 + Math.random() * 0.34);
+        lyB = yOff + (Math.random() - 0.5) * 32;
+      } else if (spreadMode === 1) {
+        const centerX = (Math.random() - 0.5) * cfg.islandRx * 0.42;
+        const baseY = (Math.random() < 0.5 ? -1 : 1) * (cfg.islandRy * (0.58 + Math.random() * 0.22));
+        lxA = centerX - 24;
+        lyA = baseY;
+        lxB = centerX + 24;
+        lyB = baseY + (Math.random() - 0.5) * 14;
+        sideA = lxA < 0 ? -1 : 1;
+        sideB = lxB < 0 ? -1 : 1;
+      } else {
+        const s = (p % 2 === 0) ? -1 : 1;
+        sideA = s;
+        sideB = -s;
+        const rAng = (Math.random() - 0.5) * 1.2;
+        lxA = s * cfg.islandRx * (0.56 + Math.random() * 0.28);
+        lyA = Math.sin(rAng) * cfg.islandRy * 0.72;
+        lxB = -s * cfg.islandRx * (0.54 + Math.random() * 0.28);
+        lyB = Math.sin(rAng) * cfg.islandRy * 0.65;
+      }
+
+      const idA = p * 2;
+      const idB = p * 2 + 1;
+      const makeGuest = (id, partnerId, side, lx, ly, isDress) => ({
+        id,
+        partnerId,
+        bondColor,
+        side,
+        lx,
+        ly,
+        isDress,
+        outfitColor: isDress
+          ? PALETTE_DRESSES[(id + p) % PALETTE_DRESSES.length]
+          : PALETTE_SUITS[(id + p) % PALETTE_SUITS.length],
+        hairColor: PALETTE_HAIR[(id * 3 + p) % PALETTE_HAIR.length],
+        skinColor: PALETTE_SKIN[(id + p * 2) % PALETTE_SKIN.length],
+        hopPhase: Math.random() * Math.PI * 2,
+        cheerTimer: 0,
+        reunited: false,
+        jumping: false,
+        wantsToJump: false,
+        jumpDelay: 0
+      });
+
+      state.guests.push(makeGuest(idA, idB, sideA, lxA, lyA, true));
+      state.guests.push(makeGuest(idB, idA, sideB, lxB, lyB, Math.random() < 0.35));
+    }
+
+    buildCakeLayerStack(cfg, 0);
+    updateHud();
+  }
+
+  // =========================================================================
+  // 7. CUTTING, SOCIAL SEPARATION & LEAP CHAIN MECHANICS
+  // =========================================================================
+  function performCakeSlice(startX, startY, endX, endY) {
+    Sound.unlock();
+    state.idleTime = 0;
+
+    if (state.isGrandSplit && state.grandSplitTimer > 1.2) {
+      advanceToNextStage();
+      return;
+    }
+
+    const cfg = getCurrentStageCfg();
+    const midX = (startX + endX) * 0.5;
+    const islandCenter = projectSea(0, SEA_CAM.islandDepthZ, 0);
+
+    const relX = (midX - islandCenter.x) / (cfg.islandRx * islandCenter.scale * 1.15);
+    if (state.cutsDone === 0) {
+      state.cutFrac = Math.max(-0.32, Math.min(0.32, relX));
+      const seamLocalX = state.cutFrac * cfg.islandRx * 0.44;
+      for (const g of state.guests) {
+        g.side = g.lx < seamLocalX ? -1 : 1;
+      }
+      for (const t of state.tables) {
+        t.side = t.lx < seamLocalX ? -1 : 1;
+      }
+      buildCakeLayerStack(cfg, state.cutFrac);
+    }
+
+    const step = 1 / cfg.cutsRequired;
+    state.cutsDone++;
+    state.cutTarget = Math.min(1, state.cutTarget + step);
+
+    state.slashEffects.push({
+      x1: startX,
+      y1: startY,
+      x2: endX,
+      y2: endY,
+      life: 1.0
+    });
+
+    const kick = 115 + state.cutsDone * 28;
+    state.halves[0].driftVel -= kick;
+    state.halves[1].driftVel += kick;
+    state.halves[0].bobVel += 42;
+    state.halves[1].bobVel += 42;
+    state.halves[0].tiltVel -= 0.24;
+    state.halves[1].tiltVel += 0.24;
+
+    Sound.playSlice(0.85 + state.cutTarget * 0.3);
+    Sound.playSplash(0.65);
+
+    spawnCutParticles(islandCenter.x + state.cutFrac * 50, islandCenter.y - 105, 24);
+    spawnShoreSplashes(-1, 5);
+    spawnShoreSplashes(1, 5);
+
+    triggerSeparatedGuestLeaps();
+
+    if (state.cutTarget >= 0.999 && !state.isGrandSplit) {
+      state.isGrandSplit = true;
+      state.grandSplitTimer = 0;
+      state.splitIslandsTotal++;
+      updateHud();
+      Sound.playFanfare();
+      spawnCelebrationConfetti(48);
+    }
+  }
+
+  function triggerSeparatedGuestLeaps() {
+    const separatedPairs = [];
+    const visited = new Set();
+
+    for (const g of state.guests) {
+      if (g.jumping || g.reunited || visited.has(g.id)) continue;
+      const partner = state.guests[g.partnerId];
+      if (!partner || partner.jumping) continue;
+      if (g.side !== partner.side) {
+        visited.add(g.id);
+        visited.add(partner.id);
+        // Favor piling onto one side so mass asymmetry tilts one island noticeably more!
+        const leftCount = state.guests.filter(u => u.side < 0).length;
+        const rightCount = state.guests.length - leftCount;
+        let jumper;
+        if (Math.random() < 0.78) {
+          jumper = (leftCount >= rightCount) ? (g.side > 0 ? g : partner) : (g.side < 0 ? g : partner);
+        } else {
+          jumper = Math.random() < 0.5 ? g : partner;
+        }
+        separatedPairs.push({ jumper, partner: jumper === g ? partner : g });
+      }
+    }
+
+    const maxLaunch = state.cutTarget >= 0.99 ? separatedPairs.length : Math.max(2, Math.ceil(separatedPairs.length * 0.55));
+    for (let i = 0; i < Math.min(maxLaunch, separatedPairs.length); i++) {
+      const { jumper, partner } = separatedPairs[i];
+      if (!jumper.wantsToJump) {
+        jumper.wantsToJump = true;
+        jumper.jumpDelay = 0.08 + i * 0.13;
+        jumper.targetSide = partner.side;
+      }
+    }
+  }
+
+  function launchGuestJump(guest) {
+    const cfg = getCurrentStageCfg();
+    const partner = state.guests[guest.partnerId];
+    const targetSide = partner ? partner.side : -guest.side;
+    guest.jumping = true;
+    guest.wantsToJump = false;
+
+    const landLx = partner
+      ? Math.max(-cfg.islandRx * 0.84, Math.min(cfg.islandRx * 0.84, partner.lx + (Math.random() - 0.5) * 32))
+      : targetSide * cfg.islandRx * (0.48 + Math.random() * 0.3);
+    const landLy = partner
+      ? Math.max(-cfg.islandRy * 0.76, Math.min(cfg.islandRy * 0.76, partner.ly + (Math.random() - 0.5) * 24))
+      : (Math.random() - 0.5) * cfg.islandRy * 0.72;
+
+    const seamX = state.cutFrac * cfg.islandRx * 0.44;
+    const safeLandLx = targetSide < 0 ? Math.min(seamX - 28, landLx) : Math.max(seamX + 28, landLx);
+
+    state.jumpingGuests.push({
+      guest,
+      fromSide: guest.side,
+      toSide: targetSide,
+      startLx: guest.lx,
+      startLy: guest.ly,
+      endLx: safeLandLx,
+      endLy: landLy,
+      t: 0,
+      duration: 0.74 + Math.random() * 0.22,
+      arcHeight: 195 + cfg.tiers.length * 24 + Math.random() * 45,
+      trail: []
+    });
+    Sound.playJump(state.jumpingGuests.length % 5);
+  }
+
+  function addAccumulatedMiniIsland() {
+    const cfg = getCurrentStageCfg();
+    const idx = state.miniIslands.length;
+    const lane = idx % 2 === 0 ? -1 : 1;
+    const ring = Math.floor(idx / 2);
+    const wz = 1040 + (ring % 5) * 220 + Math.random() * 80;
+    const wx = lane * (410 + (ring % 4) * 195 + Math.random() * 65);
+    state.miniIslands.push({
+      wx,
+      wz,
+      tierCount: cfg.tiers.length,
+      gap: 16 + Math.random() * 14,
+      tiltL: -0.07 - Math.random() * 0.08,
+      tiltR: 0.07 + Math.random() * 0.08,
+      phase: Math.random() * Math.PI * 2
+    });
+    if (state.miniIslands.length > 18) state.miniIslands.shift();
+  }
+
+  function advanceToNextStage() {
+    addAccumulatedMiniIsland();
+    const next = state.stageIdx + 1;
+    if (next >= STAGES.length) {
+      state.encoreLoop++;
+      setupStage(next % STAGES.length);
+    } else {
+      setupStage(next);
+    }
+  }
+
+  // =========================================================================
+  // 8. PARTICLE & SHORE SPLASH HELPERS
+  // =========================================================================
+  function spawnCutParticles(sx, sy, count) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 55 + Math.random() * 175;
+      const kind = Math.random() < 0.42 ? 'star' : Math.random() < 0.7 ? 'crumb' : 'petal';
+      state.particles.push({
+        x: sx + (Math.random() - 0.5) * 32,
+        y: sy + (Math.random() - 0.5) * 90,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 85,
+        size: kind === 'star' ? 6 + Math.random() * 6 : 4 + Math.random() * 4,
+        color: kind === 'star' ? '#fffef0'
+             : kind === 'crumb' ? (Math.random() < 0.5 ? '#f7cf75' : '#e14746')
+             : (Math.random() < 0.5 ? '#ff7c9c' : '#ffe07d'),
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 8,
+        life: 0.75 + Math.random() * 0.55,
+        maxLife: 1.3,
+        kind
+      });
+    }
+  }
+
+  function spawnHeartBurst(sx, sy, color, count = 6) {
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.5;
+      const spd = 50 + Math.random() * 90;
+      state.particles.push({
+        x: sx,
+        y: sy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 45,
+        size: 7 + Math.random() * 5,
+        color: i % 2 === 0 ? '#ff6b8b' : color,
+        rot: (Math.random() - 0.5) * 0.4,
+        vrot: (Math.random() - 0.5) * 2,
+        life: 0.9 + Math.random() * 0.45,
+        maxLife: 1.35,
+        kind: 'heart'
+      });
+    }
+  }
+
+  function spawnCelebrationConfetti(count) {
+    const colors = ['#ff6b8b', '#ffd166', '#67d5e8', '#c69ce6', '#fff8e8', '#ff9f68'];
+    for (let i = 0; i < count; i++) {
+      state.particles.push({
+        x: W * (0.22 + Math.random() * 0.56),
+        y: H * (0.1 + Math.random() * 0.28),
+        vx: (Math.random() - 0.5) * 200,
+        vy: -70 - Math.random() * 130,
+        size: 5 + Math.random() * 6,
+        color: colors[i % colors.length],
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 10,
+        life: 1.6 + Math.random() * 1.2,
+        maxLife: 2.8,
+        kind: i % 4 === 0 ? 'heart' : 'confetti'
+      });
+    }
+  }
+
+  function spawnShoreSplashes(side, count) {
+    const half = side < 0 ? state.halves[0] : state.halves[1];
+    const cfg = getCurrentStageCfg();
+    for (let i = 0; i < count; i++) {
+      state.shoreSplashes.push({
+        wx: half.drift + side * (25 + Math.random() * cfg.islandRx * 0.85),
+        wz: SEA_CAM.islandDepthZ + 20 + Math.random() * 110,
+        vx: side * (22 + Math.random() * 48),
+        vz: -18 - Math.random() * 24,
+        r: 10 + Math.random() * 14,
+        life: 1.0
+      });
+    }
+  }
+
+  // =========================================================================
+  // 9. PHYSICS & SIMULATION UPDATE
+  // =========================================================================
+  function getHalfScreenAnchor(half) {
+    const base = projectSea(half.drift, SEA_CAM.islandDepthZ, -half.bobY);
+    const introOffset = state.introRise * state.introRise * 120;
+    return {
+      x: base.x,
+      y: base.y + introOffset,
+      scale: base.scale
+    };
+  }
+
+  function localToHalfScreen(half, lx, ly, elev = 0) {
+    const anchor = getHalfScreenAnchor(half);
+    const cos = Math.cos(half.tilt);
+    const sin = Math.sin(half.tilt);
+    const sx = lx * anchor.scale;
+    const sy = ly * anchor.scale - elev * anchor.scale;
+    return {
+      x: anchor.x + sx * cos - sy * sin,
+      y: anchor.y + sx * sin + sy * cos,
+      scale: anchor.scale
+    };
+  }
+
+  function update(dt) {
+    state.time += dt;
+    state.idleTime += dt;
+    const cfg = getCurrentStageCfg();
+
+    if (state.introRise > 0) {
+      state.introRise = Math.max(0, state.introRise - dt * 1.7);
+    }
+
+    state.cutProgress += (state.cutTarget - state.cutProgress) * Math.min(1, dt * 6.5);
+
+    if (state.comboTimer > 0) {
+      state.comboTimer -= dt;
+      if (state.comboTimer <= 0) state.comboCount = 0;
+    }
+
+    if (state.isGrandSplit) {
+      state.grandSplitTimer += dt;
+      if (state.grandSplitTimer > 4.8 && state.jumpingGuests.length === 0) {
+        advanceToNextStage();
+        return;
+      }
+    }
+
+    // Unified intact island bob & gentle sea sway BEFORE the first cut (seamless whole cake!)
+    if (state.cutsDone === 0 && state.cutProgress < 0.002) {
+      const unifiedTilt = Math.sin(state.time * 1.35) * 0.018;
+      const unifiedBob = Math.sin(state.time * 2.0) * 5.2;
+      for (const h of state.halves) {
+        h.drift = 0;
+        h.driftVel = 0;
+        h.tilt = unifiedTilt;
+        h.tiltVel = 0;
+        h.bobY = unifiedBob;
+        h.bobVel = 0;
+      }
+    } else {
+      // Independent buoyant half-island physics once sliced!
+      const targetGap = state.cutProgress * (cfg.islandRx * 0.42 + 46);
+
+      const masses = [10, 10];
+      const torques = [0, 0];
+      for (let hi = 0; hi < 2; hi++) {
+        const side = state.halves[hi].side;
+        const pivotX = side * cfg.islandRx * 0.45;
+        for (const g of state.guests) {
+          if (!g.jumping && g.side === side) {
+            masses[hi] += 1.65;
+            torques[hi] += (g.lx - pivotX) * 1.65;
+          }
+        }
+        for (const t of state.tables) {
+          if (t.side === side) {
+            masses[hi] += t.mass;
+            torques[hi] += (t.lx - pivotX) * t.mass;
+          }
+        }
+      }
+
+      for (let hi = 0; hi < 2; hi++) {
+        const h = state.halves[hi];
+        const side = h.side;
+        h.mass = masses[hi];
+
+        const waveTorque = Math.sin(state.time * 1.7 + (side < 0 ? 0 : 1.9)) * 22;
+        const massDiff = (hi === 0 ? masses[0] - masses[1] : masses[1] - masses[0]);
+
+        // Expressive asymmetric tilt: heavier crowded island visibly dips & tilts more!
+        const splitTiltBias = state.cutProgress * (side * 0.032 + Math.tanh(massDiff * 0.14) * side * 0.13);
+        const rawTilt = (torques[hi] + waveTorque) * 0.00028 + splitTiltBias;
+        const targetTilt = Math.max(-0.19, Math.min(0.19, rawTilt));
+
+        const tiltAcc = (targetTilt - h.tilt) * 15 - h.tiltVel * 4.2;
+        h.tiltVel += tiltAcc * dt;
+        h.tilt += h.tiltVel * dt;
+        h.tilt = Math.max(-0.21, Math.min(0.21, h.tilt));
+
+        const desiredDrift = side * targetGap;
+        const driftAcc = (desiredDrift - h.drift) * 9.5 - h.driftVel * 4.4;
+        h.driftVel += driftAcc * dt;
+        h.drift += h.driftVel * dt;
+
+        // Heavier side rides deeper in the turquoise water (never sinks!)
+        const weightSink = Math.min(20, Math.max(0, (masses[hi] - 18) * 0.85));
+        const desiredBob = weightSink + Math.sin(state.time * 2.1 + (side < 0 ? 0.3 : 2.1)) * 5.2;
+        const bobAcc = (desiredBob - h.bobY) * 15 - h.bobVel * 4.1;
+        h.bobVel += bobAcc * dt;
+        h.bobY += h.bobVel * dt;
+
+        if (Math.abs(h.tilt) > 0.08) {
+          h.splashTimer -= dt;
+          if (h.splashTimer <= 0) {
+            h.splashTimer = 0.35;
+            spawnShoreSplashes(side, 2);
+          }
+        }
+      }
+    }
+
+    // Update sliding banquet tables
+    const seamX = state.cutFrac * cfg.islandRx * 0.44;
+    for (const t of state.tables) {
+      const h = t.side < 0 ? state.halves[0] : state.halves[1];
+      const slideAccX = state.cutsDone > 0 ? Math.sin(h.tilt) * 360 : 0;
+      const restoreX = (t.baseLx - t.lx) * 0.48;
+      const restoreY = (t.baseLy - t.ly) * 0.72;
+      t.vx += (slideAccX + restoreX) * dt;
+      t.vy += restoreY * dt;
+      t.vx *= Math.pow(0.18, dt);
+      t.vy *= Math.pow(0.18, dt);
+      t.lx += t.vx * dt;
+      t.ly += t.vy * dt;
+
+      const minSeamDist = 42;
+      if (t.side < 0 && t.lx > seamX - minSeamDist) {
+        t.lx = seamX - minSeamDist;
+        t.vx *= -0.45;
+      } else if (t.side > 0 && t.lx < seamX + minSeamDist) {
+        t.lx = seamX + minSeamDist;
+        t.vx *= -0.45;
+      }
+
+      const normX = t.lx / (cfg.islandRx * 0.82);
+      const normY = t.ly / (cfg.islandRy * 0.76);
+      const normR = Math.hypot(normX, normY);
+      if (normR > 1) {
+        t.lx /= normR;
+        t.ly /= normR;
+        t.vx *= -0.45;
+        t.vy *= -0.45;
+      }
+
+      const cakeTier0 = cfg.tiers[0];
+      const cakeR = cakeTier0.rx + 28;
+      const cDist = Math.hypot(t.lx / cakeR, t.ly / (cakeTier0.ry + 24));
+      if (cDist < 1 && cDist > 0.001) {
+        t.lx = (t.lx / cDist);
+        t.ly = (t.ly / cDist);
+      }
+      t.wobble += dt * (2.5 + Math.abs(t.vx) * 0.08);
+    }
+
+    // Update guests
+    for (const g of state.guests) {
+      g.hopPhase += dt * (g.cheerTimer > 0 ? 11 : 4.2);
+      if (g.cheerTimer > 0) g.cheerTimer -= dt;
+
+      if (g.wantsToJump && !g.jumping) {
+        g.jumpDelay -= dt;
+        if (g.jumpDelay <= 0) launchGuestJump(g);
+      }
+
+      if (!g.jumping && state.cutsDone > 0) {
+        const h = g.side < 0 ? state.halves[0] : state.halves[1];
+        g.lx += Math.sin(h.tilt) * 16 * dt;
+        if (g.side < 0 && g.lx > seamX - 28) g.lx = seamX - 28;
+        if (g.side > 0 && g.lx < seamX + 28) g.lx = seamX + 28;
+        const nx = g.lx / (cfg.islandRx * 0.88);
+        const ny = g.ly / (cfg.islandRy * 0.83);
+        const nr = Math.hypot(nx, ny);
+        if (nr > 1) {
+          g.lx /= nr;
+          g.ly /= nr;
+        }
+      }
+    }
+
+    // Update airborne leaping guests
+    for (let i = state.jumpingGuests.length - 1; i >= 0; i--) {
+      const j = state.jumpingGuests[i];
+      j.t += dt / j.duration;
+
+      const fromHalf = j.fromSide < 0 ? state.halves[0] : state.halves[1];
+      const toHalf = j.toSide < 0 ? state.halves[0] : state.halves[1];
+      const p0 = localToHalfScreen(fromHalf, j.startLx, j.startLy, 14);
+      const p1 = localToHalfScreen(toHalf, j.endLx, j.endLy, 14);
+      const u = Math.min(1, j.t);
+      const sx = p0.x + (p1.x - p0.x) * u;
+      const sy = p0.y + (p1.y - p0.y) * u - Math.sin(u * Math.PI) * j.arcHeight;
+      j.currX = sx;
+      j.currY = sy;
+      j.trail.push({ x: sx, y: sy });
+      if (j.trail.length > 18) j.trail.shift();
+
+      if (Math.random() < dt * 7) {
+        state.particles.push({
+          x: sx + (Math.random() - 0.5) * 10,
+          y: sy + (Math.random() - 0.5) * 10,
+          vx: (Math.random() - 0.5) * 30,
+          vy: -15 - Math.random() * 25,
+          size: 5 + Math.random() * 3,
+          color: j.guest.bondColor,
+          rot: 0,
+          vrot: 0,
+          life: 0.65,
+          maxLife: 0.65,
+          kind: 'heart'
+        });
+      }
+
+      if (j.t >= 1) {
+        const g = j.guest;
+        g.side = j.toSide;
+        g.lx = j.endLx;
+        g.ly = j.endLy;
+        g.jumping = false;
+        g.reunited = true;
+        g.cheerTimer = 2.8;
+        const partner = state.guests[g.partnerId];
+        if (partner) {
+          partner.reunited = true;
+          partner.cheerTimer = 2.8;
+        }
+
+        toHalf.bobVel += 34;
+        toHalf.tiltVel += j.toSide * 0.22;
+        spawnShoreSplashes(j.toSide, 3);
+
+        state.reunitedGuestsTotal++;
+        state.comboCount++;
+        state.comboTimer = 1.6;
+        updateHud();
+        Sound.playReunite(state.comboCount);
+        spawnHeartBurst(p1.x, p1.y - 24, g.bondColor, 7);
+
+        state.jumpingGuests.splice(i, 1);
+      }
+    }
+
+    for (const c of state.clouds) {
+      c.x += c.speed * dt;
+      if (c.x > 1.2) c.x = -0.2;
+    }
+
+    for (const p of state.waterPetals) {
+      p.wx += (p.vx + Math.sin(state.time * 1.4 + p.phase) * 10) * dt;
+      p.wz += p.vz * dt;
+      if (p.wz < 220) {
+        p.wz = 1550 + Math.random() * 200;
+        p.wx = (Math.random() - 0.5) * 1450;
+      }
+    }
+
+    for (let i = state.shoreSplashes.length - 1; i >= 0; i--) {
+      const f = state.shoreSplashes[i];
+      f.life -= dt * 0.85;
+      f.wx += f.vx * dt;
+      f.wz += f.vz * dt;
+      f.r += dt * 12;
+      if (f.life <= 0) state.shoreSplashes.splice(i, 1);
+    }
+
+    for (let i = state.slashEffects.length - 1; i >= 0; i--) {
+      state.slashEffects[i].life -= dt * 2.3;
+      if (state.slashEffects[i].life <= 0) state.slashEffects.splice(i, 1);
+    }
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vrot * dt;
+      if (p.kind === 'crumb') p.vy += 380 * dt;
+      else if (p.kind === 'confetti' || p.kind === 'petal') {
+        p.vy += 85 * dt;
+        p.vx += Math.sin(state.time * 5 + p.rot) * 60 * dt;
+      } else if (p.kind === 'heart') p.vy -= 26 * dt;
+      if (p.life <= 0) state.particles.splice(i, 1);
+    }
+
+    if (Math.random() < dt * 2.5 && state.particles.length < 110) {
+      state.particles.push({
+        x: Math.random() * W,
+        y: -15,
+        vx: 20 + Math.random() * 35,
+        vy: 32 + Math.random() * 32,
+        size: 5 + Math.random() * 4,
+        color: Math.random() < 0.7 ? '#ff8ba7' : '#ffe184',
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 4,
+        life: 6,
+        maxLife: 6,
+        kind: 'petal'
+      });
+    }
+  }
+
+  // =========================================================================
+  // 10. RENDERING PIPELINE
+  // =========================================================================
+  function drawSkyAndHorizon() {
+    const horizonY = getHorizonY();
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 12);
+    skyGrad.addColorStop(0, '#8ccfe9');
+    skyGrad.addColorStop(0.55, '#c6e8f3');
+    skyGrad.addColorStop(1, '#faefe0');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, horizonY + 12);
+
+    const sunGlow = ctx.createRadialGradient(W * 0.5, horizonY, 20, W * 0.5, horizonY, W * 0.48);
+    sunGlow.addColorStop(0, 'rgba(255, 250, 232, 0.62)');
+    sunGlow.addColorStop(1, 'rgba(255, 250, 232, 0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, W, horizonY + 14);
+
+    for (const c of state.clouds) {
+      drawCloud(c.x * W, c.y * H, c.scale * (W / 1366));
+    }
+
+    // Left sunlit coastal headland + sandy beach cove
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY + 4);
+    ctx.lineTo(0, horizonY - 38);
+    ctx.quadraticCurveTo(W * 0.04, horizonY - 36, W * 0.07, horizonY - 18);
+    ctx.quadraticCurveTo(W * 0.12, horizonY - 10, W * 0.19, horizonY + 3);
+    ctx.closePath();
+    ctx.fillStyle = '#9ac098';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY - 12);
+    ctx.quadraticCurveTo(W * 0.05, horizonY - 22, W * 0.08, horizonY - 6);
+    ctx.lineTo(0, horizonY + 6);
+    ctx.closePath();
+    ctx.fillStyle = '#7ea683';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY + 16);
+    ctx.quadraticCurveTo(W * 0.09, horizonY - 3, W * 0.17, horizonY + 4);
+    ctx.quadraticCurveTo(W * 0.09, horizonY + 10, 0, horizonY + 26);
+    ctx.closePath();
+    ctx.fillStyle = '#eedaa6';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY + 25);
+    ctx.quadraticCurveTo(W * 0.09, horizonY + 10, W * 0.16, horizonY + 5);
+    ctx.stroke();
+
+    // Right distant peninsula
+    ctx.beginPath();
+    ctx.moveTo(W, horizonY + 4);
+    ctx.lineTo(W, horizonY - 22);
+    ctx.quadraticCurveTo(W * 0.94, horizonY - 24, W * 0.89, horizonY - 8);
+    ctx.quadraticCurveTo(W * 0.84, horizonY - 1, W * 0.79, horizonY + 4);
+    ctx.closePath();
+    ctx.fillStyle = '#85b59f';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCloud(x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.fillStyle = '#f3d2b6';
+    ctx.beginPath();
+    ctx.ellipse(0, 14, 72, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff9ee';
+    ctx.beginPath();
+    ctx.arc(-40, 4, 26, 0, Math.PI * 2);
+    ctx.arc(-10, -10, 36, 0, Math.PI * 2);
+    ctx.arc(28, -3, 30, 0, Math.PI * 2);
+    ctx.arc(54, 8, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPerspectiveOcean() {
+    const horizonY = getHorizonY();
+    const seaGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+    seaGrad.addColorStop(0, '#3b95ba');
+    seaGrad.addColorStop(0.24, '#3da9c4');
+    seaGrad.addColorStop(0.55, '#52c8d1');
+    seaGrad.addColorStop(0.84, '#40b1c4');
+    seaGrad.addColorStop(1, '#2b8da5');
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(0, horizonY, W, H - horizonY);
+
+    // Sunlit tropical aqua glow in the central channel & foreground
+    const waterGlow = ctx.createRadialGradient(W * 0.5, H * 0.75, 25, W * 0.5, H * 0.75, W * 0.44);
+    waterGlow.addColorStop(0, 'rgba(148, 244, 236, 0.42)');
+    waterGlow.addColorStop(0.6, 'rgba(98, 218, 224, 0.16)');
+    waterGlow.addColorStop(1, 'rgba(98, 218, 224, 0)');
+    ctx.fillStyle = waterGlow;
+    ctx.fillRect(0, horizonY, W, H - horizonY);
+
+    // Painterly perspective-projected ocean wave troughs & sunlit white crests
+    const bandCount = 30;
+    for (let i = 0; i < bandCount; i++) {
+      const phase = ((i / bandCount) - (state.time * 0.06) % 1 + 1) % 1;
+      const wz = 210 + Math.pow(phase, 1.88) * 2600;
+      const proj = projectSea(0, wz, 0);
+      if (proj.y < horizonY + 2 || proj.y > H + 16) continue;
+
+      const thickness = Math.max(1.4, proj.scale * 5.2);
+      const alpha = Math.min(0.46, 0.08 + (1 - phase) * 0.38);
+
+      const streakCount = 5 + (i % 3);
+      for (let k = 0; k < streakCount; k++) {
+        const seed = i * 31.7 + k * 97.3;
+        const wx = ((Math.sin(seed) * 0.5 + 0.5) - 0.5) * 2100 + Math.sin(state.time * 0.7 + seed) * 58;
+        const segW = (115 + (k % 3) * 75) * proj.scale;
+        const p = projectSea(wx, wz, 0);
+        const isCrest = (k + i) % 2 === 0;
+
+        ctx.strokeStyle = isCrest
+          ? `rgba(232, 253, 255, ${alpha})`
+          : `rgba(28, 120, 146, ${alpha * 0.62})`;
+        ctx.lineWidth = isCrest ? thickness * 0.9 : thickness * 1.35;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x - segW * 0.5, p.y);
+        ctx.quadraticCurveTo(p.x - segW * 0.12, p.y - thickness * 1.7, p.x + segW * 0.5, p.y + thickness * 0.5);
+        ctx.stroke();
+      }
+    }
+
+    // Foreground painterly swirling foam curls near bottom left & right (perspective-foreshortened!)
+    for (let i = 0; i < 6; i++) {
+      const side = i < 3 ? -1 : 1;
+      const idx = i % 3;
+      const wx = side * (240 + idx * 185) + Math.sin(state.time * 1.3 + i) * 24;
+      const wz = 320 + idx * 55;
+      const p = projectSea(wx, wz, 0);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(1, 0.36);
+      ctx.strokeStyle = 'rgba(240, 254, 255, 0.48)';
+      ctx.lineWidth = 4.2 * p.scale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, 42 * p.scale, side < 0 ? 0.25 : Math.PI * 0.9, side < 0 ? 1.85 : Math.PI * 1.75);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Sparkling sunlit water glints
+    for (let i = 0; i < 24; i++) {
+      const wz = 340 + ((i * 173) % 1800);
+      const wx = Math.sin(i * 4.3 + state.time * 0.18) * 980;
+      const p = projectSea(wx, wz, 0);
+      const twinkle = Math.max(0, Math.sin(state.time * 3.2 + i * 2.1));
+      if (twinkle < 0.25) continue;
+      ctx.fillStyle = `rgba(255, 253, 240, ${twinkle * 0.6})`;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 18 * p.scale * twinkle, 2.5 * p.scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Delicate crescent shoreline splash arcs (NO big white cloud blob in center!)
+    for (const f of state.shoreSplashes) {
+      const p = projectSea(f.wx, f.wz, 0);
+      ctx.save();
+      ctx.strokeStyle = `rgba(244, 254, 255, ${f.life * 0.72})`;
+      ctx.lineWidth = Math.max(1.5, 4.2 * p.scale * f.life);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, f.r * p.scale * 1.35, f.r * p.scale * 0.45, 0, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Floating rose petals on the perspective sea
+    for (const p of state.waterPetals) {
+      const proj = projectSea(p.wx, p.wz, 0);
+      if (proj.y < horizonY + 4 || proj.y > H) continue;
+      const r = Math.max(1.5, p.size * proj.scale);
+      ctx.save();
+      ctx.translate(proj.x, proj.y);
+      ctx.rotate(Math.sin(state.time * 2 + p.phase) * 0.45);
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = 'rgba(128, 48, 70, 0.35)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.4, r * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawAccumulatedMiniIslands() {
+    const sorted = [...state.miniIslands].sort((a, b) => b.wz - a.wz);
+    for (const mi of sorted) {
+      const bob = Math.sin(state.time * 2.2 + mi.phase) * 5;
+      const p = projectSea(mi.wx, mi.wz, bob);
+      const s = p.scale * 1.35;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(s, s);
+
+      ctx.fillStyle = 'rgba(236, 253, 255, 0.56)';
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 72 + mi.gap, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * (24 + mi.gap * 0.5), 0);
+        ctx.rotate(side < 0 ? mi.tiltL : mi.tiltR);
+
+        ctx.fillStyle = '#b48353';
+        ctx.strokeStyle = '#6c4c3a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 5, 34, 15, 0, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fff3df';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 34, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        for (let t = 0; t < Math.min(3, mi.tierCount); t++) {
+          const w = 16 - t * 3.5;
+          const h = 9;
+          const y = -6 - t * 8;
+          ctx.fillStyle = '#fff8ec';
+          ctx.fillRect(side < 0 ? 2 : -w - 2, y - h, w, h);
+          ctx.strokeRect(side < 0 ? 2 : -w - 2, y - h, w, h);
+          ctx.fillStyle = '#e14746';
+          ctx.fillRect(side < 0 ? 2 : -w - 2, y - h + 4, w, 2.5);
+        }
+
+        for (let g = 0; g < 3; g++) {
+          ctx.fillStyle = PALETTE_DRESSES[(g + (side > 0 ? 2 : 0)) % PALETTE_DRESSES.length];
+          ctx.beginPath();
+          ctx.arc(side * (10 + g * 6), -4 + (g % 2) * 3, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Draws underwater shadow & churning sea foam cushion for an island half
+   * BEFORE either solid island half is drawn (prevents any seam overlap!).
+   */
+  function drawIslandHalfFoam(half) {
+    const cfg = getCurrentStageCfg();
+    const anchor = getHalfScreenAnchor(half);
+    const side = half.side;
+    const seamX = state.cutFrac * cfg.islandRx * 0.44;
+    const rx = cfg.islandRx;
+    const ry = cfg.islandRy;
+    const deckH = cfg.deckThickness;
+    const foamPulse = Math.sin(state.time * 2.9 + (side < 0 ? 0 : 1.5)) * 4.5;
+
+    ctx.save();
+    ctx.translate(anchor.x, anchor.y);
+    ctx.scale(anchor.scale, anchor.scale);
+    ctx.rotate(half.tilt);
+
+    ctx.beginPath();
+    if (side < 0) ctx.rect(-rx - 85, -ry - 60, rx + 85 + seamX + 16, ry * 2 + deckH + 150);
+    else ctx.rect(seamX - 16, -ry - 60, rx + 85 - seamX + 16, ry * 2 + deckH + 150);
+    ctx.clip();
+
+    // Deeper teal shadow under floating hull
+    ctx.fillStyle = 'rgba(18, 102, 124, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, deckH + 12, rx + 24, ry + 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Organic scalloped white surf foam hugging the submerged cliff base
+    ctx.fillStyle = 'rgba(244, 254, 255, 0.85)';
+    for (let i = 0; i < 26; i++) {
+      const ang = (i / 26) * Math.PI * 2;
+      const fx = Math.cos(ang) * (rx + 9 + foamPulse * Math.sin(i * 2.3));
+      const fy = Math.sin(ang) * (ry + 7) + deckH * 0.78;
+      const fr = 15 + Math.sin(state.time * 3.4 + i * 1.4) * 5;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, fr * 1.45, fr * 0.65, ang * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Draws one half (left or right) of the split banquet hall island + its sprite-stacked cake half.
+   */
+  function drawIslandHalf(half, stackData) {
+    const cfg = getCurrentStageCfg();
+    const anchor = getHalfScreenAnchor(half);
+    const side = half.side;
+    const seamX = state.cutFrac * cfg.islandRx * 0.44;
+    const rx = cfg.islandRx;
+    const ry = cfg.islandRy;
+    const deckH = cfg.deckThickness;
+    const isSplit = state.cutProgress > 0.005;
+
+    ctx.save();
+    ctx.translate(anchor.x, anchor.y);
+    ctx.scale(anchor.scale, anchor.scale);
+    ctx.rotate(half.tilt);
+
+    // 1. Submerged sandy-brown cliff hull + ivory marble terrace slab
+    ctx.save();
+    ctx.beginPath();
+    if (side < 0) ctx.rect(-rx - 20, -ry - 20, rx + 20 + seamX + (isSplit ? 0 : 2), ry * 2 + deckH + 60);
+    else ctx.rect(seamX - (isSplit ? 0 : 2), -ry - 20, rx + 20 - seamX + (isSplit ? 0 : 2), ry * 2 + deckH + 60);
+    ctx.clip();
+
+    const hullGrad = ctx.createLinearGradient(0, 0, 0, ry + deckH);
+    hullGrad.addColorStop(0, '#ce9e6a');
+    hullGrad.addColorStop(0.55, '#ad7a49');
+    hullGrad.addColorStop(1, '#7c5330');
+    ctx.fillStyle = hullGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, deckH, rx, ry, 0, 0, Math.PI);
+    ctx.lineTo(-rx, 0);
+    ctx.ellipse(0, 0, rx, ry, 0, Math.PI, 0, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#6c4c3a';
+    ctx.stroke();
+
+    ctx.fillStyle = '#ece2d5';
+    ctx.beginPath();
+    ctx.ellipse(0, 15, rx + 2, ry + 1, 0, 0, Math.PI);
+    ctx.lineTo(-rx - 2, 0);
+    ctx.ellipse(0, 0, rx + 2, ry + 1, 0, Math.PI, 0, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#7d5b47';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // 3. Checkered Cream-and-Peach Ballroom Floor
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.fillStyle = '#fff5e4';
+    ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+    const tileW = 28;
+    const tileH = 16;
+    ctx.fillStyle = '#f4d6b8';
+    for (let tx = -rx - tileW; tx < rx + tileW; tx += tileW) {
+      for (let ty = -ry - tileH; ty < ry + tileH; ty += tileH) {
+        const ix = Math.floor(tx / tileW);
+        const iy = Math.floor(ty / tileH);
+        if (((ix + iy) & 1) === 0) {
+          ctx.fillRect(tx, ty, tileW, tileH);
+        }
+      }
+    }
+
+    const plinthGrad = ctx.createRadialGradient(0, 2, 20, 0, 2, cfg.tiers[0].rx * 1.28);
+    plinthGrad.addColorStop(0, 'rgba(130, 88, 56, 0.25)');
+    plinthGrad.addColorStop(1, 'rgba(130, 88, 56, 0)');
+    ctx.fillStyle = plinthGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, cfg.tiers[0].rx * 1.28, cfg.tiers[0].ry * 1.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#d9cab8';
+    ctx.stroke();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#7d5b47';
+    ctx.stroke();
+
+    ctx.restore(); // end hull/floor clip
+
+    // 4. Outward-facing 3D Oblique Cut Cross-Section Wall of the Split Island Terrace!
+    // Gentle 30-degree isometric slope matching the cake's exposed cross-section wall!
+    if (isSplit && Math.abs(seamX) < rx - 4) {
+      const chordY = ry * Math.sqrt(Math.max(0, 1 - (seamX * seamX) / (rx * rx)));
+      const faceW = 14 + state.cutProgress * 26;
+      const fxFront = seamX;
+      const fxBack = seamX - side * faceW;
+      const yFront = chordY * 0.96;
+      const yBack = yFront - faceW * 0.62;
+
+      ctx.save();
+      // Sandy earth cliff interior cut wall
+      ctx.fillStyle = side < 0 ? '#b3814e' : '#9c6c3e';
+      ctx.beginPath();
+      ctx.moveTo(fxFront, yFront + 14);
+      ctx.lineTo(fxBack, yBack + 14);
+      ctx.lineTo(fxBack, yBack + deckH);
+      ctx.lineTo(fxFront, yFront + deckH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#6c4c3a';
+      ctx.stroke();
+
+      // Ivory marble terrace slab edge at cut wall
+      ctx.fillStyle = side < 0 ? '#eee4d7' : '#ded2c4';
+      ctx.beginPath();
+      ctx.moveTo(fxFront, yFront);
+      ctx.lineTo(fxBack, yBack);
+      ctx.lineTo(fxBack, yBack + 14);
+      ctx.lineTo(fxFront, yFront + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. Back-half ornate balustrade railing + flower urns
+    drawBalustradeArc(rx, ry, seamX, side, true, isSplit);
+
+    // 6. Wing Gazebo (Stage 2+) & Swaying Palm Trees
+    if (cfg.hasGazebo) {
+      drawWeddingGazebo(side * (rx * 0.76), -ry * 0.30, side);
+    }
+    drawIslandPalms(cfg, rx, ry, side);
+
+    // 7. Depth-sorted deck props behind cake midline
+    const deckEntities = [];
+    for (const t of state.tables) {
+      if (t.side === side) deckEntities.push({ kind: 'table', y: t.ly, obj: t });
+    }
+    for (const g of state.guests) {
+      if (!g.jumping && g.side === side) deckEntities.push({ kind: 'guest', y: g.ly, obj: g });
+    }
+    deckEntities.sort((a, b) => a.y - b.y);
+
+    for (const e of deckEntities) {
+      if (e.y < 6) {
+        if (e.kind === 'table') drawBanquetTable(e.obj);
+        else drawGuestSprite(e.obj);
+      }
+    }
+
+    // 8. CORE TECHNIQUE: SPRITE-STACKED WEDDING CAKE HALF WITH FULL EXPOSED CROSS-SECTION!
+    drawSpriteStackedCakeHalf(half, stackData, cfg);
+
+    // 9. Deck props in front of cake midline
+    for (const e of deckEntities) {
+      if (e.y >= 6) {
+        if (e.kind === 'table') drawBanquetTable(e.obj);
+        else drawGuestSprite(e.obj);
+      }
+    }
+
+    // 10. Front-half ornate balustrade railing + corner flower urns
+    drawBalustradeArc(rx, ry, seamX, side, false, isSplit);
+
+    ctx.restore();
+  }
+
+  function drawBalustradeArc(rx, ry, seamX, side, isBack, isSplit) {
+    const startAng = isBack ? Math.PI : 0;
+    const endAng = isBack ? Math.PI * 2 : Math.PI;
+    const steps = 30;
+    const postH = 18;
+
+    ctx.save();
+    let prev = null;
+    for (let i = 0; i <= steps; i++) {
+      const ang = startAng + (i / steps) * (endAng - startAng);
+      const px = Math.cos(ang) * (rx - 2);
+      const py = Math.sin(ang) * (ry - 2);
+      const pad = isSplit ? 2 : -1;
+      const onThisSide = side < 0 ? px <= seamX - pad : px >= seamX + pad;
+
+      if (onThisSide) {
+        const isCornerPost = (i % 7 === 0);
+        ctx.fillStyle = isCornerPost ? '#efe5d8' : '#f7efe4';
+        ctx.strokeStyle = '#8b6852';
+        ctx.lineWidth = 1.2;
+        const pw = isCornerPost ? 7 : 4.2;
+        ctx.fillRect(px - pw * 0.5, py - postH, pw, postH);
+        ctx.strokeRect(px - pw * 0.5, py - postH, pw, postH);
+
+        if (prev) {
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y - postH);
+          ctx.lineTo(px, py - postH);
+          ctx.lineWidth = 5.5;
+          ctx.strokeStyle = '#f8f0e4';
+          ctx.stroke();
+          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = '#7e5c47';
+          ctx.stroke();
+        }
+
+        if (isCornerPost && !isBack && i > 2 && i < steps - 2) {
+          ctx.fillStyle = '#6db262';
+          ctx.beginPath();
+          ctx.arc(px, py - postH - 5, 6.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f58ea7';
+          ctx.beginPath();
+          ctx.arc(px - 2.5, py - postH - 6.5, 2.5, 0, Math.PI * 2);
+          ctx.arc(px + 2.5, py - postH - 5.5, 2.5, 0, Math.PI * 2);
+          ctx.arc(px, py - postH - 8, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        prev = { x: px, y: py };
+      } else {
+        prev = null;
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawWeddingGazebo(gx, gy, side) {
+    ctx.save();
+    ctx.translate(gx, gy);
+    const dir = side < 0 ? 1 : -1;
+
+    ctx.fillStyle = '#f2e8dc';
+    ctx.strokeStyle = '#8b6852';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 48, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fffaf0';
+    ctx.fillRect(-16, -12, 32, 16);
+    ctx.strokeRect(-16, -12, 32, 16);
+    ctx.fillStyle = '#f48ea6';
+    ctx.beginPath();
+    ctx.arc(-6, -14, 3.2, 0, Math.PI * 2);
+    ctx.arc(0, -15, 3.5, 0, Math.PI * 2);
+    ctx.arc(6, -14, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f8f0e6';
+    ctx.strokeStyle = '#7b5944';
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(-40, -78, 10, 80);
+    ctx.strokeRect(-40, -78, 10, 80);
+    ctx.fillRect(30, -78, 10, 80);
+    ctx.strokeRect(30, -78, 10, 80);
+
+    ctx.fillStyle = 'rgba(255, 246, 230, 0.9)';
+    ctx.beginPath();
+    ctx.moveTo(-30, -68);
+    ctx.quadraticCurveTo(-18, -42, -32, -16);
+    ctx.lineTo(-36, -16);
+    ctx.lineTo(-36, -68);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(30, -68);
+    ctx.quadraticCurveTo(18, -42, 32, -16);
+    ctx.lineTo(36, -16);
+    ctx.lineTo(36, -68);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    for (let k = 0; k < 5; k++) {
+      ctx.fillStyle = k % 2 === 0 ? '#72b666' : '#f489a3';
+      ctx.beginPath();
+      ctx.arc(-35, -66 + k * 13, 4.5, 0, Math.PI * 2);
+      ctx.arc(35, -66 + k * 13, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const stripes = 8;
+    const roofW = 98;
+    const startX = -49;
+    for (let i = 0; i < stripes; i++) {
+      const sx0 = startX + (i / stripes) * roofW;
+      const sx1 = startX + ((i + 1) / stripes) * roofW;
+      ctx.fillStyle = i % 2 === 0 ? '#f497a9' : '#ffebb8';
+      ctx.beginPath();
+      ctx.moveTo(sx0, -98);
+      ctx.lineTo(sx1, -98);
+      ctx.lineTo(sx1 + dir * 12, -64);
+      ctx.lineTo(sx0 + dir * 12, -64);
+      ctx.closePath();
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#8b5c49';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc((sx0 + sx1) * 0.5 + dir * 12, -64, roofW / (stripes * 2), 0, Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawIslandPalms(cfg, rx, ry, side) {
+    const countPerSide = Math.max(1, Math.floor(cfg.palmCount / 2));
+    for (let i = 0; i < countPerSide; i++) {
+      const px = side * (rx * (0.88 - i * 0.14));
+      const py = (i === 0 ? 0.16 : -0.60) * ry;
+      const sway = Math.sin(state.time * 1.9 + i * 2 + side) * 4;
+      ctx.save();
+      ctx.translate(px, py);
+
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(side * 8, -28, side * 12 + sway * 0.5, -56);
+      ctx.lineWidth = 7.5;
+      ctx.strokeStyle = '#9c6c46';
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#634128';
+      ctx.stroke();
+
+      const topX = side * 12 + sway * 0.5;
+      const topY = -56;
+      for (let f = 0; f < 6; f++) {
+        const ang = (f / 6) * Math.PI * 2 + sway * 0.03;
+        ctx.save();
+        ctx.translate(topX, topY);
+        ctx.rotate(ang);
+        ctx.fillStyle = f % 2 === 0 ? '#67b261' : '#80c96f';
+        ctx.strokeStyle = '#42703c';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(16, -9, 30, 2);
+        ctx.quadraticCurveTo(15, 5, 0, 0);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawBanquetTable(t) {
+    ctx.save();
+    ctx.translate(t.lx, t.ly);
+
+    ctx.fillStyle = 'rgba(110, 74, 48, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(2, 6, t.r + 3, t.r * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const chairAngles = [-2.4, -0.7, 0.7, 2.4];
+    for (const ang of chairAngles) {
+      const cx = Math.cos(ang) * (t.r + 5);
+      const cy = Math.sin(ang) * (t.r * 0.62 + 4);
+      ctx.fillStyle = '#c99b68';
+      ctx.strokeStyle = '#734e35';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(cx - 4, cy - 8, 8, 10);
+      ctx.strokeRect(cx - 4, cy - 8, 8, 10);
+    }
+
+    ctx.fillStyle = '#f2eae0';
+    ctx.strokeStyle = '#846552';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, t.r, t.r * 0.56, 0, 0, Math.PI);
+    ctx.lineTo(-t.r, -10);
+    ctx.ellipse(0, -10, t.r, t.r * 0.56, 0, Math.PI, 0, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fffdf8';
+    ctx.beginPath();
+    ctx.ellipse(0, -10, t.r, t.r * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const slideJitter = Math.min(3, Math.abs(t.vx) * 0.03) * Math.sin(t.wobble * 3);
+    for (const d of t.dishes) {
+      if (d.type === 'plate') {
+        ctx.fillStyle = '#f8f2e8';
+        ctx.strokeStyle = '#c4a47c';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(d.ox + slideJitter, -10 + d.oy, 4.5, 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#f7df86';
+        ctx.fillRect(d.ox + slideJitter - 1.2, -16 + d.oy, 2.4, 6);
+      }
+    }
+
+    ctx.fillStyle = '#74b868';
+    ctx.beginPath();
+    ctx.arc(0, -12, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = t.flowerColor;
+    ctx.beginPath();
+    ctx.arc(-2.5, -14, 3.2, 0, Math.PI * 2);
+    ctx.arc(2.5, -13, 3.2, 0, Math.PI * 2);
+    ctx.arc(0, -16, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawGuestSprite(g, overrideX = null, overrideY = null, isAirborne = false) {
+    const gx = overrideX !== null ? overrideX : g.lx;
+    const gy = overrideY !== null ? overrideY : g.ly;
+    const hop = isAirborne ? 0 : Math.abs(Math.sin(g.hopPhase)) * (g.cheerTimer > 0 ? 9 : 2.5);
+    const wave = Math.sin(g.hopPhase * 1.4) * (g.cheerTimer > 0 || isAirborne ? 0.9 : 0.25);
+
+    ctx.save();
+    ctx.translate(gx, gy - hop);
+
+    if (!isAirborne) {
+      ctx.fillStyle = 'rgba(102, 68, 44, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(0, hop + 2, 8.5, 4.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = '#533b2e';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-3, -6);
+    ctx.lineTo(isAirborne ? -6.5 : -3.5, 1);
+    ctx.moveTo(3, -6);
+    ctx.lineTo(isAirborne ? 6.5 : 3.5, 1);
+    ctx.stroke();
+
+    ctx.fillStyle = g.outfitColor;
+    ctx.strokeStyle = '#573a2b';
+    ctx.lineWidth = 1.6;
+    if (g.isDress) {
+      ctx.beginPath();
+      ctx.moveTo(0, -21);
+      ctx.lineTo(-9.5, -4);
+      ctx.quadraticCurveTo(0, -2, 9.5, -4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(-6.5, -21, 13, 16, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(-3, -20.5);
+      ctx.lineTo(3, -20.5);
+      ctx.lineTo(0, -12.5);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = g.skinColor;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(-5.5, -17);
+    ctx.lineTo(-12.5, -22 - wave * 6);
+    ctx.moveTo(5.5, -17);
+    ctx.lineTo(12.5, -22 + wave * 6);
+    ctx.stroke();
+
+    ctx.fillStyle = g.skinColor;
+    ctx.strokeStyle = '#5c3d2d';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, -27, 7.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = g.hairColor;
+    ctx.beginPath();
+    ctx.arc(0, -28.5, 7.6, Math.PI * 1.04, Math.PI * 1.96);
+    ctx.fill();
+
+    ctx.fillStyle = '#3a241b';
+    ctx.beginPath();
+    ctx.arc(-2.6, -26.5, 1.2, 0, Math.PI * 2);
+    ctx.arc(2.6, -26.5, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(245, 128, 148, 0.55)';
+    ctx.beginPath();
+    ctx.arc(-4.5, -24.5, 1.5, 0, Math.PI * 2);
+    ctx.arc(4.5, -24.5, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!g.reunited && state.cutProgress > 0.08) {
+      const partner = state.guests[g.partnerId];
+      if (partner && partner.side !== g.side) {
+        drawTinyHeart(0, -40 - Math.sin(state.time * 6 + g.id) * 2.5, 4.4, g.bondColor);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * CORE TECHNIQUE: SPRITE-STACKED WEDDING CAKE WITH OUTWARD OBLIQUE CROSS-SECTION!
+   * Stacks horizontal slice canvases z = 0..totalZ-1 bottom-to-top, AND for every
+   * slice z extrudes its golden sponge / white cream / crimson jam / sliced-berry
+   * cut face OUTWARD into the open water channel (so higher slices NEVER hide it!).
+   */
+  function drawSpriteStackedCakeHalf(half, stackData, cfg) {
+    const side = half.side;
+    const layers = stackData.layers;
+    const totalZ = stackData.totalZ;
+    const sliceStepY = cfg.sliceStepY;
+    const isSplit = state.cutProgress > 0.005;
+
+    // Marble cake stand plinth under slice 0
+    const baseRx = cfg.tiers[0].rx + 14;
+    const baseRy = cfg.tiers[0].ry + 9;
+    const seamX = state.cutFrac * cfg.tiers[0].rx * 0.44;
+    ctx.save();
+    ctx.beginPath();
+    if (side < 0) ctx.rect(-baseRx - 20, -baseRy - 20, baseRx + 20 + seamX + (isSplit ? 0 : 2), baseRy * 2 + 40);
+    else ctx.rect(seamX - (isSplit ? 0 : 2), -baseRy - 20, baseRx + 20 - seamX + (isSplit ? 0 : 2), baseRy * 2 + 40);
+    ctx.clip();
+    ctx.fillStyle = '#ece4d9';
+    ctx.strokeStyle = '#7e5c47';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, baseRx, baseRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    let topTierCenterY = 0;
+
+    // Stack every horizontal slice bottom-to-top (z = 0..totalZ-1)
+    for (let z = 0; z < totalZ; z++) {
+      const layer = layers[z];
+      const sprite = side < 0 ? layer.leftCanvas : layer.rightCanvas;
+
+      // Progressive top-to-bottom horizontal stagger during knife slash
+      const heightRatio = z / Math.max(1, totalZ - 1);
+      const cutStagger = side * state.cutProgress * (1 - state.cutProgress) * heightRatio * 14;
+      const drawX = -layer.cx + cutStagger;
+      const drawY = -layer.cy - z * sliceStepY;
+
+      ctx.drawImage(sprite, drawX, drawY);
+
+      // OUTWARD-FACING 2.5D OBLIQUE CROSS-SECTION STRIP FOR HEIGHT SLICE z!
+      // Projects gently inward-and-back at a natural ~30-degree isometric slope flush with each tier!
+      if (isSplit && layer.chordHalfY > 4) {
+        const localCutX = (layer.cutLocalX - layer.cx) + cutStagger;
+        const cutYCenter = -z * sliceStepY;
+        const faceW = Math.min(layer.rx * 0.56, 16 + state.cutProgress * (24 + (cfg.tiers.length - layer.tierIdx) * 7));
+        const xFront = localCutX;
+        const xBack = localCutX - side * faceW;
+        const yFront = cutYCenter + layer.chordHalfY * 0.92;
+        const yBack = yFront - faceW * 0.62;
+
+        // Warm sunlit tone on left cut face, slightly deeper golden tone on right cut face
+        let sliceColor;
+        if (layer.crossKind === 'jam') {
+          sliceColor = side < 0 ? '#dc4646' : '#c93a3c';
+        } else if (layer.crossKind === 'cream_fill' || layer.crossKind === 'cream_outer') {
+          sliceColor = side < 0 ? '#fffaf0' : '#f7eedc';
+        } else {
+          if (side < 0) sliceColor = (layer.localIdx % 2 === 0) ? '#f9d47d' : '#f0c462';
+          else sliceColor = (layer.localIdx % 2 === 0) ? '#efc365' : '#e4b351';
+        }
+
+        ctx.fillStyle = sliceColor;
+        ctx.beginPath();
+        ctx.moveTo(xFront, yFront);
+        ctx.lineTo(xBack, yBack);
+        ctx.lineTo(xBack, yBack - sliceStepY - 1.0);
+        ctx.lineTo(xFront, yFront - sliceStepY - 1.0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp front & back vertical outline borders of the sliced cake wall
+        ctx.fillStyle = '#85583c';
+        ctx.fillRect(xFront - 0.9, yFront - sliceStepY - 0.8, 1.8, sliceStepY + 1.4);
+        ctx.fillRect(xBack - 0.9, yBack - sliceStepY - 0.8, 1.8, sliceStepY + 1.4);
+
+        // Seamless cream top-wedge cap on the tier's top slice connecting curve to cut edge!
+        if (layer.isTopSurface) {
+          ctx.fillStyle = '#fff8ea';
+          ctx.beginPath();
+          ctx.moveTo(xFront, yFront - sliceStepY);
+          ctx.lineTo(xBack, yBack - sliceStepY);
+          ctx.lineTo(localCutX, cutYCenter - layer.chordHalfY * 0.95);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = '#85583c';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(xFront, yFront - sliceStepY);
+          ctx.lineTo(xBack, yBack - sliceStepY);
+          ctx.lineTo(localCutX, cutYCenter - layer.chordHalfY * 0.95);
+          ctx.stroke();
+        }
+        if (layer.localIdx === 0) {
+          ctx.strokeStyle = '#85583c';
+          ctx.lineWidth = 1.7;
+          ctx.beginPath();
+          ctx.moveTo(xFront, yFront);
+          ctx.lineTo(xBack, yBack);
+          ctx.stroke();
+        }
+
+        // Embedded halved red strawberries peeking inside the jam/cream cross-section!
+        if (layer.crossKind === 'jam' && layer.localIdx % 2 === 0) {
+          const berrySpots = layer.rx > 72 ? [0.25, 0.55, 0.82] : [0.3, 0.72];
+          for (const u of berrySpots) {
+            const bx = xFront + (xBack - xFront) * u;
+            const by = yFront + (yBack - yFront) * u - 1.5;
+            ctx.fillStyle = '#df3f42';
+            ctx.strokeStyle = '#85282a';
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.ellipse(bx, by, 5.8, 4.4, side < 0 ? -0.45 : 0.45, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#f9c6c1';
+            ctx.beginPath();
+            ctx.ellipse(bx, by, 2.6, 2.0, side < 0 ? -0.45 : 0.45, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // At the top of each tier: draw smooth scalloped gold swag garlands on the exterior
+      // AND juicy halved strawberries lining the curved tier rim!
+      if (layer.isTopSurface) {
+        const tierTopY = -z * sliceStepY;
+        const tierBotY = -(z - layer.tierLayers + 1) * sliceStepY;
+        const tierMidY = (tierTopY + tierBotY) * 0.52;
+        const localSeam = state.cutFrac * layer.rx * 0.44;
+
+        // Smooth curved gold swag garlands draped across the exterior frosting wall
+        drawTierGoldGarlands(layer.rx, layer.ry, tierMidY, tierTopY, localSeam, side, cutStagger, isSplit);
+
+        // Juicy glossy red halved strawberries arrayed along the tier rim
+        const tierCfg = cfg.tiers[layer.tierIdx];
+        const bCount = tierCfg.berries;
+        for (let b = 0; b < bCount; b++) {
+          const ang = (b / bCount) * Math.PI * 2 + 0.12;
+          const bx = Math.cos(ang) * (layer.rx - 9) + cutStagger;
+          const by = Math.sin(ang) * (layer.ry - 5) + tierTopY;
+          if ((side < 0 && bx <= localSeam - 3) || (side > 0 && bx >= localSeam + 3)) {
+            drawStrawberry(bx, by - 7, layer.tierIdx === cfg.tiers.length - 1 ? 1.0 : 1.18);
+          }
+        }
+        if (layer.tierIdx === cfg.tiers.length - 1) {
+          topTierCenterY = tierTopY;
+        }
+      }
+    }
+
+    // Bride (Left) and Groom (Right) Cake Toppers standing atop the highest stacked tier!
+    const topTier = cfg.tiers[cfg.tiers.length - 1];
+    const topperSeam = state.cutFrac * topTier.rx * 0.44;
+    const topperX = side < 0 ? Math.min(topperSeam - 16, -20) : Math.max(topperSeam + 16, 20);
+    drawBrideOrGroomTopper(topperX, topTierCenterY - 4, side < 0);
+  }
+
+  function drawTierGoldGarlands(rx, ry, midY, topY, seamX, side, staggerX, isSplit) {
+    const swags = 4;
+    const startAng = side < 0 ? Math.PI * 0.52 : 0.06;
+    const endAng = side < 0 ? Math.PI * 0.94 : Math.PI * 0.48;
+    const droop = Math.min(18, (midY - topY) * 0.65);
+
+    ctx.save();
+    for (let s = 0; s < swags; s++) {
+      const a0 = startAng + (s / swags) * (endAng - startAng);
+      const a1 = startAng + ((s + 1) / swags) * (endAng - startAng);
+      const am = (a0 + a1) * 0.5;
+      const x0 = Math.cos(a0) * rx + staggerX;
+      const y0 = Math.sin(a0) * ry + topY + 12;
+      const x1 = Math.cos(a1) * rx + staggerX;
+      const y1 = Math.sin(a1) * ry + topY + 12;
+      const xm = Math.cos(am) * rx + staggerX;
+      const ym = Math.sin(am) * ry + topY + 12 + droop;
+
+      if (isSplit && ((side < 0 && x0 > seamX) || (side > 0 && x1 < seamX))) continue;
+
+      ctx.strokeStyle = '#d9a441';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(xm, ym, x1, y1);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f8d984';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      // Golden rosette bead at each swag joint
+      ctx.fillStyle = '#efc05a';
+      ctx.strokeStyle = '#996a2a';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(x0, y0, 3.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawStrawberry(x, y, s = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.fillStyle = '#5eb054';
+    ctx.beginPath();
+    ctx.ellipse(0, -8.5, 5.2, 2.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#e04245';
+    ctx.strokeStyle = '#7e2629';
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.bezierCurveTo(8.5, -7.5, 9.5, 4.5, 0, 9.2);
+    ctx.bezierCurveTo(-9.5, 4.5, -8.5, -7.5, 0, -8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f9c4c0';
+    ctx.beginPath();
+    ctx.ellipse(-1.2, 0.5, 3.5, 4.9, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle strawberry seeds
+    ctx.fillStyle = '#fce5b8';
+    ctx.fillRect(-4, -2, 1.2, 1.2);
+    ctx.fillRect(3, -1, 1.2, 1.2);
+    ctx.fillRect(1, 3.5, 1.2, 1.2);
+    ctx.restore();
+  }
+
+  function drawBrideOrGroomTopper(x, y, isBride) {
+    const wave = Math.sin(state.time * 4.5 + (isBride ? 0 : 1.5)) * 0.45;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1.16, 1.16);
+
+    if (isBride) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.strokeStyle = '#b9a89d';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(-5, -24, 10, 15, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#6c4c3a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -25);
+      ctx.bezierCurveTo(-11, -18, -14, -2, -13, 0);
+      ctx.quadraticCurveTo(0, 3, 13, 0);
+      ctx.bezierCurveTo(14, -2, 11, -18, 0, -25);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fbd8be';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(5, -21);
+      ctx.lineTo(14, -30 + wave * 6);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fbd8be';
+      ctx.strokeStyle = '#5c3d2d';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, -32, 8.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#6e4328';
+      ctx.beginPath();
+      ctx.arc(0, -33.5, 8.2, Math.PI * 1.0, Math.PI * 2.0);
+      ctx.fill();
+
+      ctx.fillStyle = '#f2c55c';
+      ctx.beginPath();
+      ctx.moveTo(-5, -40);
+      ctx.lineTo(0, -44);
+      ctx.lineTo(5, -40);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#2d3748';
+      ctx.strokeStyle = '#1b2029';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-5.5, -10, 4.5, 10);
+      ctx.fillRect(1, -10, 4.5, 10);
+
+      ctx.beginPath();
+      ctx.roundRect(-7.5, -26, 15, 17, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(-3.5, -25);
+      ctx.lineTo(3.5, -25);
+      ctx.lineTo(0, -15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e14746';
+      ctx.fillRect(-2.5, -24.5, 5, 2.2);
+
+      ctx.strokeStyle = '#2d3748';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-6, -22);
+      ctx.lineTo(-14, -31 - wave * 6);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fbd8be';
+      ctx.strokeStyle = '#5c3d2d';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, -33, 8.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#472d1f';
+      ctx.beginPath();
+      ctx.arc(0, -35, 8.3, Math.PI * 1.0, Math.PI * 2.02);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#3a241b';
+    ctx.beginPath();
+    ctx.arc(-2.6, isBride ? -31.5 : -32.5, 1.25, 0, Math.PI * 2);
+    ctx.arc(2.6, isBride ? -31.5 : -32.5, 1.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawJumpingGuestsAndBondArcs() {
+    if (state.cutProgress > 0.08) {
+      const drawn = new Set();
+      ctx.save();
+      ctx.setLineDash([5, 6]);
+      ctx.lineWidth = 1.8;
+      for (const g of state.guests) {
+        if (g.jumping || g.reunited || drawn.has(g.id)) continue;
+        const p = state.guests[g.partnerId];
+        if (!p || p.jumping || p.side === g.side) continue;
+        drawn.add(g.id);
+        drawn.add(p.id);
+        const h1 = g.side < 0 ? state.halves[0] : state.halves[1];
+        const h2 = p.side < 0 ? state.halves[0] : state.halves[1];
+        const s1 = localToHalfScreen(h1, g.lx, g.ly, 32);
+        const s2 = localToHalfScreen(h2, p.lx, p.ly, 32);
+        ctx.strokeStyle = 'rgba(255, 122, 154, 0.32)';
+        ctx.beginPath();
+        ctx.moveTo(s1.x, s1.y);
+        ctx.quadraticCurveTo((s1.x + s2.x) * 0.5, Math.min(s1.y, s2.y) - 135, s2.x, s2.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    for (const j of state.jumpingGuests) {
+      if (j.trail.length > 1) {
+        ctx.save();
+        for (let k = 1; k < j.trail.length; k++) {
+          const a = k / j.trail.length;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = `rgba(255, 165, 195, ${a * 0.48})`;
+          ctx.lineWidth = 4 + a * 12;
+          ctx.beginPath();
+          ctx.moveTo(j.trail[k - 1].x, j.trail[k - 1].y);
+          ctx.lineTo(j.trail[k].x, j.trail[k].y);
+          ctx.stroke();
+          ctx.strokeStyle = `rgba(255, 252, 245, ${a * 0.88})`;
+          ctx.lineWidth = 1.5 + a * 5;
+          ctx.beginPath();
+          ctx.moveTo(j.trail[k - 1].x, j.trail[k - 1].y);
+          ctx.lineTo(j.trail[k].x, j.trail[k].y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      const scale = getHalfScreenAnchor(state.halves[0]).scale * 1.15;
+      ctx.save();
+      ctx.translate(j.currX, j.currY);
+      ctx.scale(scale, scale);
+      drawGuestSprite(j.guest, 0, 0, true);
+      ctx.restore();
+    }
+  }
+
+  function drawSparkleBridgeAndSlashGuides() {
+    if (state.cutProgress > 0.1) {
+      const cfg = getCurrentStageCfg();
+      const totalH = cfg.tiers.reduce((s, t) => s + t.layers, 0) * cfg.sliceStepY + 26;
+      const pL = localToHalfScreen(state.halves[0], -20, 0, totalH);
+      const pR = localToHalfScreen(state.halves[1], 20, 0, totalH);
+      const midX = (pL.x + pR.x) * 0.5;
+      const midY = Math.min(pL.y, pR.y) - 18;
+
+      ctx.save();
+      const grad = ctx.createLinearGradient(pL.x, pL.y, pR.x, pR.y);
+      grad.addColorStop(0, 'rgba(255,255,255,0.2)');
+      grad.addColorStop(0.5, 'rgba(255,254,235,0.95)');
+      grad.addColorStop(1, 'rgba(255,255,255,0.2)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(pL.x, pL.y);
+      ctx.quadraticCurveTo(midX, midY, pR.x, pR.y);
+      ctx.stroke();
+
+      drawFourPointStar(midX, midY, 13 + Math.sin(state.time * 7) * 3, '#fffef2');
+      drawFourPointStar(midX, midY + 86, 9 + Math.cos(state.time * 6) * 2.5, '#fffef2');
+      drawFourPointStar(midX + 5, midY + 158, 7 + Math.sin(state.time * 8) * 2, '#fffef2');
+      ctx.restore();
+    }
+
+    if (state.cutsDone === 0 && !state.pointer.down) {
+      const center = projectSea(0, SEA_CAM.islandDepthZ, 90);
+      const cycle = (state.time * 0.72) % 1.4;
+      if (cycle < 0.9) {
+        const u = cycle / 0.9;
+        const y0 = center.y - 135;
+        const y1 = center.y + 75;
+        const cy = y0 + (y1 - y0) * u;
+        const alpha = Math.sin(u * Math.PI) * 0.85;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 252, 232, ${alpha})`;
+        ctx.lineWidth = 4;
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath();
+        ctx.moveTo(center.x, y0);
+        ctx.lineTo(center.x, y1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.translate(center.x + 14, cy);
+        ctx.rotate(-0.45);
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.strokeStyle = `rgba(92, 114, 134, ${alpha})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-22, 0);
+        ctx.lineTo(14, -6);
+        ctx.lineTo(24, 0);
+        ctx.lineTo(14, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        drawFourPointStar(-18, 0, 7 * alpha, '#ffffff');
+        ctx.restore();
+      }
+    }
+
+    if (state.pointer.down && state.pointer.trail.length > 1) {
+      ctx.save();
+      for (let i = 1; i < state.pointer.trail.length; i++) {
+        const a = i / state.pointer.trail.length;
+        ctx.strokeStyle = `rgba(255, 253, 238, ${a * 0.95})`;
+        ctx.lineWidth = 2 + a * 9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(state.pointer.trail[i - 1].x, state.pointer.trail[i - 1].y);
+        ctx.lineTo(state.pointer.trail[i].x, state.pointer.trail[i].y);
+        ctx.stroke();
+      }
+      const head = state.pointer.trail[state.pointer.trail.length - 1];
+      drawFourPointStar(head.x, head.y, 12, '#ffffff');
+      ctx.restore();
+    }
+
+    for (const s of state.slashEffects) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 253, 235, ${s.life})`;
+      ctx.lineWidth = 3 + s.life * 12;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.lineTo(s.x2, s.y2);
+      ctx.stroke();
+      drawFourPointStar((s.x1 + s.x2) * 0.5, (s.y1 + s.y2) * 0.5, 16 * s.life, '#ffffff');
+      ctx.restore();
+    }
+  }
+
+  function drawParticles() {
+    for (const p of state.particles) {
+      const a = Math.max(0, Math.min(1, p.life / (p.maxLife * 0.45)));
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      if (p.kind === 'heart') {
+        drawTinyHeart(0, 0, p.size, p.color);
+      } else if (p.kind === 'star') {
+        drawFourPointStar(0, 0, p.size, p.color);
+      } else if (p.kind === 'confetti') {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size * 0.6, -p.size * 0.35, p.size * 1.2, p.size * 0.7);
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.62, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawTinyHeart(x, y, r, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#7a3040';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, r * 0.7);
+    ctx.bezierCurveTo(-r * 1.2, -r * 0.1, -r * 0.9, -r * 1.1, 0, -r * 0.35);
+    ctx.bezierCurveTo(r * 0.9, -r * 1.1, r * 1.2, -r * 0.1, 0, r * 0.7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawFourPointStar(x, y, r, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * Math.PI) / 4;
+      const rad = i % 2 === 0 ? r : r * 0.28;
+      const px = Math.cos(ang) * rad;
+      const py = Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function render() {
+    drawSkyAndHorizon();
+    drawPerspectiveOcean();
+    drawAccumulatedMiniIslands();
+
+    const cfg = getCurrentStageCfg();
+    const stackData = buildCakeLayerStack(cfg, state.cutFrac);
+
+    drawIslandHalfFoam(state.halves[0]);
+    drawIslandHalfFoam(state.halves[1]);
+    drawIslandHalf(state.halves[0], stackData);
+    drawIslandHalf(state.halves[1], stackData);
+
+    drawJumpingGuestsAndBondArcs();
+    drawSparkleBridgeAndSlashGuides();
+    drawParticles();
+  }
+
+  // =========================================================================
+  // 11. INPUT HANDLING (Tap / Drag / Swipe + Optional Keyboard Assist)
+  // =========================================================================
+  function getCanvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    Sound.unlock();
+    const pos = getCanvasPos(e);
+    state.pointer.down = true;
+    state.pointer.startX = pos.x;
+    state.pointer.startY = pos.y;
+    state.pointer.currX = pos.x;
+    state.pointer.currY = pos.y;
+    state.pointer.trail = [pos];
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!state.pointer.down) return;
+    const pos = getCanvasPos(e);
+    state.pointer.currX = pos.x;
+    state.pointer.currY = pos.y;
+    state.pointer.trail.push(pos);
+    if (state.pointer.trail.length > 16) state.pointer.trail.shift();
+  });
+
+  function finishPointer(e) {
+    if (!state.pointer.down) return;
+    state.pointer.down = false;
+    const end = getCanvasPos(e);
+    const dist = Math.hypot(end.x - state.pointer.startX, end.y - state.pointer.startY);
+    if (dist < 24) {
+      performCakeSlice(end.x, end.y - 110, end.x, end.y + 110);
+    } else {
+      performCakeSlice(state.pointer.startX, state.pointer.startY, end.x, end.y);
+    }
+    state.pointer.trail = [];
+  }
+
+  canvas.addEventListener('pointerup', finishPointer);
+  canvas.addEventListener('pointercancel', finishPointer);
+
+  hudLeftEl.addEventListener('click', () => {
+    Sound.unlock();
+    if (state.cutProgress > 0.25) {
+      if (!state.isGrandSplit) state.splitIslandsTotal++;
+      advanceToNextStage();
+    } else {
+      performCakeSlice(W * 0.5, H * 0.28, W * 0.5, H * 0.68);
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      e.preventDefault();
+      performCakeSlice(W * 0.5, H * 0.26, W * 0.5, H * 0.72);
+    } else if (e.code === 'ArrowLeft') {
+      performCakeSlice(W * 0.43, H * 0.26, W * 0.43, H * 0.72);
+    } else if (e.code === 'ArrowRight') {
+      performCakeSlice(W * 0.57, H * 0.26, W * 0.57, H * 0.72);
+    }
+  });
+
+  // =========================================================================
+  // 12. MAIN ANIMATION LOOP
+  // =========================================================================
+  initAmbientWorld();
+  setupStage(0);
+
+  let lastTs = performance.now();
+  function loop(ts) {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  window.__cakeIslandDebug = {
+    getState: () => ({
+      stageIdx: state.stageIdx,
+      cutProgress: state.cutProgress,
+      splitIslandsTotal: state.splitIslandsTotal,
+      reunitedGuestsTotal: state.reunitedGuestsTotal,
+      miniIslandsCount: state.miniIslands.length,
+      halvesTilt: state.halves.map(h => Number(h.tilt.toFixed(3))),
+      halvesMass: state.halves.map(h => Number(h.mass.toFixed(1))),
+      jumpingCount: state.jumpingGuests.length
+    }),
+    jumpToStage: (idx) => {
+      setupStage(idx);
+      state.introRise = 0;
+    },
+    advanceStage: () => {
+      advanceToNextStage();
+      state.introRise = 0;
+    },
+    slice: (xFrac = 0.5) => {
+      performCakeSlice(W * xFrac, H * 0.25, W * xFrac, H * 0.75);
+    }
+  };
+})();
+</script>
+</body>
+</html>
