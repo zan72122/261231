@@ -1,0 +1,2046 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>おもちゃの たたかいに さばを おとす</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #2c241b;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", sans-serif;
+    touch-action: none;
+  }
+  #game-canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  /* 固定UI 1: 左上の蓄積カウンター（鯖数・ひっくり返った旗・変革ゲージ） */
+  #hud-stats {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    left: max(14px, env(safe-area-inset-left));
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 16px;
+    background: rgba(34, 24, 16, 0.78);
+    border: 2px solid rgba(255, 224, 150, 0.55);
+    border-radius: 999px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #fff6e5;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .stat-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .stat-icon {
+    width: 30px;
+    height: 24px;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+  }
+  .stat-icon.flag-icon {
+    width: 22px;
+    height: 28px;
+  }
+  .stat-val {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  }
+  .stat-sub {
+    font-size: 13px;
+    font-weight: 700;
+    color: #f6d58e;
+    opacity: 0.9;
+  }
+  .meter-wrap {
+    width: 68px;
+    height: 10px;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 220, 140, 0.35);
+  }
+  .meter-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #ffba42, #ffe578, #72e8ff);
+    border-radius: 999px;
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* 固定UI 2: 右上の段階切替・リセット・音声コントロール */
+  #hud-stages {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    background: rgba(34, 24, 16, 0.78);
+    border: 2px solid rgba(255, 224, 150, 0.55);
+    border-radius: 999px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 10;
+  }
+  .stage-btn, .ctrl-btn {
+    position: relative;
+    width: 44px;
+    height: 40px;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: rgba(255, 246, 229, 0.1);
+    color: #fff6e5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    padding: 0;
+  }
+  .stage-btn:active, .ctrl-btn:active {
+    transform: scale(0.92);
+  }
+  .stage-btn img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+  }
+  .stage-btn.active {
+    background: rgba(255, 206, 86, 0.32);
+    border-color: #ffd86b;
+    box-shadow: 0 0 12px rgba(255, 214, 92, 0.45);
+  }
+  .stage-btn.pulse-next {
+    animation: nextPulse 1.1s infinite ease-in-out;
+    border-color: #7eeeff;
+  }
+  .stage-btn .done-dot {
+    position: absolute;
+    bottom: 2px;
+    right: 3px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #ffd84a;
+    border: 1.5px solid #2b1d12;
+    opacity: 0;
+    transform: scale(0.4);
+    transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .stage-btn.cleared .done-dot {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .hud-sep {
+    width: 1.5px;
+    height: 22px;
+    background: rgba(255, 224, 150, 0.3);
+    margin: 0 2px;
+  }
+  .ctrl-btn svg {
+    width: 20px;
+    height: 20px;
+    stroke: #fff3d8;
+    fill: none;
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+  .ctrl-btn.muted svg {
+    opacity: 0.45;
+  }
+  @keyframes nextPulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(126, 238, 255, 0.65); }
+    50% { transform: scale(1.1); box-shadow: 0 0 16px 4px rgba(126, 238, 255, 0.75); }
+  }
+  @media (max-width: 640px) {
+    #hud-stats { gap: 10px; padding: 6px 12px; }
+    .stat-val { font-size: 16px; }
+    .meter-wrap { width: 46px; }
+    .stage-btn, .ctrl-btn { width: 38px; height: 34px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<!-- 固定UI 1: 蓄積ステータス（鯖・旗・歴史変革ゲージ） -->
+<div id="hud-stats" aria-label="蓄積">
+  <div class="stat-item">
+    <img class="stat-icon" src="assets/saba.png" alt="">
+    <span class="stat-val" id="val-saba">0</span>
+  </div>
+  <div class="stat-item">
+    <img class="stat-icon flag-icon" src="assets/flag_saba.png" alt="">
+    <span class="stat-val" id="val-flag">0</span>
+    <span class="stat-sub" id="val-flag-total">/12</span>
+  </div>
+  <div class="meter-wrap">
+    <div class="meter-fill" id="meter-fill"></div>
+  </div>
+</div>
+
+<!-- 固定UI 2: 3段階ジオラマ切替＋リセット＋音声 -->
+<div id="hud-stages" aria-label="段階切替">
+  <button class="stage-btn active" data-stage="0" title="1">
+    <img src="assets/tent.png" alt="">
+    <span class="done-dot"></span>
+  </button>
+  <button class="stage-btn" data-stage="1" title="2">
+    <img src="assets/castle.png" alt="">
+    <span class="done-dot"></span>
+  </button>
+  <button class="stage-btn" data-stage="2" title="3">
+    <img src="assets/mountain_snow.png" alt="">
+    <span class="done-dot"></span>
+  </button>
+  <div class="hud-sep"></div>
+  <button class="ctrl-btn" id="btn-reset" title="やりなおし">
+    <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+  </button>
+  <button class="ctrl-btn" id="btn-sound" title="音">
+    <svg id="icon-sound-on" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>
+    <svg id="icon-sound-off" viewBox="0 0 24 24" style="display:none"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+  </button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. アセット定義（生成＋グリーンバック切り抜きPNG・相対パス参照）
+  // =========================================================================
+  const ASSET_PATHS = {
+    saba: 'assets/saba.png',
+    castle: 'assets/castle.png',
+    mountainSnow: 'assets/mountain_snow.png',
+    mountainRock: 'assets/mountain_rock.png',
+    riverTile: 'assets/river_tile.png',
+    soldierRed: 'assets/soldier_red.png',
+    soldierBlue: 'assets/soldier_blue.png',
+    tent: 'assets/tent.png',
+    flagRed: 'assets/flag_red.png',
+    flagBlue: 'assets/flag_blue.png',
+    flagSaba: 'assets/flag_saba.png'
+  };
+
+  const sprites = {};
+  let assetsLoaded = 0;
+  const totalAssets = Object.keys(ASSET_PATHS).length;
+
+  function loadAllSprites() {
+    for (const [key, src] of Object.entries(ASSET_PATHS)) {
+      const img = new Image();
+      img.onload = () => { assetsLoaded++; };
+      img.src = src;
+      sprites[key] = img;
+    }
+  }
+  loadAllSprites();
+
+  // =========================================================================
+  // 2. Web Audio API 効果音エンジン（コード内合成・外部音声なし）
+  // =========================================================================
+  const SoundEngine = (() => {
+    let ctx = null;
+    let muted = false;
+
+    function ensure() {
+      if (muted) return null;
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      }
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    }
+
+    function playChargeTick(progress) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = 'triangle';
+      const freq = 260 + progress * 380;
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + 0.06);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    }
+
+    function playDropWhoosh(fatness) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520 - fatness * 60, now);
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.34);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + 0.38);
+    }
+
+    function playImpact(fatness, bounceIndex, inWater) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const vol = Math.max(0.12, (0.34 - bounceIndex * 0.06) * (0.75 + fatness * 0.25));
+
+      // 太鼓のドスン音
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = 'sine';
+      const baseFreq = Math.max(68, 145 - fatness * 22 + bounceIndex * 16);
+      osc.frequency.setValueAtTime(baseFreq * 1.6, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.42, now + 0.24);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + 0.3);
+
+      // 鯖のピチピチ・木製おもちゃのカタカタノイズ
+      const bufSize = Math.floor(c.sampleRate * 0.14);
+      const buf = c.createBuffer(1, bufSize, c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
+      }
+      const noise = c.createBufferSource();
+      noise.buffer = buf;
+      const filter = c.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(inWater ? 1400 : 720, now);
+      filter.Q.value = inWater ? 1.4 : 2.2;
+      const ng = c.createGain();
+      ng.gain.setValueAtTime(vol * (inWater ? 0.9 : 0.65), now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      noise.connect(filter);
+      filter.connect(ng);
+      ng.connect(c.destination);
+      noise.start(now);
+    }
+
+    function playFlagChime(comboIdx) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      const freq = notes[comboIdx % notes.length];
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    }
+
+    function playStageFanfare() {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const chord = [523.25, 659.25, 783.99, 1046.5];
+      chord.forEach((f, idx) => {
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'triangle';
+        const t = now + idx * 0.075;
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.11, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.start(t);
+        osc.stop(t + 0.58);
+      });
+    }
+
+    return {
+      unlock: ensure,
+      playChargeTick,
+      playDropWhoosh,
+      playImpact,
+      playFlagChime,
+      playStageFanfare,
+      toggleMute() {
+        muted = !muted;
+        return muted;
+      },
+      isMuted: () => muted
+    };
+  })();
+
+  // =========================================================================
+  // 3. キャンバス・アイソメトリック投影（2:1 厳密投影＋逆変換）
+  // =========================================================================
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+
+  const view = {
+    w: window.innerWidth,
+    h: window.innerHeight,
+    dpr: Math.min(window.devicePixelRatio || 1, 2),
+    tileHalfW: 36,
+    tileHalfH: 18, // 必ず tileHalfW : tileHalfH = 2 : 1
+    zScale: 32,
+    originX: 0,
+    originY: 0,
+    shakeX: 0,
+    shakeY: 0,
+    shakeMag: 0
+  };
+
+  function updateProjectionMetrics(gridSize) {
+    view.w = window.innerWidth;
+    view.h = window.innerHeight;
+    view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(view.w * view.dpr);
+    canvas.height = Math.round(view.h * view.dpr);
+
+    // 画面いっぱいにテーブル合戦ジオラマが収まるよう2:1タイルサイズを計算
+    const maxW = (view.w * 0.88) / (gridSize * 2);
+    const maxH = (view.h * 0.72) / gridSize;
+    view.tileHalfW = Math.max(18, Math.min(maxW, maxH));
+    view.tileHalfH = view.tileHalfW * 0.5; // 2:1 アイソメトリック比率
+    view.zScale = view.tileHalfW * 0.92;
+
+    const boardPixelH = gridSize * 2 * view.tileHalfH;
+    view.originX = view.w * 0.5;
+    view.originY = (view.h - boardPixelH) * 0.5 + view.h * 0.055;
+  }
+
+  /**
+   * 主手法: 2:1 アイソメトリック投影
+   * (x, y) はテーブル盤面グリッド座標、z はテーブルからの高さ
+   */
+  function isoToScreen(x, y, z = 0) {
+    return {
+      sx: view.originX + (x - y) * view.tileHalfW + view.shakeX,
+      sy: view.originY + (x + y) * view.tileHalfH - z * view.zScale + view.shakeY
+    };
+  }
+
+  /**
+   * 逆アイソメトリック投影（画面タップ座標 -> テーブル盤面 z=0 の (x, y)）
+   */
+  function screenToIso(sx, sy) {
+    const dx = (sx - view.originX) / view.tileHalfW;
+    const dy = (sy - view.originY) / view.tileHalfH;
+    return {
+      x: (dx + dy) * 0.5,
+      y: (dy - dx) * 0.5
+    };
+  }
+
+  // =========================================================================
+  // 4. 3段階ステージ定義（物量の数値指定を明示）
+  //    Stage 0: 小さな陣（14x14 / 兵40・旗12・陣幕4・岩山6 = 計62体）
+  //    Stage 1: お城のある大きな陣（16x16 / 兵64・旗20・城1＋櫓2・陣幕6・岩4 = 計97体）
+  //    Stage 2: 川と山のある陣（18x18 / 兵84・旗24・川18・橋2・城1・山5・陣幕4 = 計138体）
+  // =========================================================================
+  const STAGES = [
+    {
+      id: 0,
+      gridSize: 14,
+      soldiersPerSide: 20,
+      flagsPerSide: 6,
+      boardTint: ['#c7b07c', '#bfa671'],
+      hasCastle: false,
+      hasRiver: false,
+      clearRatio: 0.65
+    },
+    {
+      id: 1,
+      gridSize: 16,
+      soldiersPerSide: 32,
+      flagsPerSide: 10,
+      boardTint: ['#bda978', '#b39e6d'],
+      hasCastle: true,
+      hasRiver: false,
+      clearRatio: 0.65
+    },
+    {
+      id: 2,
+      gridSize: 18,
+      soldiersPerSide: 42,
+      flagsPerSide: 12,
+      boardTint: ['#b5aa7c', '#a99e70'],
+      hasCastle: true,
+      hasRiver: true,
+      clearRatio: 0.65
+    }
+  ];
+
+  // =========================================================================
+  // 5. ゲーム状態管理（蓄積データ・エンティティ群・エフェクト）
+  // =========================================================================
+  const state = {
+    stageIndex: 0,
+    clearedStages: [false, false, false],
+    totalSabaDropped: 0,      // 蓄積1: 全段階通算の落とした鯖
+    stageSabaCount: 0,        // 現段階の落とした鯖
+    flippedFlagCount: 0,      // 蓄積2: ひっくり返って並び直した旗
+    totalFlagCount: 12,
+    hasInteracted: false,     // 初回操作前の視覚ガイド用
+    time: 0,
+
+    // ジオラマ構成要素
+    riverTiles: [],
+    riverMap: new Set(),
+    bridges: [],
+    props: [],                // 城・山・陣幕
+    flags: [],                // のぼり旗
+    soldiers: [],             // 赤組・青組のおもちゃ兵隊
+    sabas: [],                // 落下中・跳ね中・着地蓄積した巨大鯖
+    impactMarks: [],          // 盤面の衝撃跡（蓄積演出）
+    shockwaves: [],           // アイソメトリック衝撃波リング
+    particles: [],            // 土煙・水しぶき・紙吹雪
+    clouds: [],               // 無操作でも流れ続ける雲の影
+
+    // 長押しチャージ中の入力状態
+    charge: {
+      active: false,
+      pointerId: null,
+      x: 7,
+      y: 7,
+      duration: 0,
+      fatness: 1.0,
+      lastTickStep: 0
+    }
+  };
+
+  // 流れる雲の影を初期化
+  for (let i = 0; i < 4; i++) {
+    state.clouds.push({
+      x: i * 6 - 4,
+      y: (i * 5.3) % 16,
+      rx: 2.8 + (i % 2) * 1.1,
+      ry: 1.5 + (i % 3) * 0.4,
+      speed: 0.32 + i * 0.06
+    });
+  }
+
+  function clampBoard(val, gridSize, margin = 0.9) {
+    return Math.max(margin, Math.min(gridSize - margin, val));
+  }
+
+  function isRiverCell(ix, iy) {
+    return state.riverMap.has(`${ix},${iy}`);
+  }
+
+  function isNearRiver(x, y) {
+    return isRiverCell(Math.floor(x), Math.floor(y));
+  }
+
+  // =========================================================================
+  // 6. ステージ生成（合戦ジオラマの初期配置）
+  // =========================================================================
+  function buildStage(stageIdx) {
+    state.stageIndex = stageIdx;
+    const cfg = STAGES[stageIdx];
+    const G = cfg.gridSize;
+    updateProjectionMetrics(G);
+
+    state.stageSabaCount = 0;
+    state.flippedFlagCount = 0;
+    state.riverTiles = [];
+    state.riverMap = new Set();
+    state.bridges = [];
+    state.props = [];
+    state.flags = [];
+    state.soldiers = [];
+    state.sabas = [];
+    state.impactMarks = [];
+    state.shockwaves = [];
+    state.particles = [];
+    state.charge.active = false;
+    state.charge.duration = 0;
+    state.charge.fatness = 1.0;
+
+    // --- 川の生成（Stage 2: 川と山のある陣） ---
+    if (cfg.hasRiver) {
+      // y = 0..17 を緩やかに蛇行する川（計18タイル）
+      for (let ry = 0; ry < G; ry++) {
+        const bend = Math.round(Math.sin(ry * 0.42) * 1.25);
+        const rx = Math.floor(G * 0.5) + bend;
+        state.riverTiles.push({ gx: rx, gy: ry, phase: ry * 0.6 });
+        state.riverMap.add(`${rx},${ry}`);
+      }
+      // 川に架かる2本の木製アーチ橋
+      for (const by of [5, 12]) {
+        const rt = state.riverTiles.find(t => t.gy === by);
+        if (rt) {
+          state.bridges.push({ x: rt.gx + 0.5, y: rt.gy + 0.5 });
+        }
+      }
+    }
+
+    // --- 地形・建築プロップ（城・山・陣幕） ---
+    if (stageIdx === 0) {
+      // Stage 0: 小さな陣（陣幕4＋岩6）
+      const tentCoords = [
+        { x: 2.3, y: 3.4 }, { x: 2.3, y: 10.2 },
+        { x: 11.7, y: 3.4 }, { x: 11.7, y: 10.2 }
+      ];
+      tentCoords.forEach((p, idx) => {
+        state.props.push({
+          kind: 'tent', sprite: 'tent',
+          x: p.x, y: p.y, z: 0, baseScale: 1.0,
+          wobble: 0, wobbleVel: 0, flipX: idx >= 2
+        });
+      });
+      const rockCoords = [
+        { x: 1.4, y: 1.4, s: 0.68 }, { x: 7.0, y: 1.3, s: 0.62 }, { x: 12.6, y: 1.5, s: 0.7 },
+        { x: 1.5, y: 12.6, s: 0.66 }, { x: 7.0, y: 12.7, s: 0.58 }, { x: 12.6, y: 12.5, s: 0.68 }
+      ];
+      rockCoords.forEach(p => {
+        state.props.push({
+          kind: 'rock', sprite: 'mountainRock',
+          x: p.x, y: p.y, z: 0, baseScale: p.s,
+          wobble: 0, wobbleVel: 0, flipX: p.x > G * 0.5
+        });
+      });
+    } else if (stageIdx === 1) {
+      // Stage 1: お城のある大きな陣（主天守1＋副櫓2＋陣幕6＋岩4）
+      state.props.push({
+        kind: 'castle', sprite: 'castle',
+        x: 8.0, y: 4.0, z: 0, baseScale: 1.48,
+        wobble: 0, wobbleVel: 0, flipX: false, hasPlinth: true
+      });
+      // 左右の櫓
+      state.props.push({
+        kind: 'tower', sprite: 'castle',
+        x: 4.2, y: 2.6, z: 0, baseScale: 0.86,
+        wobble: 0, wobbleVel: 0, flipX: false
+      });
+      state.props.push({
+        kind: 'tower', sprite: 'castle',
+        x: 11.8, y: 2.6, z: 0, baseScale: 0.86,
+        wobble: 0, wobbleVel: 0, flipX: true
+      });
+      // 陣幕6
+      const tents = [
+        { x: 2.3, y: 6.2 }, { x: 2.3, y: 10.6 }, { x: 4.5, y: 13.6 },
+        { x: 13.7, y: 6.2 }, { x: 13.7, y: 10.6 }, { x: 11.5, y: 13.6 }
+      ];
+      tents.forEach((p, idx) => {
+        state.props.push({
+          kind: 'tent', sprite: 'tent',
+          x: p.x, y: p.y, z: 0, baseScale: 0.96,
+          wobble: 0, wobbleVel: 0, flipX: idx >= 3
+        });
+      });
+      // 岩4
+      const rocks = [
+        { x: 1.4, y: 1.6, s: 0.72 }, { x: 14.6, y: 1.6, s: 0.72 },
+        { x: 1.5, y: 14.4, s: 0.65 }, { x: 14.5, y: 14.4, s: 0.65 }
+      ];
+      rocks.forEach(p => {
+        state.props.push({
+          kind: 'rock', sprite: 'mountainRock',
+          x: p.x, y: p.y, z: 0, baseScale: p.s,
+          wobble: 0, wobbleVel: 0, flipX: p.x > G * 0.5
+        });
+      });
+    } else {
+      // Stage 2: 川と山のある陣（主天守1＋雪山3＋岩山2＋陣幕4）
+      const mountains = [
+        { x: 2.2, y: 2.1, s: 1.32, sp: 'mountainSnow' },
+        { x: 5.5, y: 1.7, s: 1.05, sp: 'mountainRock' },
+        { x: 13.0, y: 1.9, s: 1.38, sp: 'mountainSnow' },
+        { x: 16.0, y: 2.8, s: 1.12, sp: 'mountainRock' },
+        { x: 15.8, y: 15.4, s: 1.18, sp: 'mountainSnow' }
+      ];
+      mountains.forEach(m => {
+        state.props.push({
+          kind: 'mountain', sprite: m.sp,
+          x: m.x, y: m.y, z: 0, baseScale: m.s,
+          wobble: 0, wobbleVel: 0, flipX: false
+        });
+      });
+      // 高台のお城
+      state.props.push({
+        kind: 'castle', sprite: 'castle',
+        x: 14.2, y: 7.4, z: 0, baseScale: 1.4,
+        wobble: 0, wobbleVel: 0, flipX: false, hasPlinth: true
+      });
+      // 陣幕4
+      const tents = [
+        { x: 2.4, y: 6.4 }, { x: 2.6, y: 12.6 },
+        { x: 15.0, y: 11.8 }, { x: 4.8, y: 15.5 }
+      ];
+      tents.forEach((p, idx) => {
+        state.props.push({
+          kind: 'tent', sprite: 'tent',
+          x: p.x, y: p.y, z: 0, baseScale: 0.92,
+          wobble: 0, wobbleVel: 0, flipX: idx === 2
+        });
+      });
+    }
+
+    // --- のぼり旗（赤組・青組） ---
+    const fp = cfg.flagsPerSide;
+    for (let side = 0; side < 2; side++) {
+      const team = side === 0 ? 'red' : 'blue';
+      for (let i = 0; i < fp; i++) {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const rows = Math.ceil(fp / 2);
+        let fx, fy;
+        if (stageIdx === 0) {
+          fx = side === 0 ? (3.5 + col * 1.8) : (G - 3.5 - col * 1.8);
+          fy = 3.2 + (row / Math.max(1, rows - 1)) * (G - 6.4);
+        } else if (stageIdx === 1) {
+          fx = side === 0 ? (3.4 + col * 2.3) : (G - 3.4 - col * 2.3);
+          fy = 5.4 + (row / Math.max(1, rows - 1)) * (G - 7.8);
+        } else {
+          fx = side === 0 ? (3.3 + col * 2.1) : (G - 3.8 - col * 2.0);
+          fy = 4.4 + (row / Math.max(1, rows - 1)) * (G - 7.4);
+          if (isNearRiver(fx, fy)) fx += side === 0 ? -1.4 : 1.4;
+        }
+        state.flags.push({
+          team,
+          converted: false,
+          x: fx,
+          y: fy,
+          homeX: fx,
+          homeY: fy,
+          targetX: fx,
+          targetY: fy,
+          z: 0,
+          vz: 0,
+          flipAngle: 0,
+          flipSpeed: 0,
+          swayPhase: Math.random() * Math.PI * 2,
+          relocateTimer: 0
+        });
+      }
+    }
+    state.totalFlagCount = state.flags.length;
+
+    // --- おもちゃの兵隊（赤組 vs 青組・傷つけずに元気にぶつかり合う） ---
+    const sp = cfg.soldiersPerSide;
+    for (let side = 0; side < 2; side++) {
+      const team = side === 0 ? 'red' : 'blue';
+      const cols = stageIdx === 0 ? 4 : (stageIdx === 1 ? 4 : 5);
+      const rows = Math.ceil(sp / cols);
+      for (let i = 0; i < sp; i++) {
+        const c = i % cols;
+        const r = Math.floor(i / cols);
+        let sx, sy;
+        if (stageIdx === 0) {
+          sx = side === 0 ? (3.4 + c * 0.92) : (G - 3.4 - c * 0.92);
+          sy = 3.2 + (r / Math.max(1, rows - 1)) * (G - 6.4);
+        } else if (stageIdx === 1) {
+          sx = side === 0 ? (3.3 + c * 1.05) : (G - 3.3 - c * 1.05);
+          sy = 5.8 + (r / Math.max(1, rows - 1)) * (G - 8.0);
+        } else {
+          sx = side === 0 ? (3.4 + c * 0.96) : (G - 4.0 - c * 0.92);
+          sy = 4.4 + (r / Math.max(1, rows - 1)) * (G - 7.4);
+          if (isNearRiver(sx, sy)) sx += side === 0 ? -1.4 : 1.4;
+        }
+        state.soldiers.push({
+          team,
+          x: sx,
+          y: sy,
+          baseX: sx,
+          baseY: sy,
+          vx: 0,
+          vy: 0,
+          z: 0,
+          vz: 0,
+          hopPhase: Math.random() * Math.PI * 2,
+          mode: 'battle',      // 'battle' | 'flee' | 'festival'
+          fleeTimer: 0,
+          shockBubble: 0,
+          rallyX: sx,
+          rallyY: sy,
+          facingLeft: side === 1
+        });
+      }
+    }
+
+    syncHUD();
+  }
+
+  // =========================================================================
+  // 7. 鯖の落下・バウンド・連鎖衝撃波ロジック
+  // =========================================================================
+  function spawnSabaDrop(tx, ty, fatness) {
+    const G = STAGES[state.stageIndex].gridSize;
+    const x = clampBoard(tx, G, 1.3);
+    const y = clampBoard(ty, G, 1.3);
+
+    // 長押しで太らせるほど跳ね回数（1〜4回）と衝撃範囲が増える
+    const extraBounces = Math.min(4, 1 + Math.floor((fatness - 1.0) * 2.15));
+    const startZ = 10.5 + fatness * 1.2;
+
+    const saba = {
+      x,
+      y,
+      z: startZ,
+      startZ,
+      vx: 0,
+      vy: 0,
+      vz: -5.5,
+      fatness,
+      bouncesLeft: extraBounces,
+      bounceCount: 0,
+      settled: false,
+      squashX: 0.88,
+      squashY: 1.18,
+      angle: (Math.random() - 0.5) * 0.16,
+      angVel: 0,
+      flipX: Math.random() < 0.5,
+      shimmerPhase: Math.random() * Math.PI * 2,
+      age: 0
+    };
+
+    state.sabas.push(saba);
+    state.totalSabaDropped++;
+    state.stageSabaCount++;
+    SoundEngine.playDropWhoosh(fatness);
+    syncHUD();
+  }
+
+  function findNextBounceTarget(fromX, fromY) {
+    const G = STAGES[state.stageIndex].gridSize;
+    // まだひっくり返っていない旗の密集方向へ元気に跳ねる（連鎖が必ず起こる設計）
+    const unconverted = state.flags.filter(f => !f.converted);
+    if (unconverted.length > 0) {
+      let best = unconverted[0];
+      let bestScore = -Infinity;
+      for (const f of unconverted) {
+        const d = Math.hypot(f.x - fromX, f.y - fromY);
+        // 近すぎず遠すぎない未変換の旗を優先
+        const score = (d > 1.8 && d < 9.5) ? (12 - Math.abs(d - 4.8)) : (3 - d * 0.2);
+        if (score > bestScore) {
+          bestScore = score;
+          best = f;
+        }
+      }
+      return {
+        tx: clampBoard(best.x + (Math.random() - 0.5) * 1.2, G, 1.5),
+        ty: clampBoard(best.y + (Math.random() - 0.5) * 1.2, G, 1.5)
+      };
+    }
+    // 全て変換済みなら、にぎやかな中央付近へ豪快に跳ねる
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 2.6 + Math.random() * 2.4;
+    return {
+      tx: clampBoard(fromX + Math.cos(ang) * dist, G, 1.6),
+      ty: clampBoard(fromY + Math.sin(ang) * dist, G, 1.6)
+    };
+  }
+
+  function triggerSabaImpact(saba) {
+    const G = STAGES[state.stageIndex].gridSize;
+    const f = saba.fatness;
+    const radius = (4.2 + (f - 1.0) * 2.7) * Math.pow(0.86, saba.bounceCount);
+    const inWater = isNearRiver(saba.x, saba.y);
+
+    // 画面揺れ・着地スクワッシュ・効果音
+    view.shakeMag = Math.max(view.shakeMag, (7 + f * 5.5) * Math.pow(0.75, saba.bounceCount));
+    saba.squashX = 1.36 + (f - 1.0) * 0.1;
+    saba.squashY = 0.64 - (f - 1.0) * 0.05;
+    SoundEngine.playImpact(f, saba.bounceCount, inWater);
+
+    // アイソメトリック衝撃波リング（二重）
+    state.shockwaves.push({
+      x: saba.x, y: saba.y, r: 0.4, maxR: radius,
+      alpha: 0.92, color: inWater ? '#7ce8ff' : '#ffe37c', lineWidth: 5
+    });
+    state.shockwaves.push({
+      x: saba.x, y: saba.y, r: 0.1, maxR: radius * 0.68,
+      alpha: 0.72, color: '#ffffff', lineWidth: 3
+    });
+
+    // 盤面に残る衝撃リング跡（蓄積表現）
+    state.impactMarks.push({
+      x: saba.x, y: saba.y,
+      r: 1.15 + f * 0.42,
+      alpha: 0.42,
+      isWater: inWater
+    });
+    if (state.impactMarks.length > 26) state.impactMarks.shift();
+
+    // 土煙・水しぶき・お祝い紙吹雪パーティクル
+    const burstCount = Math.round(18 + f * 12);
+    for (let i = 0; i < burstCount; i++) {
+      const ang = (Math.PI * 2 * i) / burstCount + (Math.random() - 0.5) * 0.3;
+      const spd = 2.0 + Math.random() * (3.2 + f * 1.4);
+      const isConfetti = i % 3 === 0;
+      state.particles.push({
+        x: saba.x + Math.cos(ang) * 0.4,
+        y: saba.y + Math.sin(ang) * 0.4,
+        z: 0.25 + Math.random() * 0.4,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: 2.8 + Math.random() * 3.8,
+        size: isConfetti ? (4 + Math.random() * 4) : (5 + Math.random() * 6),
+        color: isConfetti
+          ? ['#ff6b6b', '#ffd93d', '#6bcfff', '#ffffff'][i % 4]
+          : (inWater ? '#aef4ff' : '#ede0c2'),
+        life: 0.55 + Math.random() * 0.55,
+        maxLife: 1.1,
+        gravity: isConfetti ? 6.5 : 12.0
+      });
+    }
+
+    // 1) プロップ（城・山・陣幕）をゆさぶる
+    for (const p of state.props) {
+      const d = Math.hypot(p.x - saba.x, p.y - saba.y);
+      if (d < radius + 2.2) {
+        const power = (1 - d / (radius + 2.6)) * (0.45 + f * 0.25);
+        p.wobbleVel += (p.x >= saba.x ? 1 : -1) * power * 14;
+      }
+    }
+
+    // 2) のぼり旗をひっくり返して鯖紋旗に変換＆新陣形へ並び直し
+    let newlyFlipped = 0;
+    const prevRatio = state.flippedFlagCount / Math.max(1, state.totalFlagCount);
+
+    for (let i = 0; i < state.flags.length; i++) {
+      const fl = state.flags[i];
+      const d = Math.hypot(fl.x - saba.x, fl.y - saba.y);
+      if (d < radius * 1.08) {
+        const force = 1 - d / (radius * 1.15);
+        fl.vz = Math.max(fl.vz, 4.2 + force * 3.6 + f * 0.9);
+        fl.flipSpeed = (Math.random() < 0.5 ? 1 : -1) * (11 + force * 8);
+
+        if (!fl.converted) {
+          fl.converted = true;
+          state.flippedFlagCount++;
+          newlyFlipped++;
+          SoundEngine.playFlagChime(state.flippedFlagCount);
+        }
+
+        // ひっくり返った旗は、落とした鯖を囲む「お祝い鯖陣形（円陣＆パレード列）」に並び直す
+        const ringSlot = i;
+        const ringAngle = (ringSlot / state.flags.length) * Math.PI * 2 + state.stageSabaCount * 0.45;
+        const ringDist = 2.3 + (ringSlot % 2) * 1.45;
+        let rx = clampBoard(saba.x + Math.cos(ringAngle) * ringDist, G, 1.3);
+        let ry = clampBoard(saba.y + Math.sin(ringAngle) * ringDist, G, 1.3);
+        if (isNearRiver(rx, ry)) rx = clampBoard(rx + (rx < G * 0.5 ? -1.3 : 1.3), G, 1.3);
+        fl.targetX = rx;
+        fl.targetY = ry;
+        fl.relocateTimer = 0.25 + (i % 4) * 0.08;
+      }
+    }
+
+    // 最小タップでも必ず1本以上の旗を巻き込んで歴史を動かす保証
+    if (newlyFlipped === 0) {
+      const nearest = state.flags
+        .filter(fl => !fl.converted)
+        .sort((a, b) => Math.hypot(a.x - saba.x, a.y - saba.y) - Math.hypot(b.x - saba.x, b.y - saba.y))[0];
+      if (nearest) {
+        nearest.converted = true;
+        nearest.vz = 5.4;
+        nearest.flipSpeed = 14;
+        state.flippedFlagCount++;
+        const ang = Math.atan2(nearest.y - saba.y, nearest.x - saba.x);
+        nearest.targetX = clampBoard(saba.x + Math.cos(ang) * 2.5, G, 1.3);
+        nearest.targetY = clampBoard(saba.y + Math.sin(ang) * 2.5, G, 1.3);
+        nearest.relocateTimer = 0.2;
+        SoundEngine.playFlagChime(state.flippedFlagCount);
+      }
+    }
+
+    // 3) おもちゃの兵隊は驚いて「！」と飛び上がり逃げる（傷つけ描写ゼロ）→ のちに新陣形へ再整列
+    for (let i = 0; i < state.soldiers.length; i++) {
+      const s = state.soldiers[i];
+      const dx = s.x - saba.x;
+      const dy = s.y - saba.y;
+      const d = Math.hypot(dx, dy);
+      if (d < radius * 1.3) {
+        const nx = d > 0.05 ? dx / d : Math.cos(i * 1.7);
+        const ny = d > 0.05 ? dy / d : Math.sin(i * 1.7);
+        const push = (1 - d / (radius * 1.35)) * (4.8 + f * 2.4);
+        s.vx = nx * push + (Math.random() - 0.5) * 1.2;
+        s.vy = ny * push + (Math.random() - 0.5) * 1.2;
+        s.vz = 2.6 + Math.random() * 2.4;
+        s.mode = 'flee';
+        s.fleeTimer = 1.35 + Math.random() * 0.9;
+        s.shockBubble = 1.15;
+        s.facingLeft = s.vx < 0;
+
+        // 驚いて逃げた後、鯖の周りに平和な「お祭り円陣・魚見物陣形」で並び直す目標地点を設定
+        const angle = (i / state.soldiers.length) * Math.PI * 2 + state.stageSabaCount * 0.3;
+        const dist = 2.0 + (i % 3) * 0.95;
+        let rx = clampBoard(saba.x + Math.cos(angle) * dist, G, 1.1);
+        let ry = clampBoard(saba.y + Math.sin(angle) * dist, G, 1.1);
+        if (isNearRiver(rx, ry)) rx = clampBoard(rx + (rx < G * 0.5 ? -1.4 : 1.4), G, 1.1);
+        s.rallyX = rx;
+        s.rallyY = ry;
+      }
+    }
+
+    // 段階達成チェック（クリア演出＆次段階ボタンの光）
+    const newRatio = state.flippedFlagCount / Math.max(1, state.totalFlagCount);
+    const clearRatio = STAGES[state.stageIndex].clearRatio;
+    if (prevRatio < clearRatio && newRatio >= clearRatio && !state.clearedStages[state.stageIndex]) {
+      state.clearedStages[state.stageIndex] = true;
+      SoundEngine.playStageFanfare();
+      // 達成祝賀紙吹雪
+      for (let i = 0; i < 36; i++) {
+        state.particles.push({
+          x: saba.x + (Math.random() - 0.5) * 6,
+          y: saba.y + (Math.random() - 0.5) * 6,
+          z: 2.0 + Math.random() * 3.0,
+          vx: (Math.random() - 0.5) * 4,
+          vy: (Math.random() - 0.5) * 4,
+          vz: 2.5 + Math.random() * 3.5,
+          size: 5 + Math.random() * 4,
+          color: ['#ffd93d', '#ff6b6b', '#6bcfff', '#ffffff'][i % 4],
+          life: 1.4 + Math.random() * 0.8,
+          maxLife: 2.2,
+          gravity: 4.5
+        });
+      }
+    }
+
+    syncHUD();
+  }
+
+  // =========================================================================
+  // 8. 更新ループ（無操作でも生き続ける合戦・物理・バウンド・再整列）
+  // =========================================================================
+  function update(dt) {
+    state.time += dt;
+    const cfg = STAGES[state.stageIndex];
+    const G = cfg.gridSize;
+
+    // 画面揺れ減衰
+    if (view.shakeMag > 0.1) {
+      view.shakeX = (Math.random() * 2 - 1) * view.shakeMag;
+      view.shakeY = (Math.random() * 2 - 1) * view.shakeMag;
+      view.shakeMag *= Math.pow(0.015, dt);
+    } else {
+      view.shakeX = 0;
+      view.shakeY = 0;
+      view.shakeMag = 0;
+    }
+
+    // 雲の影がゆっくり流れる
+    for (const c of state.clouds) {
+      c.x += c.speed * dt;
+      c.y += c.speed * 0.45 * dt;
+      if (c.x > G + 5) { c.x = -5; c.y = (c.y + 4) % (G + 2); }
+      if (c.y > G + 5) { c.y = -4; }
+    }
+
+    // 長押しチャージ更新（鯖がどんどん太る）
+    if (state.charge.active) {
+      state.charge.duration += dt;
+      const p = Math.min(1, state.charge.duration / 1.45);
+      // スムーズに 1.0 -> 2.55 倍まで太らせる
+      state.charge.fatness = 1.0 + (1 - Math.pow(1 - p, 2.2)) * 1.55;
+      const step = Math.floor(p * 8);
+      if (step > state.charge.lastTickStep) {
+        state.charge.lastTickStep = step;
+        SoundEngine.playChargeTick(p);
+      }
+    }
+
+    // 鯖の落下・バウンド・着地後のプルプル演出
+    for (const saba of state.sabas) {
+      saba.age += dt;
+      saba.shimmerPhase += dt * 3.4;
+
+      // スクワッシュ＆ストレッチのバネ復元
+      saba.squashX += (1.0 - saba.squashX) * Math.min(1, dt * 11);
+      saba.squashY += (1.0 - saba.squashY) * Math.min(1, dt * 11);
+
+      if (!saba.settled) {
+        saba.vz -= 28.0 * dt; // 重力
+        saba.x += saba.vx * dt;
+        saba.y += saba.vy * dt;
+        saba.z += saba.vz * dt;
+        saba.angle += saba.angVel * dt;
+
+        // 盤面外へ飛び出さないよう反射
+        if (saba.x < 1.1 || saba.x > G - 1.1) {
+          saba.x = clampBoard(saba.x, G, 1.1);
+          saba.vx *= -0.6;
+        }
+        if (saba.y < 1.1 || saba.y > G - 1.1) {
+          saba.y = clampBoard(saba.y, G, 1.1);
+          saba.vy *= -0.6;
+        }
+
+        // 着地判定 (z <= 0)
+        if (saba.z <= 0) {
+          saba.z = 0;
+          triggerSabaImpact(saba);
+
+          if (saba.bouncesLeft > 0) {
+            saba.bouncesLeft--;
+            saba.bounceCount++;
+            const next = findNextBounceTarget(saba.x, saba.y);
+            const airTime = 0.42 + saba.fatness * 0.08;
+            saba.vz = 0.5 * 28.0 * airTime;
+            saba.vx = (next.tx - saba.x) / airTime;
+            saba.vy = (next.ty - saba.y) / airTime;
+            saba.flipX = saba.vx < 0;
+            saba.angVel = (saba.flipX ? -1 : 1) * (4.5 + Math.random() * 2.5);
+          } else {
+            saba.settled = true;
+            saba.vx = 0;
+            saba.vy = 0;
+            saba.vz = 0;
+            saba.angVel = 0;
+            saba.angle = (Math.random() - 0.5) * 0.24;
+          }
+        }
+      } else {
+        // 着地した鯖は時々ピチッと元気に尻尾を揺らす
+        const flop = Math.sin(state.time * 2.4 + saba.shimmerPhase);
+        if (flop > 0.96) {
+          saba.squashX = 1.06;
+          saba.squashY = 0.95;
+        }
+      }
+    }
+
+    // 蓄積された鯖が多すぎたら最古の着地済み鯖から整理（盤面最大16匹を美しく維持・総数は永続）
+    if (state.sabas.length > 16) {
+      const idx = state.sabas.findIndex(s => s.settled);
+      if (idx >= 0) state.sabas.splice(idx, 1);
+    }
+
+    // プロップ（城・山・陣幕）のバネ揺れ
+    for (const p of state.props) {
+      if (Math.abs(p.wobble) > 0.001 || Math.abs(p.wobbleVel) > 0.001) {
+        p.wobbleVel += -p.wobble * 95 * dt;
+        p.wobbleVel *= Math.pow(0.05, dt);
+        p.wobble += p.wobbleVel * dt;
+      }
+    }
+
+    // のぼり旗の物理（宙返り＋新陣形への並び直し）
+    for (const fl of state.flags) {
+      fl.swayPhase += dt * 3.1;
+      if (fl.z > 0 || fl.vz !== 0) {
+        fl.vz -= 20 * dt;
+        fl.z += fl.vz * dt;
+        fl.flipAngle += fl.flipSpeed * dt;
+        if (fl.z <= 0) {
+          fl.z = 0;
+          fl.vz = 0;
+          fl.flipAngle = 0;
+          fl.flipSpeed = 0;
+        }
+      }
+      if (fl.converted) {
+        if (fl.relocateTimer > 0) {
+          fl.relocateTimer -= dt;
+        } else {
+          fl.x += (fl.targetX - fl.x) * Math.min(1, dt * 3.8);
+          fl.y += (fl.targetY - fl.y) * Math.min(1, dt * 3.8);
+        }
+      }
+    }
+
+    // おもちゃの兵隊の自律行動（無操作でも合戦ごっこ・鯖が落ちたら逃げて新陣形に整列）
+    for (let i = 0; i < state.soldiers.length; i++) {
+      const s = state.soldiers[i];
+      if (s.shockBubble > 0) s.shockBubble = Math.max(0, s.shockBubble - dt);
+
+      // 空中跳躍の重力
+      if (s.z > 0 || s.vz > 0) {
+        s.vz -= 18 * dt;
+        s.z += s.vz * dt;
+        if (s.z <= 0) {
+          s.z = 0;
+          s.vz = 0;
+        }
+      }
+
+      if (s.mode === 'flee') {
+        s.fleeTimer -= dt;
+        s.hopPhase += dt * 19;
+        s.x = clampBoard(s.x + s.vx * dt, G, 0.8);
+        s.y = clampBoard(s.y + s.vy * dt, G, 0.8);
+        s.vx *= Math.pow(0.18, dt);
+        s.vy *= Math.pow(0.18, dt);
+        if (s.z === 0 && Math.sin(s.hopPhase) > 0.7) {
+          s.vz = 1.8;
+        }
+        if (s.fleeTimer <= 0) {
+          s.mode = 'festival';
+        }
+      } else if (s.mode === 'festival') {
+        // 新しい歴史の陣形（鯖の周囲に集まってお祝いダンス）
+        s.hopPhase += dt * 8.5;
+        const dx = s.rallyX - s.x;
+        const dy = s.rallyY - s.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.15) {
+          const spd = Math.min(3.0, dist * 2.2);
+          s.x += (dx / dist) * spd * dt;
+          s.y += (dy / dist) * spd * dt;
+          s.facingLeft = dx < 0;
+        } else {
+          // 整列後はぴょこぴょこ楽しく踊る
+          s.x += Math.cos(state.time * 2 + i) * 0.12 * dt;
+          s.y += Math.sin(state.time * 2 + i) * 0.12 * dt;
+        }
+      } else {
+        // 'battle': 無操作でもずっと続く、おもちゃ同士の可愛い押し合い合戦ごっこ
+        s.hopPhase += dt * 7.2;
+        const marchWave = Math.sin(state.time * 1.45 + (i % 5) * 0.7);
+        const dir = s.team === 'red' ? 1 : -1;
+        const clashShift = 1.15 + marchWave * 0.85;
+        let goalX = s.baseX + dir * clashShift;
+        let goalY = s.baseY + Math.sin(state.time * 1.1 + i * 0.8) * 0.42;
+
+        // 川があるステージは橋の近くへ少し寄ってにらみ合い
+        if (cfg.hasRiver) {
+          const riverX = G * 0.5 + Math.sin(s.baseY * 0.42) * 1.25;
+          if (s.team === 'red') goalX = Math.min(goalX, riverX - 0.8);
+          else goalX = Math.max(goalX, riverX + 1.5);
+        }
+
+        s.x += (goalX - s.x) * Math.min(1, dt * 2.4);
+        s.y += (goalY - s.y) * Math.min(1, dt * 2.4);
+        s.facingLeft = s.team === 'blue';
+      }
+    }
+
+    // 衝撃波リングの拡大＆フェード
+    for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+      const sw = state.shockwaves[i];
+      sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 7.5) + dt * 2.2;
+      sw.alpha -= dt * 1.75;
+      if (sw.alpha <= 0 || sw.r >= sw.maxR * 1.05) {
+        state.shockwaves.splice(i, 1);
+      }
+    }
+
+    // パーティクル更新
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      p.vz -= p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z = Math.max(0, p.z + p.vz * dt);
+      p.vx *= Math.pow(0.35, dt);
+      p.vy *= Math.pow(0.35, dt);
+    }
+  }
+
+  // =========================================================================
+  // 9. 描画パイプライン（テーブル盤面 -> 川・橋 -> x+y遠近ソート -> UIサイン）
+  // =========================================================================
+  function drawBackgroundRoom() {
+    const grad = ctx.createRadialGradient(
+      view.w * 0.5, view.h * 0.36, view.w * 0.08,
+      view.w * 0.5, view.h * 0.52, Math.max(view.w, view.h) * 0.78
+    );
+    grad.addColorStop(0, '#5a432f');
+    grad.addColorStop(0.55, '#3b2b1e');
+    grad.addColorStop(1, '#221710');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, view.w, view.h);
+
+    // 柔らかな和室の障子光イメージ
+    ctx.save();
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = '#ffe9b8';
+    ctx.beginPath();
+    ctx.ellipse(view.w * 0.5, view.h * 0.44, view.w * 0.46, view.h * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTabletopBoard() {
+    const cfg = STAGES[state.stageIndex];
+    const G = cfg.gridSize;
+    const pTop = isoToScreen(0, 0, 0);
+    const pRight = isoToScreen(G, 0, 0);
+    const pBottom = isoToScreen(G, G, 0);
+    const pLeft = isoToScreen(0, G, 0);
+    const thickness = Math.max(18, view.tileHalfH * 1.45);
+
+    // テーブルの下の落ち影
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(pLeft.sx, pLeft.sy + thickness + 16);
+    ctx.lineTo(pBottom.sx, pBottom.sy + thickness + 22);
+    ctx.lineTo(pRight.sx, pRight.sy + thickness + 16);
+    ctx.lineTo(pTop.sx, pTop.sy + 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // 木製ジオラマ盤面の厚み（左側面・右側面）
+    ctx.fillStyle = '#6c492c';
+    ctx.beginPath();
+    ctx.moveTo(pLeft.sx, pLeft.sy);
+    ctx.lineTo(pBottom.sx, pBottom.sy);
+    ctx.lineTo(pBottom.sx, pBottom.sy + thickness);
+    ctx.lineTo(pLeft.sx, pLeft.sy + thickness);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#4e331d';
+    ctx.beginPath();
+    ctx.moveTo(pRight.sx, pRight.sy);
+    ctx.lineTo(pBottom.sx, pBottom.sy);
+    ctx.lineTo(pBottom.sx, pBottom.sy + thickness);
+    ctx.lineTo(pRight.sx, pRight.sy + thickness);
+    ctx.closePath();
+    ctx.fill();
+
+    // 盤面トップのベース塗り
+    ctx.beginPath();
+    ctx.moveTo(pTop.sx, pTop.sy);
+    ctx.lineTo(pRight.sx, pRight.sy);
+    ctx.lineTo(pBottom.sx, pBottom.sy);
+    ctx.lineTo(pLeft.sx, pLeft.sy);
+    ctx.closePath();
+    ctx.fillStyle = cfg.boardTint[0];
+    ctx.fill();
+
+    // 2:1 市松タイル模様（ジオラマ工作の温かみ）
+    ctx.save();
+    ctx.clip();
+    for (let gx = 0; gx < G; gx++) {
+      for (let gy = 0; gy < G; gy++) {
+        if ((gx + gy) % 2 === 1) {
+          const a = isoToScreen(gx, gy, 0);
+          const b = isoToScreen(gx + 1, gy, 0);
+          const c = isoToScreen(gx + 1, gy + 1, 0);
+          const d = isoToScreen(gx, gy + 1, 0);
+          ctx.fillStyle = cfg.boardTint[1];
+          ctx.beginPath();
+          ctx.moveTo(a.sx, a.sy);
+          ctx.lineTo(b.sx, b.sy);
+          ctx.lineTo(c.sx, c.sy);
+          ctx.lineTo(d.sx, d.sy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    // 陣地の淡い色分けライン（合戦開始前は赤 vs 青、鯖で上書きされると金色に）
+    const redLeft = isoToScreen(0, 0, 0);
+    const redMidT = isoToScreen(G * 0.48, 0, 0);
+    const redMidB = isoToScreen(G * 0.48, G, 0);
+    const redBot = isoToScreen(0, G, 0);
+    ctx.fillStyle = 'rgba(215, 72, 58, 0.08)';
+    ctx.beginPath();
+    ctx.moveTo(redLeft.sx, redLeft.sy);
+    ctx.lineTo(redMidT.sx, redMidT.sy);
+    ctx.lineTo(redMidB.sx, redMidB.sy);
+    ctx.lineTo(redBot.sx, redBot.sy);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(55, 118, 210, 0.08)';
+    ctx.beginPath();
+    ctx.moveTo(redMidT.sx, redMidT.sy);
+    ctx.lineTo(pRight.sx, pRight.sy);
+    ctx.lineTo(pBottom.sx, pBottom.sy);
+    ctx.lineTo(redMidB.sx, redMidB.sy);
+    ctx.closePath();
+    ctx.fill();
+
+    // 盤面の衝撃クレーター跡（落とした鯖の蓄積）
+    for (const m of state.impactMarks) {
+      const c = isoToScreen(m.x, m.y, 0);
+      const rx = m.r * view.tileHalfW;
+      const ry = rx * 0.5;
+      ctx.strokeStyle = m.isWater ? `rgba(170, 240, 255, ${m.alpha})` : `rgba(116, 79, 36, ${m.alpha * 0.85})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(c.sx, c.sy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = m.isWater ? 'rgba(130, 230, 255, 0.14)' : 'rgba(255, 226, 128, 0.15)';
+      ctx.beginPath();
+      ctx.ellipse(c.sx, c.sy, rx * 0.85, ry * 0.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 川の描画（切り抜きPNG `river_tile.png` をアイソメトリック座標に敷き詰め）
+    const riverImg = sprites.riverTile;
+    for (const rt of state.riverTiles) {
+      const center = isoToScreen(rt.gx + 0.5, rt.gy + 0.5, 0);
+      const drawW = view.tileHalfW * 2.28;
+      const drawH = drawW * (160 / 260);
+      if (riverImg && riverImg.complete && riverImg.naturalWidth > 0) {
+        ctx.drawImage(riverImg, center.sx - drawW * 0.5, center.sy - drawH * 0.44, drawW, drawH);
+      } else {
+        ctx.fillStyle = '#3b82c4';
+        ctx.beginPath();
+        ctx.ellipse(center.sx, center.sy, view.tileHalfW, view.tileHalfH, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 流れるキラキラ水面ハイライト
+      const wave = (Math.sin(state.time * 3.0 + rt.phase) + 1) * 0.5;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.18 + wave * 0.32})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(center.sx - view.tileHalfW * 0.3, center.sy - 2 + wave * 3);
+      ctx.lineTo(center.sx + view.tileHalfW * 0.25, center.sy - 2 + wave * 3);
+      ctx.stroke();
+    }
+
+    // 川に架かる木製の橋（コード描画の補助要素）
+    for (const br of state.bridges) {
+      const c = isoToScreen(br.x, br.y, 0.08);
+      const hw = view.tileHalfW * 0.78;
+      const hh = view.tileHalfH * 0.72;
+      ctx.save();
+      ctx.translate(c.sx, c.sy);
+      ctx.fillStyle = '#8b5a2b';
+      ctx.strokeStyle = '#3d2410';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-hw, -hh * 0.55);
+      ctx.lineTo(hw, hh * 0.55);
+      ctx.lineTo(hw * 0.72, hh * 1.15);
+      ctx.lineTo(-hw * 1.28, hh * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // 欄干のハイライト
+      ctx.strokeStyle = '#d4a36a';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-hw, -hh * 0.55 - 4);
+      ctx.lineTo(hw, hh * 0.55 - 4);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 無操作でも流れ続ける柔らかな雲の影
+    ctx.fillStyle = 'rgba(28, 20, 12, 0.09)';
+    for (const cl of state.clouds) {
+      const p = isoToScreen(cl.x, cl.y, 0);
+      ctx.beginPath();
+      ctx.ellipse(p.sx, p.sy, cl.rx * view.tileHalfW, cl.ry * view.tileHalfH, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore(); // clip解除
+
+    // 木枠のハイライト縁取り
+    ctx.strokeStyle = '#e8cf9d';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(pTop.sx, pTop.sy);
+    ctx.lineTo(pRight.sx, pRight.sy);
+    ctx.lineTo(pBottom.sx, pBottom.sy);
+    ctx.lineTo(pLeft.sx, pLeft.sy);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawShockwaves() {
+    for (const sw of state.shockwaves) {
+      const c = isoToScreen(sw.x, sw.y, 0.04);
+      const rx = sw.r * view.tileHalfW;
+      const ry = rx * 0.5;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, sw.alpha);
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = sw.lineWidth;
+      ctx.beginPath();
+      ctx.ellipse(c.sx, c.sy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 主手法の一部: 鯖の高さzに応じた影の拡大・濃さ変化
+  function drawSabaShadow(x, y, z, startZ, fatness) {
+    const c = isoToScreen(x, y, 0);
+    const heightRatio = Math.max(0, Math.min(1, z / Math.max(1, startZ)));
+    // zが減って地面に近づくほど影が大きく濃くなる
+    const proximity = 1 - heightRatio;
+    const scale = (0.34 + 0.86 * proximity) * (0.95 + (fatness - 1.0) * 0.48);
+    const alpha = 0.14 + 0.36 * proximity;
+    const rx = view.tileHalfW * 1.95 * scale;
+    const ry = rx * 0.42;
+
+    ctx.save();
+    ctx.fillStyle = `rgba(18, 12, 6, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(c.sx, c.sy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 長押しチャージ中の狙いマーク・影・太っていく上空プレビュー鯖
+  function drawChargePreview() {
+    if (!state.charge.active) return;
+    const { x, y, fatness, duration } = state.charge;
+    const p = Math.min(1, duration / 1.45);
+    const ground = isoToScreen(x, y, 0);
+
+    // 地面のターゲットリング（2:1アイソメトリック楕円）
+    const impactR = (4.2 + (fatness - 1.0) * 2.7) * view.tileHalfW * 0.45;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 224, 96, ${0.55 + p * 0.35})`;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.ellipse(ground.sx, ground.sy, impactR, impactR * 0.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 地面に落ちる巨大な鯖の影（太るほど広がる）
+    drawSabaShadow(x, y, 4.2, 10.5, fatness);
+
+    // チャージ進捗リング（文字不要の視覚ゲージ）
+    const ringR = 26 + fatness * 8;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(ground.sx, ground.sy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = p > 0.85 ? '#72f3ff' : '#ffd84d';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(ground.sx, ground.sy, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * p);
+    ctx.stroke();
+
+    // 上空でプルプル太っている鯖のプレビュー
+    const hoverZ = 4.6 + Math.sin(state.time * 12) * 0.18;
+    const sky = isoToScreen(x, y, hoverZ);
+    const img = sprites.saba;
+    const wobble = 1 + Math.sin(state.time * 18) * 0.045 * p;
+    const drawW = view.tileHalfW * 3.1 * (0.85 + (fatness - 1.0) * 0.62) * wobble;
+    const drawH = drawW * (165 / 420) * (1 + (fatness - 1.0) * 0.28); // 太るほどお腹がぷっくり！
+
+    // 落下予告ライン
+    ctx.strokeStyle = 'rgba(255, 240, 180, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(sky.sx, sky.sy + drawH * 0.25);
+    ctx.lineTo(ground.sx, ground.sy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.save();
+      ctx.translate(sky.sx, sky.sy);
+      ctx.rotate(Math.sin(state.time * 14) * 0.08);
+      ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // 初回操作前の文字なし視覚ガイド（タップ＆長押しを直感的に伝える）
+  function drawFirstTouchGuide() {
+    if (state.hasInteracted) return;
+    const G = STAGES[state.stageIndex].gridSize;
+    const c = isoToScreen(G * 0.5, G * 0.52, 0);
+    const pulse = (Math.sin(state.time * 3.8) + 1) * 0.5;
+    const rx = view.tileHalfW * (1.2 + pulse * 0.7);
+    const ry = rx * 0.5;
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 232, 120, ${0.85 - pulse * 0.45})`;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.ellipse(c.sx, c.sy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // ぽよんと上下する鯖アイコンの誘導サイン
+    const sabaImg = sprites.saba;
+    if (sabaImg && sabaImg.complete && sabaImg.naturalWidth > 0) {
+      const bobY = c.sy - view.tileHalfW * 2.2 - pulse * 14;
+      const w = view.tileHalfW * 2.1;
+      const h = w * (165 / 420);
+      ctx.globalAlpha = 0.82;
+      ctx.drawImage(sabaImg, c.sx - w * 0.5, bobY - h * 0.5, w, h);
+
+      // 下向き矢印シェブロン
+      ctx.strokeStyle = 'rgba(255, 240, 150, 0.9)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const ay = bobY + h * 0.55 + pulse * 6;
+      ctx.beginPath();
+      ctx.moveTo(c.sx - 10, ay);
+      ctx.lineTo(c.sx, ay + 10);
+      ctx.lineTo(c.sx + 10, ay);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 10. 主手法：x + y 順の遠近ソートによる全エンティティ描画
+  // =========================================================================
+  function drawSortedDioramaEntities() {
+    const drawList = [];
+
+    // 1) プロップ（城・山・陣幕）
+    for (const p of state.props) {
+      drawList.push({
+        depth: p.x + p.y + (p.kind === 'castle' ? 0.35 : 0.15),
+        kind: 'prop',
+        ref: p
+      });
+    }
+
+    // 2) のぼり旗
+    for (const fl of state.flags) {
+      drawList.push({
+        depth: fl.x + fl.y + 0.08,
+        kind: 'flag',
+        ref: fl
+      });
+    }
+
+    // 3) おもちゃ兵隊
+    for (const s of state.soldiers) {
+      drawList.push({
+        depth: s.x + s.y + 0.05,
+        kind: 'soldier',
+        ref: s
+      });
+    }
+
+    // 4) 巨大鯖（着地蓄積＋バウンド＋落下中）
+    for (const sb of state.sabas) {
+      drawList.push({
+        depth: sb.x + sb.y + (sb.z > 0.6 ? 0.8 + sb.z * 0.05 : 0.22),
+        kind: 'saba',
+        ref: sb
+      });
+    }
+
+    // 5) パーティクル
+    for (const pt of state.particles) {
+      drawList.push({
+        depth: pt.x + pt.y + 0.4 + pt.z * 0.04,
+        kind: 'particle',
+        ref: pt
+      });
+    }
+
+    // x + y 昇順ソート（奥から手前へ正確に重ね描き）
+    drawList.sort((a, b) => a.depth - b.depth);
+
+    // 鯖の影はエンティティより先に盤面へ描く
+    for (const sb of state.sabas) {
+      drawSabaShadow(sb.x, sb.y, sb.z, sb.startZ, sb.fatness);
+    }
+
+    // ソート順に描画
+    for (const item of drawList) {
+      if (item.kind === 'prop') drawProp(item.ref);
+      else if (item.kind === 'flag') drawFlag(item.ref);
+      else if (item.kind === 'soldier') drawSoldier(item.ref);
+      else if (item.kind === 'saba') drawSabaEntity(item.ref);
+      else if (item.kind === 'particle') drawParticle(item.ref);
+    }
+  }
+
+  function drawProp(p) {
+    const pos = isoToScreen(p.x, p.y, p.z);
+    const img = sprites[p.sprite];
+    const scaleBase = view.tileHalfW * p.baseScale;
+
+    // 接地影
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 14, 8, 0.26)';
+    const shRx = scaleBase * (p.kind === 'castle' ? 1.55 : 1.15);
+    ctx.beginPath();
+    ctx.ellipse(pos.sx, pos.sy + 3, shRx, shRx * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // お城の石垣台座（Stage 1・2で主天守を際立たせる）
+    if (p.hasPlinth) {
+      const pw = scaleBase * 1.45;
+      const ph = pw * 0.5;
+      ctx.fillStyle = '#90887c';
+      ctx.strokeStyle = '#3f3830';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pos.sx, pos.sy - ph);
+      ctx.lineTo(pos.sx + pw, pos.sy);
+      ctx.lineTo(pos.sx, pos.sy + ph);
+      ctx.lineTo(pos.sx - pw, pos.sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.translate(pos.sx, pos.sy);
+    if (p.wobble) ctx.rotate(p.wobble * 0.14);
+    if (p.flipX) ctx.scale(-1, 1);
+
+    if (img && img.complete && img.naturalWidth > 0) {
+      const w = scaleBase * (p.kind === 'castle' ? 2.5 : (p.kind === 'mountain' ? 2.7 : 2.15));
+      const h = w * (img.naturalHeight / img.naturalWidth);
+      ctx.drawImage(img, -w * 0.5, -h * 0.84, w, h);
+    }
+    ctx.restore();
+  }
+
+  function drawFlag(fl) {
+    const ground = isoToScreen(fl.x, fl.y, 0);
+    const pos = isoToScreen(fl.x, fl.y, fl.z);
+    const spriteKey = fl.converted ? 'flagSaba' : (fl.team === 'red' ? 'flagRed' : 'flagBlue');
+    const img = sprites[spriteKey];
+
+    // 地面の影
+    ctx.save();
+    const shScale = Math.max(0.4, 1 - fl.z * 0.12);
+    ctx.fillStyle = 'rgba(20, 14, 8, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(ground.sx, ground.sy + 2, view.tileHalfW * 0.34 * shScale, view.tileHalfH * 0.34 * shScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 変換済みの鯖旗は足元に小さな金の輝き
+    if (fl.converted && fl.z < 0.15) {
+      ctx.strokeStyle = 'rgba(255, 224, 96, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(ground.sx, ground.sy + 2, view.tileHalfW * 0.44, view.tileHalfH * 0.44, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.translate(pos.sx, pos.sy);
+    const sway = Math.sin(fl.swayPhase) * 0.065;
+    ctx.rotate(fl.flipAngle + sway);
+
+    if (img && img.complete && img.naturalWidth > 0) {
+      const h = view.tileHalfW * (fl.converted ? 2.05 : 1.85);
+      const w = h * (img.naturalWidth / img.naturalHeight);
+      ctx.drawImage(img, -w * 0.42, -h * 0.92, w, h);
+    }
+    ctx.restore();
+  }
+
+  function drawSoldier(s) {
+    const hopOffset = s.z === 0 ? Math.abs(Math.sin(s.hopPhase)) * (s.mode === 'flee' ? 0.24 : 0.12) : 0;
+    const ground = isoToScreen(s.x, s.y, 0);
+    const pos = isoToScreen(s.x, s.y, s.z + hopOffset);
+    const img = sprites[s.team === 'red' ? 'soldierRed' : 'soldierBlue'];
+
+    // 足元の影
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 14, 8, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(ground.sx, ground.sy + 2, view.tileHalfW * 0.3, view.tileHalfH * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(pos.sx, pos.sy);
+    // ぴょこぴょこ揺れ
+    const tilt = Math.sin(s.hopPhase) * (s.mode === 'flee' ? 0.18 : 0.07);
+    ctx.rotate(tilt);
+    if (s.facingLeft) ctx.scale(-1, 1);
+
+    if (img && img.complete && img.naturalWidth > 0) {
+      const h = view.tileHalfW * 1.48;
+      const w = h * (img.naturalWidth / img.naturalHeight);
+      ctx.drawImage(img, -w * 0.5, -h * 0.88, w, h);
+    }
+    ctx.restore();
+
+    // 驚いて逃げるときのコミカルな「！」マーク（傷つけ描写ゼロ）
+    if (s.shockBubble > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, s.shockBubble * 1.6);
+      const bx = pos.sx;
+      const by = pos.sy - view.tileHalfW * 1.68;
+      ctx.fillStyle = '#fff9df';
+      ctx.strokeStyle = '#3b2412';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(bx, by, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e03c28';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', bx, by + 0.5);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * 主手法の中核：巨大鯖の描画
+   * 高さ z の減少に伴ってスケールが増大し、着地時にスクワッシュ＆ストレッチする
+   */
+  function drawSabaEntity(sb) {
+    const pos = isoToScreen(sb.x, sb.y, sb.z);
+    const img = sprites.saba;
+
+    // 高さ z が減るほどスケールが増大（0.58 -> 1.0）
+    const heightRatio = Math.max(0, Math.min(1, sb.z / Math.max(1, sb.startZ)));
+    const dropScale = 0.58 + 0.42 * (1 - heightRatio);
+
+    const baseW = view.tileHalfW * 3.35 * (0.85 + (sb.fatness - 1.0) * 0.62) * dropScale;
+    const baseH = baseW * (165 / 420) * (1 + (sb.fatness - 1.0) * 0.28);
+
+    ctx.save();
+    ctx.translate(pos.sx, pos.sy - baseH * 0.25);
+    ctx.rotate(sb.angle);
+    ctx.scale((sb.flipX ? -1 : 1) * sb.squashX, sb.squashY);
+
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, -baseW * 0.5, -baseH * 0.5, baseW, baseH);
+    }
+
+    // つやつや光沢キラリ演出
+    const gleam = Math.sin(sb.shimmerPhase);
+    if (gleam > 0.55) {
+      ctx.globalAlpha = (gleam - 0.55) * 1.4;
+      ctx.fillStyle = '#ffffff';
+      const gx = baseW * 0.14;
+      const gy = -baseH * 0.16;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - 9);
+      ctx.lineTo(gx + 3, gy - 3);
+      ctx.lineTo(gx + 9, gy);
+      ctx.lineTo(gx + 3, gy + 3);
+      ctx.lineTo(gx, gy + 9);
+      ctx.lineTo(gx - 3, gy + 3);
+      ctx.lineTo(gx - 9, gy);
+      ctx.lineTo(gx - 3, gy - 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawParticle(pt) {
+    const pos = isoToScreen(pt.x, pt.y, pt.z);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / (pt.maxLife * 0.45)));
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pos.sx, pos.sy, pt.size * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    ctx.scale(view.dpr, view.dpr);
+
+    drawBackgroundRoom();
+    drawTabletopBoard();
+    drawShockwaves();
+    drawSortedDioramaEntities();
+    drawChargePreview();
+    drawFirstTouchGuide();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 11. 固定UI同期（2個のみ：左上蓄積HUD・右上段階ボタン）
+  // =========================================================================
+  const elSaba = document.getElementById('val-saba');
+  const elFlag = document.getElementById('val-flag');
+  const elFlagTotal = document.getElementById('val-flag-total');
+  const elMeterFill = document.getElementById('meter-fill');
+  const stageButtons = Array.from(document.querySelectorAll('.stage-btn'));
+
+  function syncHUD() {
+    elSaba.textContent = String(state.totalSabaDropped);
+    elFlag.textContent = String(state.flippedFlagCount);
+    elFlagTotal.textContent = `/${state.totalFlagCount}`;
+
+    const pct = Math.min(100, Math.round((state.flippedFlagCount / Math.max(1, state.totalFlagCount)) * 100));
+    elMeterFill.style.width = `${pct}%`;
+
+    const curCleared = state.clearedStages[state.stageIndex];
+    stageButtons.forEach((btn, idx) => {
+      btn.classList.toggle('active', idx === state.stageIndex);
+      btn.classList.toggle('cleared', state.clearedStages[idx]);
+      btn.classList.toggle('pulse-next', curCleared && idx === state.stageIndex + 1 && !state.clearedStages[idx]);
+    });
+  }
+
+  stageButtons.forEach((btn, idx) => {
+    btn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      SoundEngine.unlock();
+      buildStage(idx);
+      SoundEngine.playFlagChime(idx + 2);
+    });
+  });
+
+  document.getElementById('btn-reset').addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    SoundEngine.unlock();
+    buildStage(state.stageIndex);
+    SoundEngine.playFlagChime(0);
+  });
+
+  const btnSound = document.getElementById('btn-sound');
+  const iconOn = document.getElementById('icon-sound-on');
+  const iconOff = document.getElementById('icon-sound-off');
+  btnSound.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    const isMuted = SoundEngine.toggleMute();
+    btnSound.classList.toggle('muted', isMuted);
+    iconOn.style.display = isMuted ? 'none' : 'block';
+    iconOff.style.display = isMuted ? 'block' : 'none';
+  });
+
+  // =========================================================================
+  // 12. 入力ハンドラ（タップ／長押し／ドラッグで狙い調整＋キーボード補助）
+  // =========================================================================
+  function updateChargePoint(clientX, clientY) {
+    const G = STAGES[state.stageIndex].gridSize;
+    const iso = screenToIso(clientX, clientY);
+    state.charge.x = clampBoard(iso.x, G, 1.0);
+    state.charge.y = clampBoard(iso.y, G, 1.0);
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    SoundEngine.unlock();
+    state.hasInteracted = true;
+
+    canvas.setPointerCapture(e.pointerId);
+    state.charge.active = true;
+    state.charge.pointerId = e.pointerId;
+    state.charge.duration = 0;
+    state.charge.fatness = 1.0;
+    state.charge.lastTickStep = 0;
+    updateChargePoint(e.clientX, e.clientY);
+    SoundEngine.playChargeTick(0);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!state.charge.active || e.pointerId !== state.charge.pointerId) return;
+    e.preventDefault();
+    updateChargePoint(e.clientX, e.clientY);
+  });
+
+  function releaseCharge(e) {
+    if (!state.charge.active) return;
+    if (e && state.charge.pointerId !== null && e.pointerId !== state.charge.pointerId) return;
+    const { x, y, fatness } = state.charge;
+    state.charge.active = false;
+    state.charge.pointerId = null;
+    spawnSabaDrop(x, y, fatness);
+  }
+
+  canvas.addEventListener('pointerup', releaseCharge);
+  canvas.addEventListener('pointercancel', releaseCharge);
+
+  // キーボード補助（Space長押しで落下、1/2/3で段階切替、Rでやり直し）
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      SoundEngine.unlock();
+      state.hasInteracted = true;
+      const G = STAGES[state.stageIndex].gridSize;
+      state.charge.active = true;
+      state.charge.pointerId = null;
+      state.charge.x = G * 0.5 + (Math.random() - 0.5) * 3;
+      state.charge.y = G * 0.5 + (Math.random() - 0.5) * 3;
+      state.charge.duration = 0;
+      state.charge.fatness = 1.0;
+      state.charge.lastTickStep = 0;
+    } else if (e.key === '1' || e.key === '2' || e.key === '3') {
+      buildStage(Number(e.key) - 1);
+    } else if (e.key === 'r' || e.key === 'R') {
+      buildStage(state.stageIndex);
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' && state.charge.active) {
+      releaseCharge(null);
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    updateProjectionMetrics(STAGES[state.stageIndex].gridSize);
+  });
+
+  // =========================================================================
+  // 13. メインフレームループ開始
+  // =========================================================================
+  buildStage(0);
+
+  let lastTs = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+    lastTs = now;
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
