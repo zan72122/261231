@@ -1,0 +1,301 @@
+<!doctype html>
+<!--
+定番：原理＝あたたかさは外側から伝わり、中まで届くのに時間がかかる（だから外から順に、少しずつ溶ける）。
+担い手＝アイスの「色」。冷たい所は青白、あたたかさが届いた所はお日さまと同じ色になり、その色の帯が外から内へゆっくり進む。
+お日さま色になった外側だけがとろけて流れ落ち、青白い芯は最後まで固いまま残る。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title></title>
+<style>
+  * { margin:0 }
+  html,body { width:100%; height:100%; overflow:hidden; background:#FFE8C4 }
+  body { display:grid; place-items:center }
+  svg { display:block; width:min(100vw,177.777778vh); height:min(56.25vw,100vh); overflow:hidden }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <rect width="960" height="540" fill="#FFE8C4"/>
+  <g id="sun" transform="translate(852 94)">
+    <g id="rays" fill="#FFD47E">
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(0)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(30)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(60)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(90)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(120)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(150)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(180)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(210)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(240)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(270)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(300)"/>
+      <ellipse cy="-74" rx="15" ry="22" transform="rotate(330)"/>
+    </g>
+    <circle r="56" fill="#FFAE5A"/>
+  </g>
+  <path fill="#FDD9AA" d="M0 300Q120 228 250 280Q380 220 520 276Q660 214 800 268Q890 238 960 258V420H0Z"/>
+  <path fill="#A8DB8C" d="M0 342Q140 292 300 336Q470 282 640 332Q800 292 960 326V440H0Z"/>
+  <g fill="#7CC779">
+    <circle cx="34" cy="352" r="46"/><circle cx="96" cy="334" r="52"/><circle cx="156" cy="358" r="38"/>
+    <circle cx="884" cy="350" r="44"/><circle cx="940" cy="332" r="50"/>
+  </g>
+  <rect y="386" width="960" height="154" fill="#8ACF73"/>
+  <path fill="#72BF60" d="M0 470Q240 452 480 468T960 464V540H0Z"/>
+  <g id="flowers">
+    <g transform="translate(70 500)"><g fill="#FFFFFF"><circle cy="-9" r="7"/><circle cx="8.6" cy="-2.8" r="7"/><circle cx="5.3" cy="7.3" r="7"/><circle cx="-5.3" cy="7.3" r="7"/><circle cx="-8.6" cy="-2.8" r="7"/></g><circle r="6" fill="#FFCF3F"/></g>
+    <g transform="translate(450 512)"><g fill="#FF8FA3"><circle cy="-9" r="7"/><circle cx="8.6" cy="-2.8" r="7"/><circle cx="5.3" cy="7.3" r="7"/><circle cx="-5.3" cy="7.3" r="7"/><circle cx="-8.6" cy="-2.8" r="7"/></g><circle r="6" fill="#FFCF3F"/></g>
+    <g transform="translate(906 506)"><g fill="#FFFFFF"><circle cy="-9" r="7"/><circle cx="8.6" cy="-2.8" r="7"/><circle cx="5.3" cy="7.3" r="7"/><circle cx="-5.3" cy="7.3" r="7"/><circle cx="-8.6" cy="-2.8" r="7"/></g><circle r="6" fill="#FFCF3F"/></g>
+  </g>
+
+  <!-- table -->
+  <ellipse cx="650" cy="500" rx="72" ry="13" fill="#B9683A"/>
+  <rect x="632" y="428" width="36" height="74" fill="#C8743E"/>
+  <rect x="486" y="408" width="328" height="28" rx="14" fill="#E5934F"/>
+  <ellipse cx="650" cy="412" rx="120" ry="17" fill="#E8D5BA"/>
+  <ellipse cx="650" cy="407" rx="120" ry="17" fill="#FFF7E8"/>
+  <ellipse id="pool" cx="650" cy="406" rx="0" ry="0" fill="#FFAE5A"/>
+
+  <!-- cone in its holder -->
+  <ellipse cx="650" cy="352" rx="38" ry="8" fill="#5FB4D3"/>
+  <g id="cone">
+    <path fill="#C07A3E" d="M604 300H696L650 422Z"/>
+    <g fill="#A9672F">
+      <path d="M626 312L636 322L626 332L616 322Z"/><path d="M650 312L660 322L650 332L640 322Z"/><path d="M674 312L684 322L674 332L664 322Z"/>
+      <path d="M638 336L648 346L638 356L628 346Z"/><path d="M662 336L672 346L662 356L652 346Z"/>
+    </g>
+  </g>
+  <path fill="#7CC8E3" d="M612 352H688L680 402Q650 410 620 402Z"/>
+
+  <!-- the scoop: colour shows how far the warmth has got -->
+  <g id="scoop">
+    <g id="shell" fill="#C6E8FF">
+      <circle id="outer" cx="650" cy="222" r="100"/>
+      <circle id="sk0" cx="650" cy="308" r="21"/>
+      <circle id="sk1" cx="650" cy="308" r="21"/>
+      <circle id="sk2" cx="650" cy="308" r="21"/>
+      <circle id="sk3" cx="650" cy="308" r="21"/>
+      <circle id="sk4" cx="650" cy="308" r="21"/>
+    </g>
+    <circle id="core" cx="650" cy="222" r="100" fill="#C6E8FF"/>
+  </g>
+  <g id="drips" fill="#FFAE5A"></g>
+
+  <ellipse cx="255" cy="505" rx="66" ry="8" fill="#6FB95E"/>
+  <g id="P" transform="translate(255 181) scale(1.2)">
+  <g id="princess">
+    <g id="bob">
+      <path fill="#743337" d="M-69 90 C-69 56 -37 35 0 35 S69 53 69 92 L69 122 C69 134 76 138 76 143 C76 153 62 162 48 161 Q38 174 22 170 H-22 Q-38 174 -48 161 C-62 162 -76 153 -76 143 C-76 138 -69 134 -69 122Z"/>
+      <path fill="#A34B31" d="M-47 152 C-69 161 -78 140 -77 137 C-66 137 -70 107 -69.9 89 L-52 74 Q-39 121 -47 152 M47 152 C69 161 78 140 77 137 C66 137 70 107 69.9 89 L52 74 Q39 121 47 152"/>
+    </g>
+    <g id="slippers">
+      <path fill="#FFE8CD" d="M-33 233 H-5 V261 H-33Z M5 233 H33 V261 H5Z"/>
+      <path fill="#BD214B" d="M-5 253 V265 Q-5 270 -11 270 H-37 Q-47 270 -46 262 C-45 255 -38 252 -33 252 Q-21 258 -5 253 M5 253 V265 Q5 270 11 270 H37 Q47 270 46 262 C45 255 38 252 33 252 Q21 258 5 253"/>
+    </g>
+    <g id="gown">
+      <path fill="#F5445D" d="M-30 144 Q-22 138 0 138 T30 144 L25 178 C47 189 64 215 67 233 Q69 239 61 241 C31 250 -31 250 -61 241 Q-69 239 -67 233 C-64 215 -47 189 -25 178Z"/>
+      <path fill="#FF7772" d="M-16 179 C-29 196 -37 218 -42 245 Q0 251 42 245 C37 218 29 196 16 179Z"/>
+      <path fill="#BD214B" d="M-67 232 Q0 247 67 232 C69 238 67 240 61 242 C31 251 -31 251 -61 242 C-67 240 -69 238 -67 232"/>
+      <path fill="#BD214B" d="M-26.4 169 Q0 172 26.4 169 L25 179 Q0 183 -25 179Z"/>
+      <path fill="#FFE8B1" d="M-12 138 L-10 149 Q0 160 10 149 L12 138Z"/>
+      <path fill="#FFF8DF" d="M-24 142 Q-24 164 -8 161 Q-2 160 0 152 Q2 160 8 161 Q24 164 24 142 L0 147Z"/>
+      <circle cx="0" cy="155" r="5.8" fill="#FFCA39"/>
+      <g id="armL">
+        <path fill="#FFCB89" d="M-51 162 Q-59 173 -68 179 C-77 183 -79 190 -75 196 Q-71 202 -63 198 C-62 205 -54 203 -54 197 Q-54 190 -49 186 L-36 173Z"/>
+        <path fill="#BD214B" d="M-60 174 Q-55 183 -46 186 L-37 177 L-52 163Z"/>
+      </g>
+      <g id="armR">
+        <path fill="#FFCB89" d="M51 162 Q59 173 68 179 C77 183 79 190 75 196 Q71 202 63 198 C62 205 54 203 54 197 Q54 190 49 186 L36 173Z"/>
+        <path fill="#BD214B" d="M60 174 Q55 183 46 186 L37 177 L52 163Z"/>
+      </g>
+      <path fill="#FF7772" d="M-24 141 C-39 139 -53 149 -57 161 C-61 175 -43 186 -33 179 Q-23 173 -24 141"/>
+      <path fill="#FF7772" d="M24 141 C39 139 53 149 57 161 C61 175 43 186 33 179 Q23 173 24 141"/>
+    </g>
+    <g id="face">
+      <g fill="#FFBD80">
+        <ellipse cx="-51.5" cy="103" rx="11" ry="12"/>
+        <ellipse cx="51.5" cy="103" rx="11" ry="12"/>
+      </g>
+      <path fill="#FFD798" d="M0 43 C-37 43 -54 65 -54 100 C-54 128 -32 146 0 146 S54 128 54 100 C54 65 37 43 0 43"/>
+      <g fill="#FF9F78">
+        <ellipse cx="-39" cy="115.5" rx="8" ry="5"/>
+        <ellipse cx="39" cy="115.5" rx="8" ry="5"/>
+      </g>
+      <path id="brows" fill="none" stroke="#753D32" stroke-width="3.3" stroke-linecap="round" d="M-35 81 Q-28 73 -20 78 M35 81 Q28 73 20 78"/>
+      <g id="eyes">
+        <g fill="#251925">
+          <ellipse cx="-25" cy="100.5" rx="7.1" ry="13"/>
+          <ellipse cx="25" cy="100.5" rx="7.1" ry="13"/>
+        </g>
+        <g fill="#FFFEF6">
+          <circle cx="-26.5" cy="96" r="2.7"/>
+          <circle cx="23.5" cy="96" r="2.7"/>
+        </g>
+      </g>
+      <path id="mouth" fill="none" stroke="#632D32" stroke-width="3.5" stroke-linecap="round" d="M-15.5 122 C-8 130 8 130 15.5 122"/>
+    </g>
+    <g id="fringe">
+      <path fill="#A34B31" d="M-69.7 100 C-73 55 -45 24 0 24 C42 24 73 53 69.7 100 Q64 90 54 92 C48 76 31 75 20 50 C4 68 -22 72 -45 74 Q-51 81 -54 92 Q-64 90 -69 100"/>
+      <path fill="#B75730" d="M-69.9 90 C-69.9 52 -42 24 0 24 Q17 24 28 33 C19 56 -11 67 -44 68 Q-62 71 -69 89"/>
+    </g>
+    <g id="crown">
+      <path fill="#FFCE34" d="M-34 14 L-16.5 22 Q-14 23 -12.5 20 L0 4 L12.5 20 Q14 23 16.5 22 L34 14 L28 39 Q0 32 -28 39Z"/>
+      <path fill="#F49B21" d="M-29.5 33 Q0 26 29.5 33 L28 39 Q0 32 -28 39Z"/>
+      <g fill="#FFCE34">
+        <circle cy="5" r="5"/>
+        <circle cx="-33.5" cy="14.5" r="4.7"/>
+        <circle cx="33.5" cy="14.5" r="4.7"/>
+      </g>
+      <path fill="#BD214B" d="M0 15 Q6 19 6 23.5 Q6 27 0 31 Q-6 27 -6 23.5 Q-6 19 0 15"/>
+    </g>
+  </g>
+  </g>
+  <rect id="veil" width="960" height="540" fill="#FFE8C4" opacity="1"/>
+</svg>
+<script>
+(() => {
+  "use strict";
+  const duration = 30;
+  const get = id => document.getElementById(id);
+  const set = (id,name,value) => get(id).setAttribute(name, value);
+  const tr = (id,value) => set(id,'transform',value);
+  const mix = (a,b,u) => a+(b-a)*u;
+  const clamp = v => Math.max(0,Math.min(1,v));
+  const ramp = (t,a,b) => clamp((t-a)/(b-a));
+  const ease = u => u*u*(3-2*u);
+  const step = (t,a,b) => ease(ramp(t,a,b));
+  const hold = (t,a,b,c,d) => step(t,a,b)-step(t,c,d);
+  const arc = u => 4*u*(1-u);
+  const bump = (t,a,b) => arc(step(t,a,b));
+  function keys(t,points) {
+    let [a,v] = points[0];
+    for (let i=1; i<points.length; i++) {
+      let [b,w] = points[i];
+      if (t<=b) return mix(v,w,step(t,a,b));
+      a=b; v=w;
+    }
+    return v;
+  }
+  function blink(t,...at) {
+    return 1 - .94*Math.max(0,...at.map(b=>hold(t,b-.11,b-.018,b+.018,b+.12)));
+  }
+  const hex = c => [1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
+  const col = (a,b,u) => { const A=hex(a), B=hex(b);
+    return '#'+A.map((v,i)=>Math.round(mix(v,B[i],clamp(u))).toString(16).padStart(2,'0')).join(''); };
+
+  // The princess keeps the exact reference shapes; only whole parts are moved.
+  function pose({x,y,s,tilt=0,breath=0,lx=0,ly=0,eyes=1,smile=1,brow=0,armL=0,armR=0,sway=0}) {
+    tr('P',`translate(${x} ${y}) scale(${s})`);
+    tr('princess',`rotate(${sway} 0 262)`);
+    const head=`translate(0 ${breath}) rotate(${tilt} 0 140)`;
+    tr('bob',head); tr('face',head); tr('fringe',head); tr('crown',head);
+    tr('eyes',`translate(${lx} ${ly+100.5}) scale(1 ${eyes}) translate(0 -100.5)`);
+    tr('brows',`translate(${lx*.4} ${ly*.3-brow})`);
+    const d=122+8*smile;
+    set('mouth','d',`M-15.5 122 C-8 ${d} 8 ${d} 15.5 122`);
+    tr('armL',`rotate(${armL} -43 167)`);
+    tr('armR',`rotate(${-armR} 43 167)`);
+  }
+
+  const COLD='#C6E8FF', WARM='#FFAE5A', CX=650, TOP=300;
+  // How far the warmth has crept in (F) and how much is still solid (R).
+  const FK=[[0,100],[2.5,100],[6,82],[10,66],[14,50],[18,34],[21.5,16],[24,0],[30,0]];
+  const RK=[[0,100],[5.5,100],[9,93],[13,83],[17,72],[21,60],[25,49],[27.5,46],[30,46]];
+  const solid = t => keys(t,RK);
+
+  const NS='http://www.w3.org/2000/svg';
+  const dripStarts=[7.0,8.8,10.5,12.1,13.7,15.3,16.9,18.5,20.1,21.7,23.4];
+  const drips=dripStarts.map((t0,i)=>{
+    const e=document.createElementNS(NS,'ellipse');
+    get('drips').appendChild(e);
+    return {e,t0,side:i%2?1:-1};
+  });
+  function along(pts,u) {
+    const seg=[]; let total=0;
+    for(let i=1;i<pts.length;i++){ const l=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]); seg.push(l); total+=l; }
+    let d=u*total;
+    for(let i=0;i<seg.length;i++){
+      if(d<=seg[i]||i===seg.length-1){ const k=clamp(d/seg[i]);
+        return [mix(pts[i][0],pts[i+1][0],k),mix(pts[i][1],pts[i+1][1],k)]; }
+      d-=seg[i];
+    }
+  }
+  function drawDrips(t) {
+    for(const d of drips) {
+      const u=(t-d.t0)/4.2;
+      if(u<=0||u>=1){ d.e.setAttribute('rx',0); d.e.setAttribute('ry',0); continue; }
+      const R=solid(d.t0), s=d.side;
+      const pts=[[CX+s*.58*R,TOP+8+.2*R],[CX+s*34,331],[CX+s*22,349],[CX+s*41,356],[CX+s*42,398],[CX+s*62,406]];
+      const grow=step(u,0,.16), sink=1-step(u,.86,1);
+      const [x,y]=along(pts,step(u,.12,.88));
+      d.e.setAttribute('cx',x); d.e.setAttribute('cy',y);
+      d.e.setAttribute('rx',7.5*grow*(1+.5*(1-sink))*sink+0.001);
+      d.e.setAttribute('ry',10.5*grow*sink);
+    }
+  }
+
+  function drawScoop(t) {
+    const R=solid(t), F=Math.min(keys(t,FK),R);
+    const cy=TOP-R+22;
+    set('outer','cy',cy); set('outer','r',R);
+    for(let i=0;i<5;i++){
+      set('sk'+i,'cx',CX+(i-2)*.37*R); set('sk'+i,'cy',TOP+8*(R/100)); set('sk'+i,'r',.21*R);
+    }
+    set('shell','fill',col(COLD,WARM,step(t,2.5,4.5)));
+    set('core','cy',cy); set('core','r',Math.max(0,F));
+    const melted=clamp((1e4-R*R)/(1e4-46*46));
+    const pr=112*Math.sqrt(melted);
+    set('pool','rx',pr); set('pool','ry',pr*.13);
+  }
+
+  function draw(t) {
+    tr('rays',`rotate(${t*12})`);
+    drawScoop(t);
+    drawDrips(t);
+    const k=p=>keys(t,p);
+    const x=k([[0,255],[4.5,255],[6.5,275],[26,275],[28,255],[30,255]]);
+    const hop=12*bump(t,22.2,22.9)+8*bump(t,22.9,23.5);
+    pose({x,y:181-hop,s:1.2,
+      breath:1.2*Math.sin(t*2*Math.PI/3),
+      tilt:k([[0,0],[4.5,0],[6,6],[9,4],[10.5,-3],[12,-3],[16.6,-2],[17.4,4],[18,-1],[18.6,4],[19.4,0],[30,0]]),
+      lx:k([[0,5],[4,5],[6,6.5],[25.5,6.5],[27.2,0],[29.6,0],[30,5]]),
+      ly:k([[0,-1],[4,-1],[6,-3.5],[12,-4],[16,-2.5],[25.5,-2],[27.2,0],[29.6,0],[30,-1]]),
+      eyes:blink(t,1.4,5.2,9.6,13.3,17.9,21,25.1,28),
+      smile:k([[0,1],[4.5,1],[6,.45],[10,.3],[14,.35],[16.5,.9],[19.5,1.1],[22,1.45],[25,1.3],[27,1],[30,1]]),
+      brow:k([[0,0],[7.5,0],[8.5,3],[11,3],[12,0],[30,0]]),
+      armL:k([[0,0],[7.5,0],[8.6,28],[11.5,28],[12.5,0],[21.8,0],[22.4,40],[24.6,40],[25.8,0],[30,0]]),
+      armR:k([[0,0],[12,0],[13.2,68],[16.8,68],[18,0],[21.8,0],[22.4,40],[24.6,40],[25.8,0],[30,0]])});
+    set('veil','opacity',Math.max(step(t,28.6,29.6),1-step(t,0,.8)));
+  }
+  window.drawAt = t => draw(((t%duration)+duration)%duration);
+
+  // Keep the same point in the story when the page goes into the background.
+  let origin = performance.now(), last = origin;
+  function tick() {
+    const now = performance.now();
+    if (!document.hidden) draw(((now-origin)/1000) % duration);
+    last = now;
+  }
+  function frame() {
+    tick();
+    requestAnimationFrame(frame);
+  }
+  let hiddenAt = document.hidden ? origin : null;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt = performance.now();
+    else if (hiddenAt !== null) {
+      origin += performance.now() - hiddenAt;
+      hiddenAt = null;
+      tick();
+    }
+  });
+  draw(0);
+  requestAnimationFrame(frame);
+  // Some embedded views pause frame callbacks while still showing the page.
+  setInterval(() => { if (!document.hidden && performance.now()-last > 90) tick() }, 50);
+})();
+</script>
+</body>
+</html>
