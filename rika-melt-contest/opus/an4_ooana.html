@@ -1,0 +1,336 @@
+<!doctype html>
+<!--
+大穴：発想の出発点＝理科の図ではなく劇にする。アイスは「眠っている雪の子たち」、あたたかさは「お日さまの子」という登場人物。
+原理＝溶けるには一粒ごとにたくさんのあたたかさが要る（融解熱）。雪の子はお日さまの子を3人受け取ってやっと目を覚まし、手を離して流れ出す。
+お日さまの子が届くのは外側の子だけなので、内側の子は眠ったまま順番を待つ。だから一度には溶けず、少しずつしか進まない。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title></title>
+<style>
+  * { margin:0 }
+  html,body { width:100%; height:100%; overflow:hidden; background:#B5E4FA }
+  body { display:grid; place-items:center }
+  svg { display:block; width:min(100vw,177.777778vh); height:min(56.25vw,100vh); overflow:hidden }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <rect width="960" height="540" fill="#B5E4FA"/>
+  <g transform="translate(838 92)">
+    <g id="rays" fill="#FFE38A">
+      <ellipse cy="-76" rx="15" ry="21" transform="rotate(0)"/><ellipse cy="-76" rx="15" ry="21" transform="rotate(36)"/>
+      <ellipse cy="-76" rx="15" ry="21" transform="rotate(72)"/><ellipse cy="-76" rx="15" ry="21" transform="rotate(108)"/>
+      <ellipse cy="-76" rx="15" ry="21" transform="rotate(144)"/><ellipse cy="-76" rx="15" ry="21" transform="rotate(180)"/>
+      <ellipse cy="-76" rx="15" ry="21" transform="rotate(216)"/><ellipse cy="-76" rx="15" ry="21" transform="rotate(252)"/>
+      <ellipse cy="-76" rx="15" ry="21" transform="rotate(288)"/><ellipse cy="-76" rx="15" ry="21" transform="rotate(324)"/>
+    </g>
+    <circle r="56" fill="#FFC23C"/>
+  </g>
+  <path fill="#F4FCFF" d="M300 96C278 95 280 59 315 63C325 24 370 20 390 49C410 38 431 55 431 67C463 64 469 95 446 96Z"/>
+  <path fill="#B4E5C0" d="M0 300Q150 236 310 288Q480 230 640 286Q800 236 960 272V430H0Z"/>
+  <path fill="#93D69E" d="M0 352Q170 304 360 344Q560 296 760 340Q880 312 960 330V440H0Z"/>
+  <rect y="418" width="960" height="122" fill="#80CC80"/>
+  <path fill="#6CBF6F" d="M0 486Q260 470 520 484T960 478V540H0Z"/>
+  <g transform="translate(64 502)"><g fill="#FFFFFF"><circle cy="-9" r="7"/><circle cx="8.6" cy="-2.8" r="7"/><circle cx="5.3" cy="7.3" r="7"/><circle cx="-5.3" cy="7.3" r="7"/><circle cx="-8.6" cy="-2.8" r="7"/></g><circle r="6" fill="#FFCF3F"/></g>
+  <g transform="translate(410 514)"><g fill="#FFB3C6"><circle cy="-9" r="7"/><circle cx="8.6" cy="-2.8" r="7"/><circle cx="5.3" cy="7.3" r="7"/><circle cx="-5.3" cy="7.3" r="7"/><circle cx="-8.6" cy="-2.8" r="7"/></g><circle r="6" fill="#FFCF3F"/></g>
+  <g transform="translate(880 506)"><g fill="#FFFFFF"><circle cy="-9" r="7"/><circle cx="8.6" cy="-2.8" r="7"/><circle cx="5.3" cy="7.3" r="7"/><circle cx="-5.3" cy="7.3" r="7"/><circle cx="-8.6" cy="-2.8" r="7"/></g><circle r="6" fill="#FFCF3F"/></g>
+
+  <!-- table, holder and cone -->
+  <rect x="520" y="462" width="18" height="52" rx="7" fill="#C7783F"/>
+  <rect x="682" y="462" width="18" height="52" rx="7" fill="#C7783F"/>
+  <ellipse cx="610" cy="460" rx="132" ry="18" fill="#D9884A"/>
+  <ellipse cx="610" cy="452" rx="132" ry="18" fill="#F0A462"/>
+  <ellipse id="pool" cx="610" cy="450" rx="0" ry="0" fill="#FFE5C4"/>
+  <ellipse cx="610" cy="404" rx="30" ry="6" fill="#73C2DE"/>
+  <path fill="#D2904E" d="M552 296H668L610 444Z"/>
+  <g fill="#B8763A">
+    <path d="M586 308L596 318L586 328L576 318Z"/><path d="M610 308L620 318L610 328L600 318Z"/><path d="M634 308L644 318L634 328L624 318Z"/>
+    <path d="M598 334L608 344L598 354L588 344Z"/><path d="M622 334L632 344L622 354L612 344Z"/>
+    <path d="M610 360L620 370L610 380L600 370Z"/>
+  </g>
+  <path fill="#9ED8EC" d="M580 404H640L634 451H586Z"/>
+  <g id="snow"></g>
+  <g id="awake"></g>
+
+  <ellipse cx="230" cy="505" rx="66" ry="8" fill="#6CBF6F"/>
+  <g id="P" transform="translate(230 181) scale(1.2)">
+  <g id="princess">
+    <g id="bob">
+      <path fill="#743337" d="M-69 90 C-69 56 -37 35 0 35 S69 53 69 92 L69 122 C69 134 76 138 76 143 C76 153 62 162 48 161 Q38 174 22 170 H-22 Q-38 174 -48 161 C-62 162 -76 153 -76 143 C-76 138 -69 134 -69 122Z"/>
+      <path fill="#A34B31" d="M-47 152 C-69 161 -78 140 -77 137 C-66 137 -70 107 -69.9 89 L-52 74 Q-39 121 -47 152 M47 152 C69 161 78 140 77 137 C66 137 70 107 69.9 89 L52 74 Q39 121 47 152"/>
+    </g>
+    <g id="slippers">
+      <path fill="#FFE8CD" d="M-33 233 H-5 V261 H-33Z M5 233 H33 V261 H5Z"/>
+      <path fill="#BD214B" d="M-5 253 V265 Q-5 270 -11 270 H-37 Q-47 270 -46 262 C-45 255 -38 252 -33 252 Q-21 258 -5 253 M5 253 V265 Q5 270 11 270 H37 Q47 270 46 262 C45 255 38 252 33 252 Q21 258 5 253"/>
+    </g>
+    <g id="gown">
+      <path fill="#F5445D" d="M-30 144 Q-22 138 0 138 T30 144 L25 178 C47 189 64 215 67 233 Q69 239 61 241 C31 250 -31 250 -61 241 Q-69 239 -67 233 C-64 215 -47 189 -25 178Z"/>
+      <path fill="#FF7772" d="M-16 179 C-29 196 -37 218 -42 245 Q0 251 42 245 C37 218 29 196 16 179Z"/>
+      <path fill="#BD214B" d="M-67 232 Q0 247 67 232 C69 238 67 240 61 242 C31 251 -31 251 -61 242 C-67 240 -69 238 -67 232"/>
+      <path fill="#BD214B" d="M-26.4 169 Q0 172 26.4 169 L25 179 Q0 183 -25 179Z"/>
+      <path fill="#FFE8B1" d="M-12 138 L-10 149 Q0 160 10 149 L12 138Z"/>
+      <path fill="#FFF8DF" d="M-24 142 Q-24 164 -8 161 Q-2 160 0 152 Q2 160 8 161 Q24 164 24 142 L0 147Z"/>
+      <circle cx="0" cy="155" r="5.8" fill="#FFCA39"/>
+      <g id="armL">
+        <path fill="#FFCB89" d="M-51 162 Q-59 173 -68 179 C-77 183 -79 190 -75 196 Q-71 202 -63 198 C-62 205 -54 203 -54 197 Q-54 190 -49 186 L-36 173Z"/>
+        <path fill="#BD214B" d="M-60 174 Q-55 183 -46 186 L-37 177 L-52 163Z"/>
+      </g>
+      <g id="armR">
+        <path fill="#FFCB89" d="M51 162 Q59 173 68 179 C77 183 79 190 75 196 Q71 202 63 198 C62 205 54 203 54 197 Q54 190 49 186 L36 173Z"/>
+        <path fill="#BD214B" d="M60 174 Q55 183 46 186 L37 177 L52 163Z"/>
+      </g>
+      <path fill="#FF7772" d="M-24 141 C-39 139 -53 149 -57 161 C-61 175 -43 186 -33 179 Q-23 173 -24 141"/>
+      <path fill="#FF7772" d="M24 141 C39 139 53 149 57 161 C61 175 43 186 33 179 Q23 173 24 141"/>
+    </g>
+    <g id="face">
+      <g fill="#FFBD80">
+        <ellipse cx="-51.5" cy="103" rx="11" ry="12"/>
+        <ellipse cx="51.5" cy="103" rx="11" ry="12"/>
+      </g>
+      <path fill="#FFD798" d="M0 43 C-37 43 -54 65 -54 100 C-54 128 -32 146 0 146 S54 128 54 100 C54 65 37 43 0 43"/>
+      <g fill="#FF9F78">
+        <ellipse cx="-39" cy="115.5" rx="8" ry="5"/>
+        <ellipse cx="39" cy="115.5" rx="8" ry="5"/>
+      </g>
+      <path id="brows" fill="none" stroke="#753D32" stroke-width="3.3" stroke-linecap="round" d="M-35 81 Q-28 73 -20 78 M35 81 Q28 73 20 78"/>
+      <g id="eyes">
+        <g fill="#251925">
+          <ellipse cx="-25" cy="100.5" rx="7.1" ry="13"/>
+          <ellipse cx="25" cy="100.5" rx="7.1" ry="13"/>
+        </g>
+        <g fill="#FFFEF6">
+          <circle cx="-26.5" cy="96" r="2.7"/>
+          <circle cx="23.5" cy="96" r="2.7"/>
+        </g>
+      </g>
+      <path id="mouth" fill="none" stroke="#632D32" stroke-width="3.5" stroke-linecap="round" d="M-15.5 122 C-8 130 8 130 15.5 122"/>
+    </g>
+    <g id="fringe">
+      <path fill="#A34B31" d="M-69.7 100 C-73 55 -45 24 0 24 C42 24 73 53 69.7 100 Q64 90 54 92 C48 76 31 75 20 50 C4 68 -22 72 -45 74 Q-51 81 -54 92 Q-64 90 -69 100"/>
+      <path fill="#B75730" d="M-69.9 90 C-69.9 52 -42 24 0 24 Q17 24 28 33 C19 56 -11 67 -44 68 Q-62 71 -69 89"/>
+    </g>
+    <g id="crown">
+      <path fill="#FFCE34" d="M-34 14 L-16.5 22 Q-14 23 -12.5 20 L0 4 L12.5 20 Q14 23 16.5 22 L34 14 L28 39 Q0 32 -28 39Z"/>
+      <path fill="#F49B21" d="M-29.5 33 Q0 26 29.5 33 L28 39 Q0 32 -28 39Z"/>
+      <g fill="#FFCE34">
+        <circle cy="5" r="5"/>
+        <circle cx="-33.5" cy="14.5" r="4.7"/>
+        <circle cx="33.5" cy="14.5" r="4.7"/>
+      </g>
+      <path fill="#BD214B" d="M0 15 Q6 19 6 23.5 Q6 27 0 31 Q-6 27 -6 23.5 Q-6 19 0 15"/>
+    </g>
+  </g>
+  </g>
+  <g id="sprites"></g>
+  <rect id="veil" width="960" height="540" fill="#B5E4FA" opacity="1"/>
+</svg>
+<script>
+(() => {
+  "use strict";
+  const duration = 30;
+  const get = id => document.getElementById(id);
+  const set = (id,name,value) => get(id).setAttribute(name, value);
+  const tr = (id,value) => set(id,'transform',value);
+  const mix = (a,b,u) => a+(b-a)*u;
+  const clamp = v => Math.max(0,Math.min(1,v));
+  const ramp = (t,a,b) => clamp((t-a)/(b-a));
+  const ease = u => u*u*(3-2*u);
+  const step = (t,a,b) => ease(ramp(t,a,b));
+  const hold = (t,a,b,c,d) => step(t,a,b)-step(t,c,d);
+  const arc = u => 4*u*(1-u);
+  const bump = (t,a,b) => arc(step(t,a,b));
+  function keys(t,points) {
+    let [a,v] = points[0];
+    for (let i=1; i<points.length; i++) {
+      let [b,w] = points[i];
+      if (t<=b) return mix(v,w,step(t,a,b));
+      a=b; v=w;
+    }
+    return v;
+  }
+  function blink(t,...at) {
+    return 1 - .94*Math.max(0,...at.map(b=>hold(t,b-.11,b-.018,b+.018,b+.12)));
+  }
+  const rnd = i => { const v=Math.sin(i*12.9898+2.7)*43758.5453; return v-Math.floor(v); };
+  const hex = c => [1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
+  const col = (a,b,u) => { const A=hex(a), B=hex(b);
+    return '#'+A.map((v,i)=>Math.round(mix(v,B[i],clamp(u))).toString(16).padStart(2,'0')).join(''); };
+  const NS='http://www.w3.org/2000/svg';
+  const make = (tag,parent,attrs={}) => { const e=document.createElementNS(NS,tag);
+    for(const k in attrs) e.setAttribute(k,attrs[k]); parent.appendChild(e); return e; };
+  function along(pts,u) {
+    const seg=[]; let total=0;
+    for(let i=1;i<pts.length;i++){ const l=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]); seg.push(l); total+=l; }
+    let d=u*total;
+    for(let i=0;i<seg.length;i++){
+      if(d<=seg[i]||i===seg.length-1){ const k=clamp(d/seg[i]);
+        return [mix(pts[i][0],pts[i+1][0],k),mix(pts[i][1],pts[i+1][1],k)]; }
+      d-=seg[i];
+    }
+  }
+
+  // The princess keeps the exact reference shapes; only whole parts are moved.
+  function pose({x,y,s,tilt=0,breath=0,lx=0,ly=0,eyes=1,smile=1,brow=0,armL=0,armR=0,sway=0}) {
+    tr('P',`translate(${x} ${y}) scale(${s})`);
+    tr('princess',`rotate(${sway} 0 262)`);
+    const head=`translate(0 ${breath}) rotate(${tilt} 0 140)`;
+    tr('bob',head); tr('face',head); tr('fringe',head); tr('crown',head);
+    tr('eyes',`translate(${lx} ${ly+100.5}) scale(1 ${eyes}) translate(0 -100.5)`);
+    tr('brows',`translate(${lx*.4} ${ly*.3-brow})`);
+    const d=122+8*smile;
+    set('mouth','d',`M-15.5 122 C-8 ${d} 8 ${d} 15.5 122`);
+    tr('armL',`rotate(${armL} -43 167)`);
+    tr('armR',`rotate(${-armR} 43 167)`);
+  }
+
+  // --- the scoop is a huddle of sleeping snow children
+  const SNOW='#F2FAFF', WARMED='#FFE6CC', C=[610,205], GAP=33, KR=19, SUN=[838,92];
+  const toSun=(()=>{ const dx=SUN[0]-C[0], dy=SUN[1]-C[1], l=Math.hypot(dx,dy); return [dx/l,dy/l]; })();
+  const kids=[];
+  for(let j=-4;j<=4;j++) for(let i=-4;i<=4;i++){
+    const x=C[0]+(i+((j&1)?.5:0))*GAP, y=C[1]+j*GAP*.866;
+    if(Math.hypot(x-C[0],y-C[1])<=101) kids.push({x,y,dist:Math.hypot(x-C[0],y-C[1])});
+  }
+  kids.sort((a,b)=>a.dist-b.dist);           // inner ones first, outer ones drawn on top
+  kids.forEach((k,n)=>{
+    const g=make('g',get('snow'));
+    k.g=g; k.n=n; g.__n=n;
+    k.body=make('circle',g,{r:KR,fill:SNOW});
+    k.face=make('g',g,{opacity:0});
+    k.sleep=make('path',k.face,{d:'M-10 -1Q-6.5 2.6 -3 -1M3 -1Q6.5 2.6 10 -1',fill:'none',stroke:'#6B5B73','stroke-width':2.2,'stroke-linecap':'round'});
+    k.open=make('g',k.face,{fill:'#3A2B3F',opacity:0});
+    make('ellipse',k.open,{cx:-6.5,cy:-1.5,rx:2.5,ry:3.4}); make('ellipse',k.open,{cx:6.5,cy:-1.5,rx:2.5,ry:3.4});
+    k.mouth=make('path',k.face,{d:'M-3.5 5Q0 8.6 3.5 5',fill:'none',stroke:'#8A4B5A','stroke-width':2,'stroke-linecap':'round',opacity:0});
+    k.blush=make('g',k.face,{fill:'#FFB3B3',opacity:0});
+    make('ellipse',k.blush,{cx:-11,cy:4,rx:3.6,ry:2.4}); make('ellipse',k.blush,{cx:11,cy:4,rx:3.6,ry:2.4});
+  });
+  // Warmth comes from the sun side, so the children facing it are reached first.
+  const order=kids.slice().sort((a,b)=>((b.x-C[0])*toSun[0]+(b.y-C[1])*toSun[1]+3*rnd(b.n))
+                                      -((a.x-C[0])*toSun[0]+(a.y-C[1])*toSun[1]+3*rnd(a.n)));
+  const RIGHT=[[672,444],[702,450],[730,442],[688,430],[716,432],[656,430]];
+  const LEFT=[[548,444],[518,450],[492,442],[532,430]];
+  const sprites=[];
+  order.slice(0,10).forEach((k,i)=>{
+    const first=4.5+1.9*i;
+    k.hugs=[first,first+1.5,first+3];
+    k.wake=first+3.5;
+    const spot=(k.x>=C[0]&&RIGHT.length)||!LEFT.length?RIGHT.shift():LEFT.shift();
+    k.spot=spot; k.side=spot[0]<C[0]?-1:1;
+    // where on this child the sun children land
+    const dx=SUN[0]-k.x, dy=SUN[1]-k.y, l=Math.hypot(dx,dy);
+    k.dir=[dx/l,dy/l];
+    k.hugs.forEach((a,h)=>{
+      const g=make('g',get('sprites'));
+      make('circle',g,{r:11,fill:'#FFB52E'});
+      make('circle',g,{cx:-3.6,cy:-1.5,r:1.7,fill:'#7A3E12'});
+      make('circle',g,{cx:3.6,cy:-1.5,r:1.7,fill:'#7A3E12'});
+      sprites.push({g,kid:k,a,bend:(h%2?1:-1)*(30+20*rnd(i*3+h))});
+    });
+  });
+  const wakes=order.slice(0,10).map(k=>k.wake);
+
+  function drawSnow(t) {
+    const reveal=step(t,1.2,3.0);
+    let pooled=0;
+    for(const k of kids){
+      const w=k.hugs?k.hugs.reduce((s,a)=>s+step(t,a,a+.6),0)/3:0;
+      const awake=k.hugs?step(t,k.hugs[2]+.1,k.hugs[2]+.5):0;
+      let x=k.x, y=k.y, rot=0, sx=1, sy=1;
+      if(k.hugs&&t>=k.wake){
+        const u=step(t,k.wake,k.wake+3.4), s=k.side;
+        const pts=[[k.x,k.y],[k.x+k.dir[0]*16,k.y+k.dir[1]*16],[C[0]+s*70,300],[C[0]+s*40,396],k.spot];
+        [x,y]=along(pts,u);
+        const flat=step(t,k.wake+2.6,k.wake+3.4);
+        x+=flat*5*Math.sin(1.3*t+k.n*.7); y+=flat*1.5*Math.sin(2.1*t+k.n);
+        rot=8*Math.sin(3*t+k.n)*(1-flat)+5*flat*Math.sin(1.7*t+k.n);
+        sx=1+.1*flat; sy=1-.16*flat;
+        pooled+=flat;
+        if(k.g.parentNode!==get('awake')) get('awake').appendChild(k.g);
+      } else {
+        if(k.g.parentNode!==get('snow')){
+          const after=[...get('snow').children].find(e=>e.__n>k.n);
+          get('snow').insertBefore(k.g,after||null);
+        }
+        const amp=w*(4+10*w);
+        rot=amp*Math.sin((5+5*w)*t+k.n);
+        const breathe=.012*Math.sin(1.6*t+k.n*.9);
+        sx=1+breathe; sy=1-breathe;
+      }
+      k.g.setAttribute('transform',`translate(${x} ${y}) rotate(${rot}) scale(${sx} ${sy})`);
+      k.body.setAttribute('fill',col(SNOW,WARMED,w));
+      k.face.setAttribute('opacity',reveal);
+      k.sleep.setAttribute('opacity',1-awake);
+      k.open.setAttribute('opacity',awake);
+      k.mouth.setAttribute('opacity',awake);
+      k.blush.setAttribute('opacity',.9*w);
+    }
+    const p=pooled/10;
+    set('pool','rx',128*Math.sqrt(p)); set('pool','ry',17*Math.sqrt(p));
+  }
+  function drawSprites(t) {
+    for(const s of sprites){
+      const k=s.kid, start=s.a-3;
+      if(t<start||t>s.a+.7){ s.g.setAttribute('display','none'); continue; }
+      s.g.setAttribute('display','inline');
+      const L=[k.x+k.dir[0]*(KR+8),k.y+k.dir[1]*(KR+8)], S=[SUN[0]-44,SUN[1]+34];
+      const M=[(S[0]+L[0])/2-(L[1]-S[1])*s.bend/300,(S[1]+L[1])/2+(L[0]-S[0])*s.bend/300];
+      const u=ramp(t,start,s.a), v=1-u;
+      let x=v*v*S[0]+2*u*v*M[0]+u*u*L[0], y=v*v*S[1]+2*u*v*M[1]+u*u*L[1];
+      const sink=step(t,s.a,s.a+.6);
+      x=mix(x,k.x,.5*sink); y=mix(y,k.y,.5*sink)+2*Math.sin(5*t+s.a);
+      const sc=step(t,start,start+.4)*(1-sink);
+      s.g.setAttribute('transform',`translate(${x} ${y}) scale(${sc})`);
+    }
+  }
+
+  function draw(t) {
+    tr('rays',`rotate(${t*12})`);
+    drawSnow(t);
+    drawSprites(t);
+    const k=p=>keys(t,p);
+    const nods=wakes.reduce((s,w)=>s+bump(t,w+.1,w+.9),0);
+    pose({x:230,y:181-10*bump(t,2.4,3.0),s:1.2,
+      breath:1.1*Math.sin(t*2*Math.PI/3),
+      tilt:k([[0,0],[3.4,0],[4.4,4],[19,4],[20.2,-5],[23.6,-5],[24.6,0],[30,0]])+3*nods,
+      lx:k([[0,5.5],[3.2,5.5],[4.2,7],[6.4,6],[20,6],[21,4],[24.5,4],[25.6,0],[29.6,0],[30,5.5]]),
+      ly:k([[0,-2.5],[3.2,-2.5],[4.2,-5],[6.4,-3],[20,-3],[21,-1.5],[24.5,-1.5],[25.6,0],[29.6,0],[30,-2.5]]),
+      eyes:blink(t,.9,3.6,7.0,11.0,14.4,17.2,20.6,23.9,27.2),
+      smile:k([[0,1],[1.2,1],[2.6,1.4],[4.2,1.1],[7.7,1.1],[8.5,1.45],[10.6,1.2],[20,1.1],[21,.75],[23.6,.8],[25,1.25],[30,1.25]]),
+      brow:k([[0,0],[1.2,0],[2.2,3],[3.6,3],[4.6,0],[30,0]]),
+      armL:k([[0,0],[7.8,0],[8.6,34],[10.4,34],[11.4,0],[25,0],[25.8,24],[28.2,24],[29.2,0],[30,0]]),
+      armR:k([[0,0],[25,0],[25.8,24],[28.2,24],[29.2,0],[30,0]])});
+    set('veil','opacity',Math.max(step(t,28.6,29.6),1-step(t,0,.8)));
+  }
+  window.drawAt = t => draw(((t%duration)+duration)%duration);
+
+  // Keep the same point in the story when the page goes into the background.
+  let origin = performance.now(), last = origin;
+  function tick() {
+    const now = performance.now();
+    if (!document.hidden) draw(((now-origin)/1000) % duration);
+    last = now;
+  }
+  function frame() {
+    tick();
+    requestAnimationFrame(frame);
+  }
+  let hiddenAt = document.hidden ? origin : null;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt = performance.now();
+    else if (hiddenAt !== null) {
+      origin += performance.now() - hiddenAt;
+      hiddenAt = null;
+      tick();
+    }
+  });
+  draw(0);
+  requestAnimationFrame(frame);
+  // Some embedded views pause frame callbacks while still showing the page.
+  setInterval(() => { if (!document.hidden && performance.now()-last > 90) tick() }, 50);
+})();
+</script>
+</body>
+</html>
