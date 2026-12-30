@@ -1,0 +1,2053 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>NAZCA WALK</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #2d6fa8;
+    touch-action: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  #view {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    touch-action: none;
+  }
+  /* Fixed UI #1: Top-left pictographic progress & accumulation emblem */
+  #hud-progress {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    left: max(16px, env(safe-area-inset-left));
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(58, 30, 16, 0.42);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1.5px solid rgba(255, 224, 168, 0.38);
+    box-shadow: 0 6px 20px rgba(42, 18, 8, 0.25);
+    pointer-events: none;
+    z-index: 10;
+  }
+  .medallions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .medal {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 232, 195, 0.12);
+    border: 1.5px solid rgba(255, 224, 168, 0.32);
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s, border-color 0.35s, box-shadow 0.35s;
+  }
+  .medal svg {
+    width: 22px;
+    height: 22px;
+    stroke: rgba(255, 234, 200, 0.45);
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: stroke 0.35s;
+  }
+  .medal.active {
+    background: rgba(255, 214, 128, 0.24);
+    border-color: rgba(255, 222, 138, 0.9);
+    transform: scale(1.08);
+    box-shadow: 0 0 12px rgba(255, 204, 102, 0.45);
+  }
+  .medal.active svg {
+    stroke: #fff3d1;
+  }
+  .medal.done {
+    background: linear-gradient(135deg, #f8d474, #e19738);
+    border-color: #fff6dc;
+    box-shadow: 0 0 16px rgba(255, 200, 92, 0.7);
+  }
+  .medal.done svg {
+    stroke: #4b230c;
+  }
+  .step-pill {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding-left: 10px;
+    border-left: 1px solid rgba(255, 224, 168, 0.28);
+    color: #fff2d6;
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
+  .step-pill svg {
+    width: 18px;
+    height: 18px;
+    fill: #ffd88a;
+  }
+  /* Fixed UI #2: Top-right Sky-Lift Condor Eye button */
+  #btn-sky {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
+    width: 66px;
+    height: 66px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(58, 30, 16, 0.48);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 8px 22px rgba(42, 18, 8, 0.34);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    padding: 0;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s;
+  }
+  #btn-sky:active {
+    transform: scale(0.92);
+  }
+  #btn-sky.soaring {
+    background: rgba(242, 178, 66, 0.85);
+    box-shadow: 0 0 24px rgba(255, 214, 118, 0.8);
+  }
+  #btn-sky svg.ring {
+    position: absolute;
+    inset: 0;
+    width: 66px;
+    height: 66px;
+    transform: rotate(-90deg);
+    pointer-events: none;
+  }
+  #btn-sky svg.icon {
+    width: 34px;
+    height: 34px;
+    fill: #fff3d6;
+    pointer-events: none;
+    transition: transform 0.35s ease, fill 0.25s;
+  }
+  #btn-sky.soaring svg.icon {
+    fill: #472009;
+    transform: scale(1.12) translateY(-1px);
+  }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<!-- Fixed UI #1: Pictographic Stage Medallions & Step Counter -->
+<div id="hud-progress" aria-hidden="true">
+  <div class="medallions">
+    <div class="medal active" id="medal-0">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg>
+    </div>
+    <div class="medal" id="medal-1">
+      <svg viewBox="0 0 24 24"><path d="M12 3.5 L13.4 8.5 L20.5 7.5 L16 11.5 L19.5 14 L14 14.2 L14.8 19.5 L12 17.5 L9.2 19.5 L10 14.2 L4.5 14 L8 11.5 L3.5 7.5 L10.6 8.5 Z"/></svg>
+    </div>
+    <div class="medal" id="medal-2">
+      <svg viewBox="0 0 24 24"><path d="M12 12 C12 10.6 13.6 10.4 14 11.8 C14.6 13.8 12.2 15.6 10.2 14.8 C7.6 13.8 6.8 10.4 8.2 8 C10 5 14.6 4.6 17.2 7.2 C20.2 10.2 19.6 15.8 16 18.4 C12.2 21 6.4 19.8 4.4 15.6"/></svg>
+    </div>
+  </div>
+  <div class="step-pill">
+    <svg viewBox="0 0 24 24"><ellipse cx="9" cy="8.5" rx="2.7" ry="4.6" transform="rotate(-12 9 8.5)"/><circle cx="9.6" cy="15.2" r="1.9"/><ellipse cx="15.4" cy="12.5" rx="2.6" ry="4.4" transform="rotate(10 15.4 12.5)"/><circle cx="14.9" cy="19" r="1.8"/></svg>
+    <span id="step-count">0</span>
+  </div>
+</div>
+
+<!-- Fixed UI #2: Condor Sky-Lift Button -->
+<button id="btn-sky" type="button" aria-label="Sky View">
+  <svg class="ring" viewBox="0 0 66 66">
+    <circle cx="33" cy="33" r="29" fill="none" stroke="rgba(255,232,190,0.22)" stroke-width="3.5"/>
+    <circle id="sky-ring-arc" cx="33" cy="33" r="29" fill="none" stroke="#ffd87a" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="182.21" stroke-dashoffset="182.21"/>
+  </svg>
+  <svg class="icon" viewBox="0 0 36 36">
+    <path d="M18 8 C15 11 10 12 4 10 C7 14 10 16.5 13.5 17.2 C10.5 19 8.5 21 6.5 23.5 C10.5 22.5 14 21.5 16.2 20.5 L15.2 28 L18 25.5 L20.8 28 L19.8 20.5 C22 21.5 25.5 22.5 29.5 23.5 C27.5 21 25.5 19 22.5 17.2 C26 16.5 29 14 32 10 C26 12 21 11 18 8 Z"/>
+  </svg>
+</button>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS & QUANTITATIVE WORLD PARAMETERS
+  // =========================================================================
+  const WORLD_SIZE = 1024;
+  const WORLD_MASK = WORLD_SIZE - 1;
+  const OUTER_SIZE = 256;
+  const OUTER_MASK = OUTER_SIZE - 1;
+  const FOCAL_RATIO = 0.85;
+  const PROP_COUNT = 96;
+  const CONDOR_COUNT = 6;
+  const PARTICLE_POOL_SIZE = 120;
+  const MOUNTAIN_PEAKS = 18;
+  const CLOUD_COUNT = 12;
+  const SKY_RING_CIRCUMFERENCE = 2 * Math.PI * 29;
+
+  // Little-endian ABGR pixel packer for fast Uint32Array ImageData writes
+  const packColor = (r, g, b, a = 255) =>
+    ((a & 255) << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255);
+
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (t) => {
+    const c = clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+  };
+  const wrapAngle = (a) => {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  };
+  const lerpAngle = (a, b, t) => a + wrapAngle(b - a) * t;
+
+  // Deterministic PRNG for desert generation & landmarks
+  let rngState = 2272026;
+  function rand() {
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    return rngState / 4294967296;
+  }
+
+  // Smooth value noise for organic desert strata & pebbles
+  const noiseGrid = new Float32Array(256);
+  for (let i = 0; i < 256; i++) noiseGrid[i] = rand();
+  function hash2(ix, iy) {
+    return noiseGrid[((ix * 73 + iy * 151) ^ (ix * 19)) & 255];
+  }
+  function valueNoise(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy);
+    const b = hash2(ix + 1, iy);
+    const c = hash2(ix, iy + 1);
+    const d = hash2(ix + 1, iy + 1);
+    return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+  }
+
+  // =========================================================================
+  // 2. PROCEDURAL WEB AUDIO ENGINE (No external audio files)
+  // =========================================================================
+  const AudioEngine = {
+    ctx: null,
+    noiseBuffer: null,
+    pentatonic: [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0],
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        this.ctx = new AC();
+        const len = this.ctx.sampleRate * 1.2;
+        this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const ch = this.noiseBuffer.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+          const w = Math.random() * 2 - 1;
+          last = (last + 0.08 * w) / 1.08;
+          ch[i] = last * 2.4;
+        }
+      } catch (_) {
+        this.ctx = null;
+      }
+    },
+    playStep(isLeft, chainLevel) {
+      if (!this.ctx || !this.noiseBuffer) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = (isLeft ? 880 : 1020) + Math.min(chainLevel, 10) * 35;
+      filter.Q.value = 1.6;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.085, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start(now, Math.random() * 0.5, 0.1);
+    },
+    playWaypoint(chain) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const idx = Math.min(chain, this.pentatonic.length - 1);
+      const freq = this.pentatonic[idx];
+      const osc = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc2.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc2.frequency.setValueAtTime(freq * 2, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      osc.connect(gain);
+      osc2.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc2.start(now);
+      osc.stop(now + 0.36);
+      osc2.stop(now + 0.36);
+    },
+    playSkyLift(isAscending) {
+      if (!this.ctx || !this.noiseBuffer) return;
+      const now = this.ctx.currentTime;
+      // Wind swell
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.2;
+      filter.frequency.setValueAtTime(isAscending ? 260 : 720, now);
+      filter.frequency.exponentialRampToValueAtTime(isAscending ? 860 : 240, now + 0.9);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.35);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start(now, 0, 1.1);
+
+      if (isAscending) {
+        // Warm Andean open-fifth shimmer
+        [293.66, 440.0, 587.33].forEach((f, i) => {
+          const o = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(f, now + i * 0.08);
+          g.gain.setValueAtTime(0.001, now + i * 0.08);
+          g.gain.linearRampToValueAtTime(0.055, now + i * 0.08 + 0.18);
+          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 1.35);
+          o.connect(g);
+          g.connect(this.ctx.destination);
+          o.start(now + i * 0.08);
+          o.stop(now + i * 0.08 + 1.4);
+        });
+      }
+    },
+    playStageComplete() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const notes = [293.66, 392.0, 440.0, 587.33, 698.46, 880.0];
+      notes.forEach((f, i) => {
+        const t0 = now + i * 0.095;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.09, t0 + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.9);
+        o.connect(g);
+        g.connect(this.ctx.destination);
+        o.start(t0);
+        o.stop(t0 + 0.95);
+      });
+    }
+  };
+
+  // =========================================================================
+  // 3. GEOGLYPH STAGE DEFINITIONS (Circle -> Bird -> Big Spiral)
+  // =========================================================================
+  function resamplePolyline(pts, count, closed) {
+    const segs = [];
+    let total = 0;
+    const n = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      segs.push({ a, b, len, start: total });
+      total += len;
+    }
+    const out = [];
+    const denom = closed ? count : count - 1;
+    for (let k = 0; k < count; k++) {
+      const dist = (k / denom) * total;
+      let s = segs[segs.length - 1];
+      for (let i = 0; i < segs.length; i++) {
+        if (dist <= segs[i].start + segs[i].len) {
+          s = segs[i];
+          break;
+        }
+      }
+      const lt = s.len > 0 ? clamp((dist - s.start) / s.len, 0, 1) : 0;
+      out.push({
+        x: lerp(s.a.x, s.b.x, lt),
+        y: lerp(s.a.y, s.b.y, lt)
+      });
+    }
+    if (closed) out.push({ x: out[0].x, y: out[0].y });
+    return out;
+  }
+
+  function buildStageCircle() {
+    const cx = 240, cy = 560, r = 92;
+    const count = 36;
+    const pts = [];
+    for (let i = 0; i <= count; i++) {
+      const a = -Math.PI * 0.5 + (i / count) * Math.PI * 2;
+      pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+    return {
+      id: 0,
+      center: { x: cx, y: cy },
+      skyHeight: 265,
+      peekFractions: [0.5],
+      points: pts,
+      carvedSegments: [],
+      completed: false
+    };
+  }
+
+  function buildStageBird() {
+    const cx = 500, cy = 265, sx = 185, sy = 140;
+    // Iconic continuous single-line Nazca hummingbird silhouette (upright North = -Y)
+    const raw = [
+      [0.18, 0.90],
+      [0.00, 0.66],
+      [-0.18, 0.90],
+      [-0.13, 0.42],
+      [-0.24, 0.28],
+      [-0.68, 0.34],
+      [-0.46, 0.16],
+      [-0.88, 0.08],
+      [-0.54, -0.04],
+      [-0.98, -0.26],
+      [-0.52, -0.24],
+      [-0.20, -0.18],
+      [-0.11, -0.34],
+      [-0.16, -0.50],
+      [-0.07, -0.62],
+      [0.00, -1.04], // Long slender beak tip
+      [0.07, -0.62],
+      [0.16, -0.50],
+      [0.11, -0.34],
+      [0.20, -0.18],
+      [0.52, -0.24],
+      [0.98, -0.26],
+      [0.54, -0.04],
+      [0.88, 0.08],
+      [0.46, 0.16],
+      [0.68, 0.34],
+      [0.24, 0.28],
+      [0.13, 0.42]
+    ].map(([x, y]) => ({ x: cx + x * sx, y: cy + y * sy }));
+
+    return {
+      id: 1,
+      center: { x: cx, y: cy },
+      skyHeight: 385,
+      peekFractions: [0.34, 0.68],
+      points: resamplePolyline(raw, 72, true),
+      carvedSegments: [],
+      completed: false
+    };
+  }
+
+  function buildStageSpiral() {
+    const cx = 660, cy = 680;
+    const dense = [];
+    const turns = 3.25;
+    const steps = 360;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const r = 26 + 190 * t;
+      const a = -Math.PI * 0.5 + t * turns * Math.PI * 2;
+      dense.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+    return {
+      id: 2,
+      center: { x: cx, y: cy },
+      skyHeight: 465,
+      peekFractions: [0.25, 0.5, 0.75],
+      points: resamplePolyline(dense, 108, false),
+      carvedSegments: [],
+      completed: false
+    };
+  }
+
+  const stages = [buildStageCircle(), buildStageBird(), buildStageSpiral()];
+
+  // =========================================================================
+  // 4. PROCEDURAL DESERT GROUND TEXTURE & CARVING ENGINE (1024x1024)
+  // =========================================================================
+  const groundTex = new Uint32Array(WORLD_SIZE * WORLD_SIZE);
+  const outerTex = new Uint32Array(OUTER_SIZE * OUTER_SIZE);
+  const carvedMask = new Uint8Array(WORLD_SIZE * WORLD_SIZE); // 0=virgin, 1=ridge, 2=carved chalk
+
+  function generateDesertTextures() {
+    // Central 1024x1024 Nazca plateau with reddish iron-oxide gravel & subtle wind strata
+    for (let y = 0; y < WORLD_SIZE; y++) {
+      const row = y << 10;
+      const ny = y / WORLD_SIZE;
+      for (let x = 0; x < WORLD_SIZE; x++) {
+        const nx = x / WORLD_SIZE;
+        const n1 = valueNoise(x * 0.015, y * 0.015);
+        const n2 = valueNoise(x * 0.065 + 17.3, y * 0.065 - 9.1);
+        const strata = Math.sin((x * 0.028 + y * 0.019) + n1 * 3.8) * 0.5 + 0.5;
+        const fine = hash2(x, y);
+
+        // Subtle dark plateau perimeter framing when viewed from high sky
+        const edgeDist = Math.min(nx, 1 - nx, ny, 1 - ny);
+        const rimShade = edgeDist < 0.045 ? lerp(0.84, 1.0, edgeDist / 0.045) : 1.0;
+
+        let r = (176 + n1 * 28 + strata * 16 + (fine - 0.5) * 18) * rimShade;
+        let g = (109 + n1 * 21 + strata * 13 + (fine - 0.5) * 14) * rimShade;
+        let b = (68 + n1 * 15 + strata * 9 + (fine - 0.5) * 10) * rimShade;
+
+        // Occasional darker desert-varnish pebbles for vivid ground speed cues
+        if (n2 > 0.78 && fine > 0.74) {
+          r *= 0.78;
+          g *= 0.76;
+          b *= 0.74;
+        } else if (n2 < 0.22 && fine > 0.84) {
+          // Pale sun-bleached quartz grains
+          r = Math.min(242, r + 26);
+          g = Math.min(220, g + 22);
+          b = Math.min(182, b + 16);
+        }
+
+        groundTex[row | x] = packColor(r | 0, g | 0, b | 0, 255);
+      }
+    }
+
+    // Seamless 256x256 outer pampa tile so infinite horizon never repeats geoglyphs
+    for (let y = 0; y < OUTER_SIZE; y++) {
+      const row = y << 8;
+      for (let x = 0; x < OUTER_SIZE; x++) {
+        const ax = (x / OUTER_SIZE) * Math.PI * 2;
+        const ay = (y / OUTER_SIZE) * Math.PI * 2;
+        const wave = Math.sin(ax * 2 + ay) * 0.5 + 0.5;
+        const wave2 = Math.cos(ax * 4 - ay * 3) * 0.5 + 0.5;
+        const fine = hash2(x, y);
+        const r = 166 + wave * 18 + wave2 * 10 + (fine - 0.5) * 18;
+        const g = 102 + wave * 14 + wave2 * 8 + (fine - 0.5) * 14;
+        const b = 64 + wave * 10 + wave2 * 5 + (fine - 0.5) * 10;
+        outerTex[row | x] = packColor(r | 0, g | 0, b | 0, 255);
+      }
+    }
+  }
+
+  // Brush away dark surface stones to expose pale limestone subsoil + dark displaced pebble edge
+  function carveDesertDisc(cx, cy, radius, intensity = 1) {
+    const outerR = radius + 2.4;
+    const minX = Math.max(2, Math.floor(cx - outerR));
+    const maxX = Math.min(WORLD_SIZE - 3, Math.ceil(cx + outerR));
+    const minY = Math.max(2, Math.floor(cy - outerR));
+    const maxY = Math.min(WORLD_SIZE - 3, Math.ceil(cy + outerR));
+    const r2 = radius * radius;
+    const outerR2 = outerR * outerR;
+
+    for (let y = minY; y <= maxY; y++) {
+      const dy = y - cy;
+      const dy2 = dy * dy;
+      const row = y << 10;
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - cx;
+        const d2 = dx * dx + dy2;
+        if (d2 > outerR2) continue;
+        const idx = row | x;
+        const grain = (hash2(x, y) - 0.5) * 14;
+        if (d2 <= r2) {
+          // Bright pale Nazca gypsum/limestone trench
+          const edgeSoft = 1 - Math.sqrt(d2) / radius;
+          const cr = clamp(244 + edgeSoft * 11 * intensity + grain, 224, 255);
+          const cg = clamp(224 + edgeSoft * 16 * intensity + grain, 198, 250);
+          const cb = clamp(182 + edgeSoft * 18 * intensity + grain, 158, 232);
+          groundTex[idx] = packColor(cr | 0, cg | 0, cb | 0, 255);
+          carvedMask[idx] = 2;
+        } else if (carvedMask[idx] < 2) {
+          // Dark displaced iron-oxide gravel ridge flanking the carved line
+          const rr = clamp(122 + grain, 96, 148);
+          const rg = clamp(66 + grain * 0.7, 50, 88);
+          const rb = clamp(38 + grain * 0.5, 28, 56);
+          groundTex[idx] = packColor(rr | 0, rg | 0, rb | 0, 255);
+          carvedMask[idx] = 1;
+        }
+      }
+    }
+  }
+
+  function carveDesertSegment(x0, y0, x1, y1, radius, intensity = 1) {
+    const dist = Math.hypot(x1 - x0, y1 - y0);
+    const steps = Math.max(1, Math.ceil(dist / 2.2));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      carveDesertDisc(lerp(x0, x1, t), lerp(y0, y1, t), radius, intensity);
+    }
+  }
+
+  function stampFootprint(wx, wy, yaw, isLeft) {
+    const side = isLeft ? -1 : 1;
+    const fx = wx + (-Math.sin(yaw)) * side * 2.1;
+    const fy = wy + Math.cos(yaw) * side * 2.1;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const minX = Math.max(2, Math.floor(fx - 3));
+    const maxX = Math.min(WORLD_SIZE - 3, Math.ceil(fx + 3));
+    const minY = Math.max(2, Math.floor(fy - 3));
+    const maxY = Math.min(WORLD_SIZE - 3, Math.ceil(fy + 3));
+
+    for (let y = minY; y <= maxY; y++) {
+      const row = y << 10;
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - fx;
+        const dy = y - fy;
+        const localFwd = dx * cosY + dy * sinY;
+        const localSide = -dx * sinY + dy * cosY;
+        if ((localFwd * localFwd) / 4.8 + (localSide * localSide) / 1.7 <= 1) {
+          groundTex[row | x] = packColor(178, 134, 90, 255);
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // 5. WORLD PROPS, CONDORS, CLOUDS, MOUNTAINS & PARTICLE POOL
+  // =========================================================================
+  const props = [];
+  const condors = [];
+  const clouds = [];
+  const mountainRing = [];
+  const particles = [];
+
+  function distToAllGeoglyphs(x, y) {
+    let best = 9999;
+    for (let s = 0; s < stages.length; s++) {
+      const pts = stages[s].points;
+      for (let i = 0; i < pts.length; i += 2) {
+        const d = Math.hypot(x - pts[i].x, y - pts[i].y);
+        if (d < best) best = d;
+      }
+    }
+    return best;
+  }
+
+  function initWorldObjects() {
+    // 96 desert props (boulders, dry shrubs, weathered cairns) placed safely outside geoglyph corridors
+    let tries = 0;
+    while (props.length < PROP_COUNT && tries < 2000) {
+      tries++;
+      const x = 45 + rand() * (WORLD_SIZE - 90);
+      const y = 45 + rand() * (WORLD_SIZE - 90);
+      if (distToAllGeoglyphs(x, y) < 38) continue;
+      const typeRoll = rand();
+      props.push({
+        x,
+        y,
+        kind: typeRoll < 0.52 ? 'rock' : typeRoll < 0.82 ? 'shrub' : 'cairn',
+        scale: 0.75 + rand() * 0.7,
+        seed: rand()
+      });
+    }
+
+    // 6 Andean condors circling overhead
+    for (let i = 0; i < CONDOR_COUNT; i++) {
+      condors.push({
+        cx: 260 + rand() * 520,
+        cy: 260 + rand() * 520,
+        orbitR: 110 + rand() * 190,
+        alt: 95 + rand() * 95,
+        angle: rand() * Math.PI * 2,
+        speed: (0.14 + rand() * 0.14) * (i % 2 === 0 ? 1 : -1),
+        flapPhase: rand() * Math.PI * 2,
+        span: 14 + rand() * 7
+      });
+    }
+
+    // 12 high drifting clouds
+    for (let i = 0; i < CLOUD_COUNT; i++) {
+      clouds.push({
+        angle: (i / CLOUD_COUNT) * Math.PI * 2 + rand() * 0.3,
+        elev: 0.18 + rand() * 0.62,
+        width: 90 + rand() * 140,
+        height: 22 + rand() * 28,
+        speed: 0.008 + rand() * 0.012,
+        worldX: rand() * WORLD_SIZE,
+        worldY: rand() * WORLD_SIZE
+      });
+    }
+
+    // 18 Andean peaks wrapping 360 degrees along the horizon
+    for (let i = 0; i < MOUNTAIN_PEAKS; i++) {
+      mountainRing.push({
+        angle: (i / MOUNTAIN_PEAKS) * Math.PI * 2,
+        farH: 38 + rand() * 68,
+        nearH: 18 + rand() * 36,
+        width: 0.24 + rand() * 0.22
+      });
+    }
+
+    // 120 pooled particles
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      particles.push({
+        active: false,
+        x: 0, y: 0, z: 0,
+        vx: 0, vy: 0, vz: 0,
+        life: 0, maxLife: 1,
+        size: 3,
+        kind: 'dust'
+      });
+    }
+  }
+
+  function spawnParticle(x, y, z, vx, vy, vz, maxLife, size, kind) {
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      const p = particles[i];
+      if (!p.active) {
+        p.active = true;
+        p.x = x; p.y = y; p.z = z;
+        p.vx = vx; p.vy = vy; p.vz = vz;
+        p.life = maxLife;
+        p.maxLife = maxLife;
+        p.size = size;
+        p.kind = kind;
+        return;
+      }
+    }
+  }
+
+  // =========================================================================
+  // 6. GAME STATE & CAMERA CINEMATOGRAPHY
+  // =========================================================================
+  const state = {
+    time: 0,
+    stageIdx: 0,
+    wpIdx: 1,
+    freeMode: false,
+    steps: 0,
+    skyViews: 0,
+    chain: 0,
+    chainTimer: 0,
+    skyCharge: 0,
+    lastPeekIdx: -1,
+    walkDistance: 0,
+    stepAccum: 0,
+    leftFootNext: true,
+    hasInteracted: false,
+    idleTime: 0,
+
+    // Player in world coordinates
+    px: 0,
+    py: 0,
+    yaw: 0,
+    speed: 0,
+    walkCycle: 0,
+    lastCarveX: 0,
+    lastCarveY: 0,
+
+    // Camera (Mode7 parameters)
+    camX: 0,
+    camY: 0,
+    camH: 18,
+    camYaw: 0,
+    camPitch: 0.17,
+
+    // Sky-Lift animation state
+    skyMode: 'ground', // 'ground' | 'rising' | 'holding' | 'descending'
+    skyTimer: 0,
+    skyBlend: 0,
+    skyHoldDuration: 2.8,
+    skyTargetX: 512,
+    skyTargetY: 512,
+    skyTargetH: 300,
+    skyStartCamX: 0,
+    skyStartCamY: 0,
+    skyStartYaw: 0,
+    skyIsStageClear: false,
+    skyIsFinale: false,
+    pendingNextStage: false,
+    glowSweep: 0,
+
+    // Input state
+    pointerActive: false,
+    pointerId: null,
+    pointerStartX: 0,
+    pointerStartY: 0,
+    pointerCurX: 0,
+    pointerCurY: 0,
+    steerInput: 0,
+    keys: { left: false, right: false, up: false }
+  };
+
+  function placePlayerAtStageStart(stageIndex) {
+    const st = stages[stageIndex];
+    const p0 = st.points[0];
+    const p1 = st.points[1];
+    state.stageIdx = stageIndex;
+    state.wpIdx = 1;
+    state.lastPeekIdx = -1;
+    state.skyCharge = 0;
+    state.px = p0.x;
+    state.py = p0.y;
+    state.yaw = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+    state.lastCarveX = p0.x;
+    state.lastCarveY = p0.y;
+
+    // Pre-carve a short initial landing of footprints so the ground immediately feels alive
+    const backX = p0.x - Math.cos(state.yaw) * 14;
+    const backY = p0.y - Math.sin(state.yaw) * 14;
+    carveDesertSegment(backX, backY, p0.x, p0.y, 4.4, 1.0);
+    stampFootprint(lerp(backX, p0.x, 0.35), lerp(backY, p0.y, 0.35), state.yaw, true);
+    stampFootprint(lerp(backX, p0.x, 0.72), lerp(backY, p0.y, 0.72), state.yaw, false);
+
+    // Position camera directly behind player
+    state.camYaw = state.yaw;
+    state.camX = state.px - Math.cos(state.camYaw) * 34;
+    state.camY = state.py - Math.sin(state.camYaw) * 34;
+    state.camH = 18;
+    state.camPitch = 0.17;
+    updateHudDom();
+  }
+
+  // =========================================================================
+  // 7. DOM ELEMENTS & CANVAS BUFFERS
+  // =========================================================================
+  const viewCanvas = document.getElementById('view');
+  const ctx = viewCanvas.getContext('2d', { alpha: false });
+
+  // Dedicated offscreen canvas for Mode7 scanline affine ground rendering
+  const groundCanvas = document.createElement('canvas');
+  const groundCtx = groundCanvas.getContext('2d', { alpha: false });
+  let groundImageData = null;
+  let groundPixels = null;
+
+  const stepCountEl = document.getElementById('step-count');
+  const skyRingArc = document.getElementById('sky-ring-arc');
+  const btnSky = document.getElementById('btn-sky');
+  const medalEls = [
+    document.getElementById('medal-0'),
+    document.getElementById('medal-1'),
+    document.getElementById('medal-2')
+  ];
+
+  let viewW = 1024;
+  let viewH = 768;
+  let dpr = 1;
+  let gw = 480;
+  let gh = 320;
+
+  function resize() {
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewCanvas.width = Math.round(viewW * dpr);
+    viewCanvas.height = Math.round(viewH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Size Mode7 ground buffer proportionally so aspect matches viewCanvas identically
+    const targetH = 300;
+    gh = targetH;
+    gw = clamp(Math.round(targetH * (viewW / Math.max(1, viewH))), 320, 580);
+    groundCanvas.width = gw;
+    groundCanvas.height = gh;
+    groundImageData = groundCtx.createImageData(gw, gh);
+    groundPixels = new Uint32Array(groundImageData.data.buffer);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function updateHudDom() {
+    stepCountEl.textContent = String(state.steps);
+    for (let i = 0; i < 3; i++) {
+      medalEls[i].classList.toggle('done', stages[i].completed);
+      medalEls[i].classList.toggle('active', !state.freeMode && i === state.stageIdx && !stages[i].completed);
+    }
+    const charge = state.skyMode !== 'ground' ? 1 : clamp(state.skyCharge, 0, 1);
+    skyRingArc.style.strokeDashoffset = String(SKY_RING_CIRCUMFERENCE * (1 - charge));
+    btnSky.classList.toggle('soaring', state.skyMode !== 'ground');
+  }
+
+  // =========================================================================
+  // 8. SKY-LIFT TRANSITION CONTROL
+  // =========================================================================
+  function triggerSkyLift(options = {}) {
+    if (state.skyMode === 'rising' || state.skyMode === 'holding') return;
+    AudioEngine.init();
+    AudioEngine.playSkyLift(true);
+    state.skyViews++;
+    state.skyMode = 'rising';
+    state.skyTimer = 0;
+    state.glowSweep = 0;
+    state.skyIsStageClear = !!options.stageClear;
+    state.skyIsFinale = !!options.finale;
+    state.pendingNextStage = !!options.advanceAfter;
+    state.skyHoldDuration = options.finale ? 5.2 : options.stageClear ? 3.8 : 2.7;
+
+    state.skyStartCamX = state.camX;
+    state.skyStartCamY = state.camY;
+    state.skyStartYaw = state.camYaw;
+
+    if (options.finale || state.freeMode) {
+      state.skyTargetX = 505;
+      state.skyTargetY = 490;
+      state.skyTargetH = 710;
+    } else {
+      const st = stages[state.stageIdx];
+      state.skyTargetX = st.center.x;
+      state.skyTargetY = st.center.y;
+      state.skyTargetH = st.skyHeight;
+    }
+    if (!options.keepCharge) state.skyCharge = 0;
+    updateHudDom();
+  }
+
+  function startDescent() {
+    if (state.skyMode !== 'holding') return;
+    AudioEngine.playSkyLift(false);
+    if (state.pendingNextStage) {
+      state.pendingNextStage = false;
+      if (state.stageIdx + 1 < stages.length) {
+        const nextIdx = state.stageIdx + 1;
+        const st = stages[nextIdx];
+        const p0 = st.points[0];
+        const p1 = st.points[1];
+        state.stageIdx = nextIdx;
+        state.wpIdx = 1;
+        state.lastPeekIdx = -1;
+        state.skyCharge = 0;
+        state.px = p0.x;
+        state.py = p0.y;
+        state.yaw = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+        state.lastCarveX = p0.x;
+        state.lastCarveY = p0.y;
+        const backX = p0.x - Math.cos(state.yaw) * 12;
+        const backY = p0.y - Math.sin(state.yaw) * 12;
+        carveDesertSegment(backX, backY, p0.x, p0.y, 4.4, 1.0);
+        stampFootprint(lerp(backX, p0.x, 0.5), lerp(backY, p0.y, 0.5), state.yaw, true);
+      } else {
+        state.freeMode = true;
+      }
+      updateHudDom();
+    }
+    state.skyMode = 'descending';
+    state.skyTimer = 0;
+  }
+
+  // =========================================================================
+  // 9. INPUT HANDLING (Touch / Drag / Swipe + Keyboard Auxiliary)
+  // =========================================================================
+  btnSky.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    AudioEngine.init();
+    state.hasInteracted = true;
+    state.idleTime = 0;
+    if (state.skyMode === 'ground') {
+      triggerSkyLift({ manual: true });
+    } else if (state.skyMode === 'holding' && state.skyTimer > 0.6) {
+      startDescent();
+    }
+  });
+
+  viewCanvas.addEventListener('pointerdown', (e) => {
+    AudioEngine.init();
+    state.hasInteracted = true;
+    state.idleTime = 0;
+    if (state.skyMode === 'holding' && state.skyTimer > 0.9 && !state.skyIsFinale) {
+      startDescent();
+      return;
+    }
+    if (state.skyMode === 'holding' && state.skyIsFinale && state.skyTimer > 1.8) {
+      startDescent();
+      return;
+    }
+    state.pointerActive = true;
+    state.pointerId = e.pointerId;
+    state.pointerStartX = e.clientX;
+    state.pointerStartY = e.clientY;
+    state.pointerCurX = e.clientX;
+    state.pointerCurY = e.clientY;
+    state.steerInput = 0;
+    if (viewCanvas.setPointerCapture) {
+      try { viewCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+  });
+
+  viewCanvas.addEventListener('pointermove', (e) => {
+    if (!state.pointerActive || e.pointerId !== state.pointerId) return;
+    state.pointerCurX = e.clientX;
+    state.pointerCurY = e.clientY;
+    const dx = state.pointerCurX - state.pointerStartX;
+    state.steerInput = clamp(dx / 95, -1, 1);
+  });
+
+  function endPointer(e) {
+    if (e.pointerId !== state.pointerId) return;
+    state.pointerActive = false;
+    state.pointerId = null;
+    state.steerInput = 0;
+  }
+  viewCanvas.addEventListener('pointerup', endPointer);
+  viewCanvas.addEventListener('pointercancel', endPointer);
+
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyA', 'KeyD', 'KeyW', 'Space'].includes(e.code)) {
+      AudioEngine.init();
+      state.hasInteracted = true;
+      state.idleTime = 0;
+    }
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') state.keys.left = true;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') state.keys.right = true;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') state.keys.up = true;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (state.skyMode === 'ground') triggerSkyLift({ manual: true });
+      else if (state.skyMode === 'holding' && state.skyTimer > 0.6) startDescent();
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') state.keys.left = false;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') state.keys.right = false;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') state.keys.up = false;
+  });
+
+  // =========================================================================
+  // 10. SIMULATION UPDATE (Walking, Carving, Waypoints, Chain, Living World)
+  // =========================================================================
+  function updateSimulation(dt) {
+    state.time += dt;
+
+    // Ambient desert wind dust motes even with zero input
+    if (Math.random() < dt * 14) {
+      const a = state.camYaw + (Math.random() - 0.5) * 1.4;
+      const dist = 25 + Math.random() * 140;
+      spawnParticle(
+        state.px + Math.cos(a) * dist,
+        state.py + Math.sin(a) * dist,
+        2 + Math.random() * 14,
+        14 + Math.random() * 12,
+        -5 + Math.random() * 10,
+        (Math.random() - 0.5) * 2,
+        1.2 + Math.random() * 1.4,
+        2.2 + Math.random() * 2.2,
+        'wind'
+      );
+    }
+
+    // Update circling Andean condors
+    for (let i = 0; i < condors.length; i++) {
+      const c = condors[i];
+      c.angle += c.speed * dt;
+      c.flapPhase += dt * (2.6 + (i % 3) * 0.45);
+    }
+
+    // Update drifting clouds
+    for (let i = 0; i < clouds.length; i++) {
+      const cl = clouds[i];
+      cl.angle = (cl.angle + cl.speed * dt) % (Math.PI * 2);
+      cl.worldX = (cl.worldX + dt * (8 + (i % 4) * 3)) % WORLD_SIZE;
+      cl.worldY = (cl.worldY + dt * 2.5) % WORLD_SIZE;
+    }
+
+    // Update particles
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      const p = particles[i];
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z = Math.max(0.5, p.z + p.vz * dt);
+      if (p.kind === 'dust') p.vz -= 6 * dt;
+      if (p.kind === 'spark') p.vz += 4 * dt;
+    }
+
+    // Chain decay (soft & forgiving)
+    if (state.chainTimer > 0) {
+      state.chainTimer -= dt;
+      if (state.chainTimer <= 0) state.chain = 0;
+    }
+
+    // Handle Sky-Lift camera state machine
+    if (state.skyMode !== 'ground') {
+      state.skyTimer += dt;
+      const riseDur = 1.35;
+      const descDur = 1.1;
+
+      if (state.skyMode === 'rising') {
+        state.skyBlend = smoothstep(state.skyTimer / riseDur);
+        if (state.skyTimer >= riseDur) {
+          state.skyBlend = 1;
+          state.skyMode = 'holding';
+          state.skyTimer = 0;
+          if (state.skyIsStageClear) AudioEngine.playStageComplete();
+        }
+      } else if (state.skyMode === 'holding') {
+        state.skyBlend = 1;
+        state.glowSweep = Math.min(1, state.glowSweep + dt * 0.55);
+        if (state.skyTimer >= state.skyHoldDuration) {
+          startDescent();
+        }
+      } else if (state.skyMode === 'descending') {
+        state.skyBlend = 1 - smoothstep(state.skyTimer / descDur);
+        if (state.skyTimer >= descDur) {
+          state.skyBlend = 0;
+          state.skyMode = 'ground';
+          state.skyTimer = 0;
+          state.skyIsStageClear = false;
+          state.skyIsFinale = false;
+          updateHudDom();
+        }
+      }
+
+      // Smoothly interpolate Mode7 camera parameters from ground to sky
+      const b = state.skyBlend;
+      const targetPitch = 1.42;
+      const curPitch = lerp(0.17, targetPitch, b);
+      const curH = lerp(18, state.skyTargetH, b);
+      const skyYaw = -Math.PI * 0.5 + Math.sin(state.time * 0.35) * (state.skyIsFinale ? 0.12 : 0.04) * b;
+
+      const groundCamX = state.px - Math.cos(state.yaw) * 34;
+      const groundCamY = state.py - Math.sin(state.yaw) * 34;
+      const skyOffsetFwd = state.skyTargetH * (Math.cos(targetPitch) / Math.sin(targetPitch));
+      const skyCamX = state.skyTargetX - Math.cos(skyYaw) * skyOffsetFwd;
+      const skyCamY = state.skyTargetY - Math.sin(skyYaw) * skyOffsetFwd;
+
+      state.camPitch = curPitch;
+      state.camH = curH;
+      state.camYaw = lerpAngle(state.skyMode === 'rising' ? state.skyStartYaw : state.yaw, skyYaw, b);
+      state.camX = lerp(state.skyMode === 'rising' ? state.skyStartCamX : groundCamX, skyCamX, b);
+      state.camY = lerp(state.skyMode === 'rising' ? state.skyStartCamY : groundCamY, skyCamY, b);
+      return;
+    }
+
+    // Ground Walking Movement
+    const keySteer = (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
+    const isMovingInput = state.pointerActive || state.keys.up || keySteer !== 0;
+
+    if (isMovingInput) {
+      state.idleTime = 0;
+      const manualSteer = state.pointerActive ? state.steerInput : keySteer;
+      const turnRate = 2.35;
+      state.yaw = wrapAngle(state.yaw + manualSteer * turnRate * dt);
+
+      // Gentle guide-wind alignment so effortless touching always makes joyful progress
+      if (!state.freeMode) {
+        const st = stages[state.stageIdx];
+        const target = st.points[state.wpIdx];
+        const desiredAngle = Math.atan2(target.y - state.py, target.x - state.px);
+        const diff = wrapAngle(desiredAngle - state.yaw);
+        const assistStrength = Math.abs(manualSteer) < 0.22 ? 2.15 : 0.45;
+        state.yaw = wrapAngle(state.yaw + clamp(diff, -1.2, 1.2) * assistStrength * dt);
+      }
+
+      const chainBoost = 1 + Math.min(state.chain, 10) * 0.035;
+      const targetSpeed = 48 * chainBoost;
+      state.speed = lerp(state.speed, targetSpeed, Math.min(1, dt * 8));
+    } else {
+      state.idleTime += dt;
+      state.speed = lerp(state.speed, 0, Math.min(1, dt * 10));
+    }
+
+    if (state.speed > 0.4) {
+      const moveDist = state.speed * dt;
+      state.px = clamp(state.px + Math.cos(state.yaw) * moveDist, 28, WORLD_SIZE - 28);
+      state.py = clamp(state.py + Math.sin(state.yaw) * moveDist, 28, WORLD_SIZE - 28);
+      state.walkDistance += moveDist;
+      state.walkCycle += moveDist * 0.26;
+      state.stepAccum += moveDist;
+
+      // Carve pale Nazca chalk line continuously behind the walker
+      const carveGap = Math.hypot(state.px - state.lastCarveX, state.py - state.lastCarveY);
+      if (carveGap >= 2.2) {
+        const width = 4.3 + Math.min(state.chain, 10) * 0.1;
+        carveDesertSegment(state.lastCarveX, state.lastCarveY, state.px, state.py, width, 1.0);
+        state.lastCarveX = state.px;
+        state.lastCarveY = state.py;
+      }
+
+      // Stamp alternating left/right footprints & kick up sand dust
+      if (state.stepAccum >= 7.5) {
+        state.stepAccum -= 7.5;
+        state.steps++;
+        stampFootprint(state.px, state.py, state.yaw, state.leftFootNext);
+        AudioEngine.playStep(state.leftFootNext, state.chain);
+        state.leftFootNext = !state.leftFootNext;
+
+        // Kick up footstep dust + golden chain sparks
+        for (let k = 0; k < 2; k++) {
+          spawnParticle(
+            state.px + (Math.random() - 0.5) * 4,
+            state.py + (Math.random() - 0.5) * 4,
+            1.5,
+            -Math.cos(state.yaw) * (6 + Math.random() * 8) + (Math.random() - 0.5) * 8,
+            -Math.sin(state.yaw) * (6 + Math.random() * 8) + (Math.random() - 0.5) * 8,
+            6 + Math.random() * 6,
+            0.55 + Math.random() * 0.35,
+            3.5 + Math.random() * 2.5,
+            'dust'
+          );
+        }
+        if (state.chain >= 3) {
+          spawnParticle(
+            state.px, state.py, 4,
+            (Math.random() - 0.5) * 14,
+            (Math.random() - 0.5) * 14,
+            10 + Math.random() * 8,
+            0.7,
+            3.0,
+            'spark'
+          );
+        }
+        if (state.freeMode) {
+          state.skyCharge = Math.min(1, state.skyCharge + 0.035);
+        }
+        updateHudDom();
+      }
+
+      // Check geoglyph waypoint capture
+      if (!state.freeMode) {
+        const st = stages[state.stageIdx];
+        const target = st.points[state.wpIdx];
+        const distToWp = Math.hypot(target.x - state.px, target.y - state.py);
+        if (distToWp <= 24) {
+          // Etch clean geoglyph segment seamlessly with player's footsteps
+          const prev = st.points[state.wpIdx - 1];
+          carveDesertSegment(prev.x, prev.y, target.x, target.y, 4.6, 1.15);
+          st.carvedSegments.push([prev, target]);
+
+          state.chain++;
+          state.chainTimer = 4.2;
+          AudioEngine.playWaypoint(state.chain);
+
+          // Celebratory golden cairn burst
+          for (let k = 0; k < 7; k++) {
+            const a = (k / 7) * Math.PI * 2 + Math.random() * 0.4;
+            spawnParticle(
+              target.x, target.y, 5,
+              Math.cos(a) * (14 + Math.random() * 14),
+              Math.sin(a) * (14 + Math.random() * 14),
+              12 + Math.random() * 12,
+              0.75 + Math.random() * 0.35,
+              3.5 + Math.random() * 2,
+              'spark'
+            );
+          }
+
+          state.wpIdx++;
+          const progress = (state.wpIdx - 1) / (st.points.length - 1);
+
+          // Update sky-charge ring toward next automatic milestone peek
+          let nextMilestone = 1.0;
+          for (let m = 0; m < st.peekFractions.length; m++) {
+            if (m > state.lastPeekIdx) {
+              nextMilestone = st.peekFractions[m];
+              break;
+            }
+          }
+          const prevMilestone = state.lastPeekIdx >= 0 ? st.peekFractions[state.lastPeekIdx] : 0;
+          state.skyCharge = clamp((progress - prevMilestone) / Math.max(0.05, nextMilestone - prevMilestone), 0, 1);
+
+          // Check Stage Completion
+          if (state.wpIdx >= st.points.length) {
+            st.completed = true;
+            // Final crisp reinforcement of the completed geoglyph contour
+            for (let i = 1; i < st.points.length; i++) {
+              carveDesertSegment(st.points[i - 1].x, st.points[i - 1].y, st.points[i].x, st.points[i].y, 4.8, 1.2);
+            }
+            const isLast = state.stageIdx === stages.length - 1;
+            triggerSkyLift({
+              stageClear: true,
+              finale: isLast,
+              advanceAfter: true
+            });
+          } else {
+            // Check mid-stage automatic sky-peek milestone
+            for (let m = 0; m < st.peekFractions.length; m++) {
+              if (m > state.lastPeekIdx && progress >= st.peekFractions[m]) {
+                state.lastPeekIdx = m;
+                triggerSkyLift({ stageClear: false });
+                break;
+              }
+            }
+          }
+          updateHudDom();
+        }
+      }
+    }
+
+    // Smooth camera follow behind walker on ground
+    const idleSway = state.idleTime > 2.0 ? Math.sin(state.time * 0.55) * 0.045 : 0;
+    state.camYaw = lerpAngle(state.camYaw, state.yaw + idleSway, Math.min(1, dt * 6.5));
+    const camBack = 34;
+    state.camX = lerp(state.camX, state.px - Math.cos(state.camYaw) * camBack, Math.min(1, dt * 10));
+    state.camY = lerp(state.camY, state.py - Math.sin(state.camYaw) * camBack, Math.min(1, dt * 10));
+    const bob = Math.abs(Math.sin(state.walkCycle)) * (state.speed / 50) * 0.85;
+    state.camH = 18 + bob;
+    state.camPitch = 0.17 + (state.speed / 50) * 0.012;
+  }
+
+  // =========================================================================
+  // 11. CORE TECHNIQUE: MODE7 SCANLINE AFFINE GROUND RENDERER
+  // =========================================================================
+  function renderMode7Ground() {
+    const camX = state.camX;
+    const camY = state.camY;
+    const camH = state.camH;
+    const pitch = state.camPitch;
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
+    const cosY = Math.cos(state.camYaw);
+    const sinY = Math.sin(state.camYaw);
+
+    const cx = gw * 0.5;
+    const cy = gh * 0.5;
+    const focal = gh * FOCAL_RATIO;
+    const invFocal = 1 / focal;
+
+    // Sky horizon row in groundCanvas coordinates
+    const horizonY = Math.floor(cy - focal * Math.tan(pitch));
+    const startY = Math.max(0, horizonY);
+
+    const dst = groundPixels;
+    const tex = groundTex;
+    const outer = outerTex;
+    const horizonColor = packColor(228, 179, 130, 255);
+
+    // Fill above horizon with warm desert mist color (avoids dark seam on integer row rounding)
+    if (startY > 0) {
+      dst.fill(horizonColor, 0, startY * gw);
+    }
+
+    // Scanline-by-scanline Mode7 affine projection
+    for (let y = startY; y < gh; y++) {
+      const ry = (y - cy) * invFocal;
+      const rayDown = sinP + ry * cosP;
+      const rowOffset = y * gw;
+
+      if (rayDown <= 0.004) {
+        dst.fill(horizonColor, rowOffset, rowOffset + gw);
+        continue;
+      }
+
+      const t = camH / rayDown;
+      const distFwd = t * (cosP - ry * sinP);
+
+      // Extreme horizon cutoff merges cleanly into warm desert mist
+      if (distFwd > 1950) {
+        dst.fill(horizonColor, rowOffset, rowOffset + gw);
+        continue;
+      }
+
+      // Constant horizontal world-step across this scanline
+      const scaleX = t * invFocal;
+      const du = scaleX * (-sinY);
+      const dv = scaleX * cosY;
+
+      let u = camX + distFwd * cosY - cx * du;
+      let v = camY + distFwd * sinY - cx * dv;
+
+      for (let x = 0; x < gw; x++) {
+        if (u >= 0 && u < WORLD_SIZE && v >= 0 && v < WORLD_SIZE) {
+          dst[rowOffset + x] = tex[((v | 0) << 10) | (u | 0)];
+        } else {
+          dst[rowOffset + x] = outer[(((v | 0) & OUTER_MASK) << 8) | ((u | 0) & OUTER_MASK)];
+        }
+        u += du;
+        v += dv;
+      }
+    }
+
+    groundCtx.putImageData(groundImageData, 0, 0);
+  }
+
+  // =========================================================================
+  // 12. EXACT 3D WORLD-TO-SCREEN PROJECTION (Matched to Mode7 Math)
+  // =========================================================================
+  function projectWorldToScreen(wx, wy, wz) {
+    const dx = wx - state.camX;
+    const dy = wy - state.camY;
+    const dz = state.camH - wz;
+
+    const cosY = Math.cos(state.camYaw);
+    const sinY = Math.sin(state.camYaw);
+    const cRight = -dx * sinY + dy * cosY;
+    const cFwd = dx * cosY + dy * sinY;
+
+    const cosP = Math.cos(state.camPitch);
+    const sinP = Math.sin(state.camPitch);
+    const camZ = cFwd * cosP + dz * sinP;
+    if (camZ <= 1.2) return null;
+
+    const camDown = -cFwd * sinP + dz * cosP;
+    const focal = viewH * FOCAL_RATIO;
+    const scale = focal / camZ;
+    return {
+      x: viewW * 0.5 + cRight * scale,
+      y: viewH * 0.5 + camDown * scale,
+      scale,
+      depth: camZ
+    };
+  }
+
+  // =========================================================================
+  // 13. SKY, PARALLAX MOUNTAINS, SPRITES & 3D DIRECTIONAL ARROW
+  // =========================================================================
+  function renderSkyAndMountains(horizonY) {
+    if (horizonY <= -10) return;
+
+    const skyBottom = Math.min(viewH, horizonY + 14);
+    const grad = ctx.createLinearGradient(0, 0, 0, Math.max(40, skyBottom));
+    grad.addColorStop(0, '#2a6aa6');
+    grad.addColorStop(0.5, '#7ab4d1');
+    grad.addColorStop(0.84, '#e9bf8c');
+    grad.addColorStop(1, '#f5d2a1');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, viewW, skyBottom + 2);
+
+    // Sun positioned in the northeastern sky, wrapping seamlessly with camera yaw
+    const sunYawDiff = wrapAngle(-0.75 - state.camYaw);
+    const focal = viewH * FOCAL_RATIO;
+    if (Math.abs(sunYawDiff) < 1.25) {
+      const sunX = viewW * 0.5 + Math.tan(sunYawDiff) * focal;
+      const sunY = horizonY - viewH * 0.16;
+      const sunGlow = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 130);
+      sunGlow.addColorStop(0, 'rgba(255, 250, 224, 0.95)');
+      sunGlow.addColorStop(0.25, 'rgba(255, 224, 155, 0.55)');
+      sunGlow.addColorStop(1, 'rgba(255, 200, 120, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 130, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fff9e6';
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // High drifting sky clouds
+    ctx.save();
+    for (let i = 0; i < clouds.length; i++) {
+      const cl = clouds[i];
+      const diff = wrapAngle(cl.angle - state.camYaw);
+      if (Math.abs(diff) > 1.35) continue;
+      const sx = viewW * 0.5 + Math.tan(diff) * focal * 0.95;
+      const sy = horizonY - cl.elev * Math.max(80, horizonY);
+      ctx.fillStyle = 'rgba(255, 245, 232, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, cl.width * 0.5, cl.height * 0.45, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx - cl.width * 0.24, sy + 4, cl.width * 0.34, cl.height * 0.36, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + cl.width * 0.26, sy + 5, cl.width * 0.32, cl.height * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Two parallax layers of Andean mountain ridges wrapping 360 degrees
+    const drawRidge = (color, hKey, parallax, offsetBase) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY + 8);
+      const samples = 48;
+      for (let i = 0; i <= samples; i++) {
+        const sx = (i / samples) * viewW;
+        const rayAngle = Math.atan((sx - viewW * 0.5) / focal);
+        const worldAngle = state.camYaw * parallax + rayAngle;
+        let h = offsetBase;
+        for (let m = 0; m < mountainRing.length; m++) {
+          const pk = mountainRing[m];
+          const d = Math.abs(wrapAngle(worldAngle - pk.angle));
+          if (d < pk.width) {
+            const k = 1 - d / pk.width;
+            h += pk[hKey] * k * k;
+          }
+        }
+        ctx.lineTo(sx, horizonY + 4 - h);
+      }
+      ctx.lineTo(viewW, horizonY + 8);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    drawRidge('#a77c7b', 'farH', 1.0, 12);
+    drawRidge('#c68860', 'nearH', 1.0, 4);
+  }
+
+  function renderHorizonHaze(horizonY) {
+    if (horizonY <= -30 || horizonY >= viewH) return;
+    const band = Math.max(46, viewH * 0.12);
+    const grad = ctx.createLinearGradient(0, horizonY - 6, 0, horizonY + band);
+    grad.addColorStop(0, 'rgba(241, 200, 150, 0.88)');
+    grad.addColorStop(0.35, 'rgba(232, 182, 128, 0.42)');
+    grad.addColorStop(1, 'rgba(232, 182, 128, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, horizonY - 6, viewW, band + 6);
+  }
+
+  // Sunlit golden shimmer along carved geoglyphs when viewing from high in the sky
+  function renderSkyGeoglyphGlow() {
+    if (state.skyBlend < 0.25) return;
+    const alpha = smoothstep((state.skyBlend - 0.25) / 0.65);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let s = 0; s < stages.length; s++) {
+      const st = stages[s];
+      const maxIdx = st.completed ? st.points.length - 1 : (s === state.stageIdx ? state.wpIdx - 1 : 0);
+      if (maxIdx < 1) continue;
+
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i <= maxIdx; i++) {
+        const pt = st.points[i];
+        const p = projectWorldToScreen(pt.x, pt.y, 0.5);
+        if (!p) continue;
+        if (!started) {
+          ctx.moveTo(p.x, p.y);
+          started = true;
+        } else {
+          ctx.lineTo(p.x, p.y);
+        }
+      }
+      if (!started) continue;
+
+      const pulse = 0.72 + Math.sin(state.time * 3.2 + s) * 0.28;
+      ctx.strokeStyle = st.completed
+        ? `rgba(255, 224, 130, ${0.42 * alpha * pulse})`
+        : `rgba(255, 240, 198, ${0.26 * alpha})`;
+      ctx.lineWidth = st.completed ? 10 : 7;
+      ctx.stroke();
+
+      // Add glowing eye dot on the completed Bird geoglyph
+      if (s === 1 && st.completed) {
+        const eye = projectWorldToScreen(st.center.x, st.center.y - 140 * 0.50, 1);
+        if (eye) {
+          ctx.fillStyle = `rgba(255, 244, 190, ${0.85 * alpha * pulse})`;
+          ctx.beginPath();
+          ctx.arc(eye.x, eye.y, Math.max(3, eye.scale * 4.2), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Gentle pulsing beacon around the tiny walker so player feels the vast scale
+    const wp = projectWorldToScreen(state.px, state.py, 1);
+    if (wp) {
+      const ringR = 8 + ((state.time * 18) % 20);
+      const ringA = (1 - (ringR - 8) / 20) * 0.85 * alpha;
+      ctx.strokeStyle = `rgba(255, 245, 210, ${ringA})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(wp.x, wp.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawPropSprite(prop, p) {
+    const sc = p.scale * prop.scale;
+    if (sc < 0.08 || sc > 24) return;
+    const haze = clamp(1 - p.depth / 1100, 0.22, 1);
+    ctx.save();
+    ctx.globalAlpha = haze;
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(72, 34, 14, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(p.x + sc * 2, p.y + sc * 0.5, sc * 5.2, sc * 2.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (prop.kind === 'rock') {
+      ctx.fillStyle = prop.seed > 0.5 ? '#8e4c2e' : '#9f5936';
+      ctx.beginPath();
+      ctx.moveTo(p.x - sc * 4.6, p.y);
+      ctx.lineTo(p.x - sc * 2.4, p.y - sc * 4.4);
+      ctx.lineTo(p.x + sc * 1.8, p.y - sc * 3.6);
+      ctx.lineTo(p.x + sc * 4.4, p.y);
+      ctx.closePath();
+      ctx.fill();
+      // Sunlit facet
+      ctx.fillStyle = '#c47a4d';
+      ctx.beginPath();
+      ctx.moveTo(p.x - sc * 2.4, p.y - sc * 4.4);
+      ctx.lineTo(p.x + sc * 1.8, p.y - sc * 3.6);
+      ctx.lineTo(p.x + sc * 0.2, p.y);
+      ctx.lineTo(p.x - sc * 3.0, p.y);
+      ctx.closePath();
+      ctx.fill();
+    } else if (prop.kind === 'shrub') {
+      ctx.strokeStyle = '#7e6a3a';
+      ctx.lineWidth = Math.max(1, sc * 0.9);
+      ctx.lineCap = 'round';
+      for (let b = -2; b <= 2; b++) {
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.quadraticCurveTo(p.x + b * sc * 1.4, p.y - sc * 2.4, p.x + b * sc * 2.3, p.y - sc * (3.6 - Math.abs(b) * 0.4));
+        ctx.stroke();
+      }
+    } else {
+      // Ancient stacked desert stone cairn
+      const widths = [4.2, 3.0, 1.9];
+      let cy = p.y;
+      for (let s = 0; s < widths.length; s++) {
+        const w = widths[s] * sc;
+        const h = 1.6 * sc;
+        ctx.fillStyle = s === 2 ? '#d9a46c' : '#a4643f';
+        ctx.beginPath();
+        ctx.ellipse(p.x, cy - h * 0.5, w, h, 0, 0, Math.PI * 2);
+        ctx.fill();
+        cy -= h * 1.55;
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawWalkerSprite(p) {
+    const sc = p.scale;
+    const stepBob = Math.abs(Math.sin(state.walkCycle)) * (state.speed / 50) * 1.8;
+    const sway = Math.sin(state.walkCycle) * (state.speed / 50) * 1.2;
+
+    ctx.save();
+    // Ground shadow
+    ctx.fillStyle = 'rgba(56, 26, 12, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + sc * 0.5, sc * 4.4, sc * 2.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // When high in sky, draw crisp high-contrast desert traveler dot
+    if (sc < 1.2) {
+      ctx.fillStyle = '#fff3d4';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - sc * 3, Math.max(2.6, sc * 3.4), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#d94d2b';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - sc * 3, Math.max(1.5, sc * 2.1), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    const baseY = p.y - stepBob * sc * 0.6;
+    const legL = Math.sin(state.walkCycle) * (state.speed / 50) * 1.8 * sc;
+    const legR = -legL;
+
+    // Legs
+    ctx.strokeStyle = '#472515';
+    ctx.lineWidth = Math.max(1.5, sc * 1.25);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p.x - sc * 1.2, baseY - sc * 3.8);
+    ctx.lineTo(p.x - sc * 1.5, p.y + Math.min(0, legL));
+    ctx.moveTo(p.x + sc * 1.2, baseY - sc * 3.8);
+    ctx.lineTo(p.x + sc * 1.5, p.y + Math.min(0, legR));
+    ctx.stroke();
+
+    // Warm crimson-ochre Andean poncho
+    ctx.fillStyle = '#c9492c';
+    ctx.beginPath();
+    ctx.moveTo(p.x + sway * sc * 0.3, baseY - sc * 9.5);
+    ctx.lineTo(p.x - sc * 4.2, baseY - sc * 3.6);
+    ctx.quadraticCurveTo(p.x, baseY - sc * 2.4, p.x + sc * 4.2, baseY - sc * 3.6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Golden woven stripe on poncho
+    ctx.strokeStyle = '#f8d27a';
+    ctx.lineWidth = Math.max(1.2, sc * 0.85);
+    ctx.beginPath();
+    ctx.moveTo(p.x - sc * 3.3, baseY - sc * 4.7);
+    ctx.quadraticCurveTo(p.x, baseY - sc * 3.8, p.x + sc * 3.3, baseY - sc * 4.7);
+    ctx.stroke();
+
+    // Fluttering scarf tail
+    const flutter = Math.sin(state.time * 7 + state.walkCycle) * sc * 1.1;
+    ctx.strokeStyle = '#fff0c8';
+    ctx.lineWidth = Math.max(1.5, sc * 1.1);
+    ctx.beginPath();
+    ctx.moveTo(p.x + sc * 1.2, baseY - sc * 8.4);
+    ctx.quadraticCurveTo(p.x + sc * 3.6, baseY - sc * 7.8 + flutter * 0.5, p.x + sc * 5.2, baseY - sc * 6.4 + flutter);
+    ctx.stroke();
+
+    // Sun hat & head
+    ctx.fillStyle = '#422316';
+    ctx.beginPath();
+    ctx.arc(p.x + sway * sc * 0.25, baseY - sc * 10.6, sc * 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wide woven straw sun-hat brim
+    ctx.fillStyle = '#f0cc86';
+    ctx.beginPath();
+    ctx.ellipse(p.x + sway * sc * 0.25, baseY - sc * 11.4, sc * 4.1, sc * 1.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#dcb061';
+    ctx.beginPath();
+    ctx.ellipse(p.x + sway * sc * 0.25, baseY - sc * 12.1, sc * 2.1, sc * 1.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Big 3D-projected floating directional arrow ahead of the walker (zero text needed!)
+  function renderBigGuideArrow() {
+    if (state.freeMode || state.skyBlend > 0.45) return;
+    const st = stages[state.stageIdx];
+    const target = st.points[state.wpIdx];
+    if (!target) return;
+
+    const arrowFade = 1 - smoothstep(state.skyBlend / 0.45);
+    const angleToTarget = Math.atan2(target.y - state.py, target.x - state.px);
+
+    // Place big arrow floating gracefully 30 units ahead of the walker
+    const ax = state.px + Math.cos(state.yaw) * 30;
+    const ay = state.py + Math.sin(state.yaw) * 30;
+    const hoverZ = 10.5 + Math.sin(state.time * 4.2) * 1.6;
+
+    const cosA = Math.cos(angleToTarget);
+    const sinA = Math.sin(angleToTarget);
+    const toWorld = (lx, ly, lz) => ({
+      x: ax + lx * cosA - ly * sinA,
+      y: ay + lx * sinA + ly * cosA,
+      z: lz
+    });
+
+    // Bold arrow geometry in local (forward, right) coordinates
+    const shape = [
+      [11.5, 0],
+      [1.5, 8.2],
+      [1.5, 3.6],
+      [-9.5, 3.6],
+      [-9.5, -3.6],
+      [1.5, -3.6],
+      [1.5, -8.2]
+    ];
+
+    const shadowPts = [];
+    const arrowPts = [];
+    for (let i = 0; i < shape.length; i++) {
+      const ws = toWorld(shape[i][0], shape[i][1], 0.2);
+      const wa = toWorld(shape[i][0], shape[i][1], hoverZ);
+      const ps = projectWorldToScreen(ws.x, ws.y, ws.z);
+      const pa = projectWorldToScreen(wa.x, wa.y, wa.z);
+      if (!ps || !pa) return;
+      shadowPts.push(ps);
+      arrowPts.push(pa);
+    }
+
+    ctx.save();
+    ctx.globalAlpha = arrowFade;
+
+    // Soft shadow cast on the desert floor
+    ctx.fillStyle = 'rgba(68, 30, 12, 0.26)';
+    ctx.beginPath();
+    ctx.moveTo(shadowPts[0].x, shadowPts[0].y);
+    for (let i = 1; i < shadowPts.length; i++) ctx.lineTo(shadowPts[i].x, shadowPts[i].y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing golden arrow body
+    const pulse = 0.88 + Math.sin(state.time * 5.2) * 0.12;
+    ctx.fillStyle = `rgba(255, 214, 96, ${0.92 * pulse})`;
+    ctx.strokeStyle = '#fff9e4';
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(arrowPts[0].x, arrowPts[0].y);
+    for (let i = 1; i < arrowPts.length; i++) ctx.lineTo(arrowPts[i].x, arrowPts[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner bright highlight chevron
+    const tip = projectWorldToScreen(ax + 7.5 * cosA, ay + 7.5 * sinA, hoverZ + 0.5);
+    const tail = projectWorldToScreen(ax - 5.5 * cosA, ay - 5.5 * sinA, hoverZ + 0.5);
+    if (tip && tail) {
+      ctx.strokeStyle = 'rgba(255, 255, 245, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tail.x, tail.y);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Only show immediate next 3 stepping markers ahead so the whole picture stays hidden on the ground
+  function collectGuideBeacons(drawList) {
+    if (state.freeMode || state.skyBlend > 0.55) return;
+    const st = stages[state.stageIdx];
+    const maxLook = Math.min(st.points.length, state.wpIdx + 3);
+    for (let i = state.wpIdx; i < maxLook; i++) {
+      const pt = st.points[i];
+      const dist = Math.hypot(pt.x - state.px, pt.y - state.py);
+      if (dist > 155) continue;
+      const p = projectWorldToScreen(pt.x, pt.y, 0);
+      if (!p) continue;
+      drawList.push({
+        depth: p.depth,
+        draw: () => {
+          const rank = i - state.wpIdx;
+          const fade = (1 - state.skyBlend / 0.55) * (rank === 0 ? 1 : rank === 1 ? 0.65 : 0.35);
+          const sc = p.scale;
+          const pulse = 0.75 + Math.sin(state.time * 5 - rank * 0.9) * 0.25;
+          ctx.save();
+          ctx.globalAlpha = fade;
+
+          // Warm shimmering ground ring
+          ctx.strokeStyle = rank === 0 ? `rgba(255, 224, 120, ${0.9 * pulse})` : 'rgba(255, 232, 165, 0.65)';
+          ctx.lineWidth = Math.max(1.5, sc * 0.7);
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, sc * (rank === 0 ? 6.2 : 4.2), sc * (rank === 0 ? 2.8 : 1.9), 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Rising beam of golden dust for the immediate next step
+          if (rank === 0) {
+            const g = ctx.createLinearGradient(p.x, p.y, p.x, p.y - sc * 22);
+            g.addColorStop(0, `rgba(255, 222, 118, ${0.52 * pulse})`);
+            g.addColorStop(1, 'rgba(255, 222, 118, 0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(p.x - sc * 2.2, p.y - sc * 22, sc * 4.4, sc * 22);
+          }
+
+          // Small sun-bleached desert marker stone
+          ctx.fillStyle = '#fff0cb';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - sc * 1.4, Math.max(2, sc * 1.8), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      });
+    }
+  }
+
+  function renderCondorsAndHighClouds() {
+    // Soaring Andean condors (with soft shadows on the desert floor)
+    for (let i = 0; i < condors.length; i++) {
+      const c = condors[i];
+      const wx = c.cx + Math.cos(c.angle) * c.orbitR;
+      const wy = c.cy + Math.sin(c.angle) * c.orbitR;
+      const heading = c.angle + (c.speed > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+
+      // Ground shadow
+      const sh = projectWorldToScreen(wx + 12, wy + 12, 0);
+      if (sh && sh.depth < 1200) {
+        ctx.fillStyle = 'rgba(65, 28, 12, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(sh.x, sh.y, Math.max(2, sh.scale * c.span * 0.7), Math.max(1.2, sh.scale * c.span * 0.25), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Bird body in sky
+      const p = projectWorldToScreen(wx, wy, c.alt);
+      if (!p || p.depth > 1400 || p.x < -80 || p.x > viewW + 80 || p.y < -80 || p.y > viewH + 80) continue;
+      const w = clamp(p.scale * c.span, 5, 42);
+      const flap = Math.sin(c.flapPhase) * w * 0.28;
+      const tilt = Math.sin(heading - state.camYaw) * 0.25;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(tilt);
+      ctx.strokeStyle = '#382218';
+      ctx.lineWidth = Math.max(1.6, w * 0.13);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-w, flap);
+      ctx.quadraticCurveTo(-w * 0.45, -w * 0.26, 0, 0);
+      ctx.quadraticCurveTo(w * 0.45, -w * 0.26, w, flap);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Soft wispy cloud puffs passing near the lens when soaring high in the sky
+    if (state.skyBlend > 0.35) {
+      const ca = smoothstep((state.skyBlend - 0.35) / 0.65) * 0.22;
+      ctx.save();
+      for (let i = 0; i < 5; i++) {
+        const cl = clouds[i];
+        const p = projectWorldToScreen(cl.worldX, cl.worldY, state.camH * 0.42);
+        if (!p) continue;
+        const rx = clamp(p.scale * 65, 30, 220);
+        const ry = rx * 0.45;
+        ctx.fillStyle = `rgba(255, 250, 240, ${ca})`;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Subtle pure-visual touch indicator (zero text!)
+  function renderTouchFeedback() {
+    if (state.pointerActive && state.skyMode === 'ground') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 242, 206, 0.34)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(state.pointerStartX, state.pointerStartY, 28, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 224, 132, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(state.pointerStartX, state.pointerStartY);
+      ctx.lineTo(state.pointerCurX, state.pointerCurY);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 232, 160, 0.65)';
+      ctx.beginPath();
+      ctx.arc(state.pointerCurX, state.pointerCurY, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    // Gentle animated pulsing touch ripple before first interaction (no words)
+    if (!state.hasInteracted && state.skyMode === 'ground') {
+      const cx = viewW * 0.5;
+      const cy = viewH * 0.78;
+      const cycle = (state.time * 0.75) % 1;
+      const r = 14 + cycle * 32;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 245, 215, ${(1 - cycle) * 0.65})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 234, 175, 0.45)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // 14. MAIN RENDER PIPELINE
+  // =========================================================================
+  function renderFrame() {
+    const focal = viewH * FOCAL_RATIO;
+    const horizonY = viewH * 0.5 - focal * Math.tan(state.camPitch);
+
+    // 1. Sky & 360-degree parallax Andean mountains
+    renderSkyAndMountains(horizonY);
+
+    // 2. Core Mode7 scanline affine desert ground
+    renderMode7Ground();
+    ctx.imageSmoothingEnabled = true;
+    const drawY = Math.max(0, Math.floor(horizonY));
+    if (drawY < viewH) {
+      const srcY = clamp(Math.floor((drawY / viewH) * gh), 0, gh - 1);
+      ctx.drawImage(
+        groundCanvas,
+        0, srcY, gw, gh - srcY,
+        0, drawY, viewW, viewH - drawY
+      );
+    }
+
+    // 3. Soft horizon mist blending desert into sky
+    renderHorizonHaze(horizonY);
+
+    // 4. Sunlit geoglyph luminescence from sky altitude
+    renderSkyGeoglyphGlow();
+
+    // 5. Depth-sorted world sprites (Painter's algorithm: props, guide beacons, walker, particles)
+    const drawList = [];
+
+    for (let i = 0; i < props.length; i++) {
+      const pr = props[i];
+      const p = projectWorldToScreen(pr.x, pr.y, 0);
+      if (!p || p.depth > 1100 || p.x < -60 || p.x > viewW + 60 || p.y < -60 || p.y > viewH + 60) continue;
+      drawList.push({ depth: p.depth, draw: () => drawPropSprite(pr, p) });
+    }
+
+    collectGuideBeacons(drawList);
+
+    const walkerProj = projectWorldToScreen(state.px, state.py, 0);
+    if (walkerProj) {
+      drawList.push({ depth: walkerProj.depth, draw: () => drawWalkerSprite(walkerProj) });
+    }
+
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      const pt = particles[i];
+      if (!pt.active) continue;
+      const p = projectWorldToScreen(pt.x, pt.y, pt.z);
+      if (!p || p.depth > 900) continue;
+      drawList.push({
+        depth: p.depth,
+        draw: () => {
+          const a = clamp(pt.life / pt.maxLife, 0, 1);
+          const r = clamp(p.scale * pt.size * 0.28, 1.2, 14);
+          ctx.fillStyle = pt.kind === 'spark'
+            ? `rgba(255, 226, 115, ${a * 0.92})`
+            : pt.kind === 'wind'
+              ? `rgba(246, 212, 162, ${a * 0.35})`
+              : `rgba(236, 198, 152, ${a * 0.58})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+
+    drawList.sort((a, b) => b.depth - a.depth);
+    for (let i = 0; i < drawList.length; i++) drawList[i].draw();
+
+    // 6. Big 3D floating directional arrow (always clear above the walker)
+    renderBigGuideArrow();
+
+    // 7. Overhead circling condors & high-altitude cloud wisps
+    renderCondorsAndHighClouds();
+
+    // 8. Minimal tactile touch feedback
+    renderTouchFeedback();
+  }
+
+  // =========================================================================
+  // 15. INITIALIZATION & ANIMATION LOOP
+  // =========================================================================
+  generateDesertTextures();
+  initWorldObjects();
+  placePlayerAtStageStart(0);
+
+  let lastTs = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+    lastTs = now;
+    updateSimulation(dt);
+    renderFrame();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
