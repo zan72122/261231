@@ -1,0 +1,2582 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>にじの配達レース</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1b2848;
+    touch-action: none;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // にじの配達レース — Canvas 2D 演算による疑似3Dレースゲーム
+  // 必須7手法すべてを純粋な2D Canvas描画と数式のみで実装
+  // =========================================================================
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // ----- 画面サイズ管理（iPad横画面・Retina対応） -----
+  let viewWidth = window.innerWidth;
+  let viewHeight = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resizeCanvas() {
+    viewWidth = window.innerWidth;
+    viewHeight = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(viewWidth * dpr);
+    canvas.height = Math.round(viewHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // ----- コース・カメラ・物理定数 -----
+  const ROAD_WIDTH = 2000;            // 道路半幅（ワールド座標）
+  const SEGMENT_LENGTH = 200;         // 1セグメントの奥行き長さ
+  const RUMBLE_LENGTH = 3;            // 縁石の縞パターン長
+  const DRAW_DISTANCE = 175;          // 描画する奥行きセグメント数
+  const CAMERA_HEIGHT = 1000;         // カメラ高さ
+  const FOV_DEG = 100;                // 視野角
+  const CAMERA_DEPTH = 1 / Math.tan((FOV_DEG * 0.5) * Math.PI / 180); // 投影深度 (約0.8391)
+  const PLAYER_Z = CAMERA_HEIGHT * CAMERA_DEPTH * 1.28; // カメラからプレイヤーまでの距離Z
+
+  // 60〜90秒（約74秒）でゴールに到達する全長設計
+  // 基準速度 8550 units/s × 74s ≒ 632,700 units → ゴールは 3160 セグメント地点
+  const STAGE1_END = 1060;            // 草原 → 夕焼け海辺（虹のアーチ1）
+  const STAGE2_END = 2120;            // 夕焼け海辺 → 星空の村（虹のアーチ2）
+  const GOAL_SEGMENT = 3160;          // ゴール（大きな虹の門）
+  const TOTAL_SEGMENTS = GOAL_SEGMENT + DRAW_DISTANCE + 40;
+
+  const CRUISE_SPEED = 8550;          // 通常巡航速度
+  const BOOST_MAX_SPEED = 9600;       // 星取得ブースト上限
+  const MIN_BUMP_SPEED = 3600;        // 岩衝突後の最低速度
+  const JUMP_VELOCITY = 1980;         // ジャンプ初速
+  const GRAVITY = 4450;               // 重力加速度
+  const ROCK_CLEAR_HEIGHT = 170;      // 岩を飛び越えられるプレイヤー高度
+
+  // =========================================================================
+  // 汎用数学・色補間ユーティリティ
+  // =========================================================================
+  function clamp(val, min, max) {
+    return val < min ? min : (val > max ? max : val);
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function easeInOut(a, b, t) {
+    const k = (-Math.cos(t * Math.PI) * 0.5) + 0.5;
+    return a + (b - a) * k;
+  }
+
+  function lerpRGB(c1, c2, t) {
+    const r = Math.round(lerp(c1[0], c2[0], t));
+    const g = Math.round(lerp(c1[1], c2[1], t));
+    const b = Math.round(lerp(c1[2], c2[2], t));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function rgbStr(c, alpha) {
+    if (alpha === undefined) {
+      return `rgb(${c[0]},${c[1]},${c[2]})`;
+    }
+    return `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
+  }
+
+  // 再現性のある擬似乱数（コース配置用）
+  function createRng(seed) {
+    let s = seed >>> 0;
+    return function nextRand() {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // =========================================================================
+  // ステージカラー定義（草原 → 夕焼け海辺 → 星空の村）
+  // =========================================================================
+  const STAGE_THEMES = [
+    // 0: 草原
+    {
+      skyTop: [54, 156, 245],
+      skyMid: [122, 207, 255],
+      skyHorizon: [232, 249, 255],
+      mountainFar: [95, 165, 202],
+      mountainFarRim: [175, 224, 246],
+      hillNear: [74, 178, 92],
+      hillNearRim: [126, 214, 120],
+      cloudFill: [255, 255, 255],
+      cloudShade: [208, 232, 248],
+      grassLight: [96, 206, 82],
+      grassDark: [78, 186, 68],
+      roadLight: [108, 116, 128],
+      roadDark: [98, 106, 118],
+      rumbleLight: [248, 92, 92],
+      rumbleDark: [252, 252, 252],
+      laneColor: [255, 255, 255],
+      sunColor: [255, 246, 176],
+      sunGlow: [255, 235, 140],
+      oceanAlpha: 0,
+      starAlpha: 0
+    },
+    // 1: 夕焼け海辺
+    {
+      skyTop: [68, 44, 116],
+      skyMid: [236, 106, 92],
+      skyHorizon: [255, 210, 122],
+      mountainFar: [118, 66, 124],
+      mountainFarRim: [238, 134, 118],
+      hillNear: [152, 76, 106],
+      hillNearRim: [255, 168, 118],
+      cloudFill: [255, 206, 166],
+      cloudShade: [216, 118, 128],
+      grassLight: [246, 202, 126],
+      grassDark: [232, 184, 108],
+      roadLight: [118, 104, 116],
+      roadDark: [108, 94, 106],
+      rumbleLight: [64, 204, 208],
+      rumbleDark: [255, 246, 224],
+      laneColor: [255, 240, 200],
+      sunColor: [255, 232, 142],
+      sunGlow: [255, 142, 86],
+      oceanAlpha: 1,
+      starAlpha: 0.18
+    },
+    // 2: 星空の村
+    {
+      skyTop: [12, 18, 56],
+      skyMid: [34, 42, 108],
+      skyHorizon: [82, 66, 142],
+      mountainFar: [30, 40, 88],
+      mountainFarRim: [96, 114, 188],
+      hillNear: [26, 48, 78],
+      hillNearRim: [74, 116, 164],
+      cloudFill: [98, 108, 174],
+      cloudShade: [52, 58, 112],
+      grassLight: [34, 68, 96],
+      grassDark: [26, 54, 80],
+      roadLight: [62, 72, 102],
+      roadDark: [54, 64, 92],
+      rumbleLight: [255, 212, 92],
+      rumbleDark: [84, 98, 158],
+      laneColor: [255, 236, 156],
+      sunColor: [255, 248, 204],
+      sunGlow: [176, 202, 255],
+      oceanAlpha: 0,
+      starAlpha: 1
+    }
+  ];
+
+  const RAINBOW_COLORS = [
+    '#ff5266',
+    '#ff9642',
+    '#ffe047',
+    '#52d976',
+    '#42c0ff',
+    '#6678ff',
+    '#c066ff'
+  ];
+
+  // =========================================================================
+  // 音声合成（Web Audio API・外部音声ファイル不使用）
+  // =========================================================================
+  let audioCtx = null;
+  let starCombo = 0;
+  let starComboTimer = 0;
+
+  function unlockAudio() {
+    try {
+      if (!audioCtx) {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtor) audioCtx = new AudioCtor();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    } catch (_e) {
+      // 音声が使えない環境でも無音で続行
+    }
+  }
+
+  function playTone(freqStart, freqEnd, duration, type, gainPeak, delay) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    try {
+      const now = audioCtx.currentTime + (delay || 0);
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freqStart, now);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak || 0.12, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch (_e) {
+      // 再生失敗は無視
+    }
+  }
+
+  function playStarSound() {
+    const scaleNotes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
+    const base = scaleNotes[starCombo % scaleNotes.length];
+    playTone(base, base * 1.02, 0.18, 'triangle', 0.13, 0);
+    playTone(base * 1.5, base * 1.52, 0.22, 'sine', 0.09, 0.05);
+    starCombo = Math.min(starCombo + 1, 12);
+    starComboTimer = 2.0;
+  }
+
+  function playJumpSound() {
+    playTone(260, 590, 0.2, 'triangle', 0.11, 0);
+  }
+
+  function playRockBumpSound() {
+    playTone(190, 82, 0.24, 'sawtooth', 0.09, 0);
+    playTone(140, 70, 0.22, 'triangle', 0.1, 0.03);
+  }
+
+  function playRainbowFanfare() {
+    const chord = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5];
+    for (let i = 0; i < chord.length; i++) {
+      playTone(chord[i], chord[i] * 1.01, 0.45, 'triangle', 0.09, i * 0.065);
+    }
+  }
+
+  function playFireworkSound() {
+    playTone(540 + Math.random() * 500, 180 + Math.random() * 120, 0.28, 'sine', 0.05, 0);
+    playTone(1100 + Math.random() * 700, 1600 + Math.random() * 500, 0.16, 'triangle', 0.04, 0.06);
+  }
+
+  // =========================================================================
+  // 必須手法1：透視投影（perspective projection）
+  // 世界座標(x, y, z)を scale = cameraDepth / z で画面座標へ変換する project 関数
+  // =========================================================================
+  function project(worldX, worldY, worldZ, cameraX, cameraY, cameraZ, cameraDepth, width, height, roadWidth) {
+    const dz = worldZ - cameraZ;
+    const safeZ = dz > 1 ? dz : 1;
+    const scale = cameraDepth / safeZ;
+    const halfW = width * 0.5;
+    const halfH = height * 0.5;
+    const screenX = halfW + scale * (worldX - cameraX) * halfW;
+    const screenY = halfH - scale * (worldY - cameraY) * halfH;
+    const screenW = scale * roadWidth * halfW;
+    return {
+      x: screenX,
+      y: screenY,
+      w: screenW,
+      scale: scale,
+      dz: dz
+    };
+  }
+
+  // =========================================================================
+  // 必須手法2：疑似3D道路（segment方式 / OutRun方式）
+  // 道路を多数のセグメントに分割し、各セグメントにカーブ値と高低差を持たせる
+  // =========================================================================
+  let segments = [];
+
+  function getStageBlend(segIndex) {
+    const transHalf = 35;
+    if (segIndex < STAGE1_END - transHalf) {
+      return { from: 0, to: 0, t: 0, stage: 0 };
+    }
+    if (segIndex < STAGE1_END + transHalf) {
+      const t = (segIndex - (STAGE1_END - transHalf)) / (transHalf * 2);
+      return { from: 0, to: 1, t: clamp(t, 0, 1), stage: t < 0.5 ? 0 : 1 };
+    }
+    if (segIndex < STAGE2_END - transHalf) {
+      return { from: 1, to: 1, t: 0, stage: 1 };
+    }
+    if (segIndex < STAGE2_END + transHalf) {
+      const t = (segIndex - (STAGE2_END - transHalf)) / (transHalf * 2);
+      return { from: 1, to: 2, t: clamp(t, 0, 1), stage: t < 0.5 ? 1 : 2 };
+    }
+    return { from: 2, to: 2, t: 0, stage: 2 };
+  }
+
+  function buildRoadSegments() {
+    segments = [];
+    const rng = createRng(20261231);
+
+    // 1. セグメント配列を生成
+    for (let i = 0; i < TOTAL_SEGMENTS; i++) {
+      const stage = i < STAGE1_END ? 0 : (i < STAGE2_END ? 1 : 2);
+      segments.push({
+        index: i,
+        stage: stage,
+        curve: 0,
+        p1: { world: { x: 0, y: 0, z: i * SEGMENT_LENGTH }, screen: null },
+        p2: { world: { x: 0, y: 0, z: (i + 1) * SEGMENT_LENGTH }, screen: null },
+        clip: 0,
+        curveOffset: 0,
+        curveDelta: 0,
+        props: [],
+        items: [],
+        arch: null
+      });
+    }
+
+    // 2. カーブ区間を滑らかに設定するヘルパー
+    function applyCurveSection(startIdx, enterLen, holdLen, leaveLen, curveVal) {
+      for (let i = 0; i < enterLen; i++) {
+        const idx = startIdx + i;
+        if (idx < segments.length) {
+          segments[idx].curve = easeInOut(0, curveVal, i / enterLen);
+        }
+      }
+      for (let i = 0; i < holdLen; i++) {
+        const idx = startIdx + enterLen + i;
+        if (idx < segments.length) {
+          segments[idx].curve = curveVal;
+        }
+      }
+      for (let i = 0; i < leaveLen; i++) {
+        const idx = startIdx + enterLen + holdLen + i;
+        if (idx < segments.length) {
+          segments[idx].curve = easeInOut(curveVal, 0, i / leaveLen);
+        }
+      }
+    }
+
+    // 3. 起伏（丘）を滑らかに設定するヘルパー
+    function applyHillSection(startIdx, enterLen, holdLen, leaveLen, heightDelta) {
+      const baseY = startIdx > 0 ? segments[startIdx - 1].p2.world.y : 0;
+      const peakY = baseY + heightDelta;
+      const total = enterLen + holdLen + leaveLen;
+      for (let i = 0; i < total; i++) {
+        const idx = startIdx + i;
+        if (idx >= segments.length) break;
+        const t1 = i;
+        const t2 = i + 1;
+        function evalY(t) {
+          if (t <= enterLen) return easeInOut(baseY, peakY, t / enterLen);
+          if (t <= enterLen + holdLen) return peakY;
+          return easeInOut(peakY, baseY, (t - enterLen - holdLen) / leaveLen);
+        }
+        segments[idx].p1.world.y = evalY(t1);
+        segments[idx].p2.world.y = evalY(t2);
+      }
+    }
+
+    // 草原ステージ（0〜1060）のカーブ＆丘
+    applyCurveSection(120, 40, 80, 40, 2.2);
+    applyHillSection(210, 45, 20, 45, 900);
+    applyCurveSection(350, 40, 90, 40, -2.6);
+    applyCurveSection(560, 35, 70, 35, 3.0);
+    applyHillSection(620, 50, 25, 50, 1150);
+    applyCurveSection(760, 35, 80, 35, -2.1);
+
+    // 夕焼け海辺ステージ（1060〜2120）のカーブ＆丘
+    applyCurveSection(1130, 40, 110, 40, 2.8);
+    applyHillSection(1220, 45, 20, 45, 850);
+    applyCurveSection(1380, 40, 100, 40, -3.2);
+    applyCurveSection(1610, 35, 90, 35, 2.5);
+    applyHillSection(1680, 55, 20, 55, 1300);
+    applyCurveSection(1840, 35, 85, 35, -2.7);
+
+    // 星空の村ステージ（2120〜3160）のカーブ＆丘
+    applyCurveSection(2190, 40, 100, 40, -2.9);
+    applyHillSection(2320, 50, 30, 50, 1100);
+    applyCurveSection(2450, 40, 110, 40, 3.1);
+    applyCurveSection(2690, 35, 95, 35, -2.4);
+    applyHillSection(2780, 45, 20, 45, 950);
+    applyCurveSection(2910, 30, 60, 30, 1.8);
+    // 3030以降はゴールへ向かうまっすぐな花道！
+
+    // 4. 虹のアーチとゴール門を配置（ゴール通過後に大きな虹の門が正面にそびえ立つ配置）
+    segments[STAGE1_END].arch = { kind: 'stageArch', stageTo: 1 };
+    segments[STAGE2_END].arch = { kind: 'stageArch', stageTo: 2 };
+    segments[GOAL_SEGMENT + 14].arch = { kind: 'goalGate' };
+
+    // 5. 道路脇のスプライト（木・家・ヤシの木・灯台・街灯など）を配置
+    for (let i = 10; i < TOTAL_SEGMENTS - 10; i++) {
+      const seg = segments[i];
+      const st = seg.stage;
+
+      // ゴール花道は両側にランタンとキラキラツリーを並べる
+      if (i >= GOAL_SEGMENT - 110 && i <= GOAL_SEGMENT + 20) {
+        if (i % 8 === 0) {
+          seg.props.push({ type: 'lantern', offset: -1.32, scale: 1.05, phase: rng() * 6.28 });
+          seg.props.push({ type: 'lantern', offset: 1.32, scale: 1.05, phase: rng() * 6.28 });
+        }
+        if (i % 16 === 4) {
+          seg.props.push({ type: 'nightPine', offset: -2.1, scale: 1.3, phase: rng() * 6.28 });
+          seg.props.push({ type: 'nightPine', offset: 2.1, scale: 1.3, phase: rng() * 6.28 });
+        }
+        continue;
+      }
+
+      // 虹のアーチ直前は少し開けて見やすくする
+      if (Math.abs(i - STAGE1_END) < 12 || Math.abs(i - STAGE2_END) < 12) {
+        continue;
+      }
+
+      // 各ステージ固有の道路脇オブジェクト
+      if (st === 0) {
+        if (i % 5 === 0) {
+          const side = rng() < 0.5 ? -1 : 1;
+          const dist = 1.35 + rng() * 1.6;
+          const r = rng();
+          const type = r < 0.45 ? 'tree' : (r < 0.72 ? 'pine' : (r < 0.88 ? 'flower' : 'house'));
+          seg.props.push({
+            type: type,
+            offset: side * (type === 'house' ? 2.0 + rng() * 0.9 : dist),
+            scale: 0.85 + rng() * 0.45,
+            phase: rng() * Math.PI * 2
+          });
+        }
+        if (i % 13 === 2) {
+          const side = (i % 26 === 2) ? -1 : 1;
+          seg.props.push({
+            type: rng() < 0.35 ? 'windmill' : 'tree',
+            offset: side * (2.2 + rng() * 1.1),
+            scale: 1.0 + rng() * 0.35,
+            phase: rng() * Math.PI * 2
+          });
+        }
+      } else if (st === 1) {
+        if (i % 5 === 0) {
+          const side = rng() < 0.5 ? -1 : 1;
+          const r = rng();
+          const type = r < 0.55 ? 'palm' : (r < 0.82 ? 'umbrella' : 'beachHouse');
+          seg.props.push({
+            type: type,
+            offset: side * (type === 'beachHouse' ? 2.1 + rng() * 0.8 : 1.35 + rng() * 1.4),
+            scale: 0.9 + rng() * 0.4,
+            phase: rng() * Math.PI * 2
+          });
+        }
+        if (i % 28 === 7) {
+          const side = (i % 56 === 7) ? -1 : 1;
+          seg.props.push({
+            type: 'lighthouse',
+            offset: side * (2.5 + rng() * 0.6),
+            scale: 1.25,
+            phase: rng() * Math.PI * 2
+          });
+        }
+      } else {
+        if (i % 5 === 0) {
+          const side = rng() < 0.5 ? -1 : 1;
+          const r = rng();
+          const type = r < 0.38 ? 'nightPine' : (r < 0.68 ? 'lantern' : (r < 0.88 ? 'nightHouse' : 'glowBush'));
+          seg.props.push({
+            type: type,
+            offset: side * (type === 'nightHouse' ? 2.0 + rng() * 0.8 : (type === 'lantern' ? 1.28 : 1.45 + rng() * 1.3)),
+            scale: 0.9 + rng() * 0.4,
+            phase: rng() * Math.PI * 2
+          });
+        }
+      }
+    }
+
+    // 6. 収集物（星）と障害物（岩）を配置
+    // 最初の直線に気持ちよく取れる星の列
+    for (let k = 0; k < 5; k++) {
+      segments[32 + k * 7].items.push({
+        kind: 'star',
+        offset: 0,
+        worldY: 50,
+        collected: false,
+        phase: k * 0.7
+      });
+    }
+
+    let cursor = 85;
+    while (cursor < GOAL_SEGMENT - 55) {
+      // アーチ直前は星のごほうびラインだけにして岩は置かない
+      if (Math.abs(cursor - STAGE1_END) < 28 || Math.abs(cursor - STAGE2_END) < 28) {
+        cursor += 16;
+        continue;
+      }
+
+      const pattern = rng();
+      if (pattern < 0.48) {
+        // 曲線に沿った星の連なり（4〜5個）
+        const startLane = (rng() - 0.5) * 1.2;
+        const endLane = clamp(startLane + (rng() - 0.5) * 1.0, -0.72, 0.72);
+        const count = 4 + (rng() < 0.4 ? 1 : 0);
+        for (let k = 0; k < count; k++) {
+          const idx = cursor + k * 6;
+          if (idx < GOAL_SEGMENT - 40) {
+            const lane = lerp(startLane, endLane, k / Math.max(1, count - 1));
+            segments[idx].items.push({
+              kind: 'star',
+              offset: lane,
+              worldY: 55,
+              collected: false,
+              phase: rng() * 6.28
+            });
+          }
+        }
+        cursor += count * 6 + 18;
+      } else if (pattern < 0.80) {
+        // 岩（障害物）＋ ジャンプで取れる空中星 or 脇の星
+        const rockLane = (rng() - 0.5) * 1.25;
+        segments[cursor].items.push({
+          kind: 'rock',
+          offset: rockLane,
+          worldY: 0,
+          hit: false,
+          scale: 0.9 + rng() * 0.25,
+          phase: rng() * 6.28
+        });
+        // 岩の真上にジャンプ星を置くか、反対レーンに星を置く
+        if (rng() < 0.55) {
+          segments[cursor].items.push({
+            kind: 'star',
+            offset: rockLane,
+            worldY: 270,
+            collected: false,
+            phase: rng() * 6.28
+          });
+        } else {
+          const safeLane = rockLane > 0 ? -0.52 : 0.52;
+          segments[cursor].items.push({
+            kind: 'star',
+            offset: safeLane,
+            worldY: 55,
+            collected: false,
+            phase: rng() * 6.28
+          });
+        }
+        cursor += 28 + Math.floor(rng() * 14);
+      } else {
+        // 2つの岩（左右オフセット）でスラローム or ジャンプ
+        const laneA = -0.55 + rng() * 0.25;
+        const laneB = 0.3 + rng() * 0.25;
+        segments[cursor].items.push({
+          kind: 'rock',
+          offset: laneA,
+          worldY: 0,
+          hit: false,
+          scale: 0.95,
+          phase: rng() * 6.28
+        });
+        if (cursor + 16 < GOAL_SEGMENT - 40) {
+          segments[cursor + 16].items.push({
+            kind: 'rock',
+            offset: laneB,
+            worldY: 0,
+            hit: false,
+            scale: 0.95,
+            phase: rng() * 6.28
+          });
+          segments[cursor + 8].items.push({
+            kind: 'star',
+            offset: 0,
+            worldY: 55,
+            collected: false,
+            phase: rng() * 6.28
+          });
+        }
+        cursor += 44;
+      }
+    }
+
+    // ゴール直前の花道にキラキラ星アーチ
+    for (let k = 0; k < 6; k++) {
+      const idx = GOAL_SEGMENT - 48 + k * 7;
+      const arcY = 55 + Math.sin((k / 5) * Math.PI) * 140;
+      segments[idx].items.push({
+        kind: 'star',
+        offset: 0,
+        worldY: arcY,
+        collected: false,
+        phase: k * 0.5
+      });
+    }
+  }
+
+  // =========================================================================
+  // ゲーム状態管理
+  // =========================================================================
+  const state = {
+    mode: 'playing',         // 'playing' | 'goal'
+    time: 0,                 // 経過時間（無操作でも常に進む）
+    trackPosition: 0,        // カメラの現在Z座標
+    speed: 2200,             // 現在の前進速度
+    boostTimer: 0,           // 星取得ブースト残り時間
+    playerX: 0,              // 道路上の横位置 (-1..1 が道路幅)
+    playerSteer: 0,          // 見た目用のハンドル傾き (-1..1)
+    playerY: 0,              // ジャンプ高度（ワールド座標Y）
+    playerVy: 0,             // ジャンプ垂直速度
+    bumpTimer: 0,            // 岩衝突リアクション残り時間
+    invulnTimer: 0,          // 衝突後の無敵時間
+    wheelAngle: 0,           // タイヤ回転角
+    stars: 0,                // 獲得した星の数
+    starPulse: 0,            // 星カウンターの拡大アニメ値
+    passedArch1: false,
+    passedArch2: false,
+    rainbowBannerTimer: 0,   // ステージ到達時の画面いっぱい虹演出
+    goalTimer: 0,            // ゴール後の経過時間
+    hintTimer: 4.5,          // 開始直後の非言語ピクトグラム表示
+    hasInteracted: false,
+
+    // パララックス用スクロールオフセット
+    cloudOffsetFar: 0,
+    cloudOffsetNear: 0,
+    farMountainOffset: 0,
+    nearHillOffset: 0,
+
+    // エフェクト粒子
+    sparkles: [],
+    boostTrail: [],
+    touchRipples: [],
+    fireworks: [],
+    starShower: [],
+    fireworkCooldown: 0
+  };
+
+  // 背景の星と雲のシードデータ
+  const skyStars = [];
+  const cloudShapesFar = [];
+  const cloudShapesNear = [];
+  (function initSkyElements() {
+    const rng = createRng(98765);
+    for (let i = 0; i < 95; i++) {
+      skyStars.push({
+        x: rng(),
+        y: rng() * 0.44,
+        r: 0.9 + rng() * 2.1,
+        phase: rng() * Math.PI * 2,
+        speed: 1.5 + rng() * 2.8,
+        tint: rng() < 0.25 ? '#ffeaa8' : (rng() < 0.5 ? '#c6ecff' : '#ffffff')
+      });
+    }
+    for (let i = 0; i < 7; i++) {
+      cloudShapesFar.push({
+        x: (i / 7) + rng() * 0.08,
+        y: 0.09 + rng() * 0.16,
+        scale: 0.65 + rng() * 0.55
+      });
+    }
+    for (let i = 0; i < 6; i++) {
+      cloudShapesNear.push({
+        x: (i / 6) + rng() * 0.09,
+        y: 0.16 + rng() * 0.16,
+        scale: 0.85 + rng() * 0.65
+      });
+    }
+  })();
+
+  function resetGame() {
+    buildRoadSegments();
+    state.mode = 'playing';
+    state.trackPosition = 0;
+    state.speed = 2400;
+    state.boostTimer = 0;
+    state.playerX = 0;
+    state.playerSteer = 0;
+    state.playerY = 0;
+    state.playerVy = 0;
+    state.bumpTimer = 0;
+    state.invulnTimer = 0;
+    state.stars = 0;
+    state.starPulse = 0;
+    state.passedArch1 = false;
+    state.passedArch2 = false;
+    state.rainbowBannerTimer = 0;
+    state.goalTimer = 0;
+    state.hintTimer = 4.5;
+    state.sparkles = [];
+    state.boostTrail = [];
+    state.fireworks = [];
+    state.starShower = [];
+    state.fireworkCooldown = 0;
+    starCombo = 0;
+  }
+
+  // =========================================================================
+  // 入力システム（タップ／ドラッグ／スワイプ上／上半分タップ／キーボード）
+  // 文字を読まずに直感的に遊べる設計
+  // =========================================================================
+  const keys = { left: false, right: false };
+  const activePointers = new Map();
+
+  function tryJump() {
+    if (state.mode !== 'playing') return;
+    if (state.playerY <= 4) {
+      state.playerVy = JUMP_VELOCITY;
+      playJumpSound();
+      // ジャンプ開始の足元きらめき
+      spawnScreenSparkles(viewWidth * 0.5, viewHeight * 0.87, 10, '#fff4a8');
+    }
+  }
+
+  function addTouchRipple(x, y, color) {
+    state.touchRipples.push({
+      x: x,
+      y: y,
+      radius: 8,
+      maxRadius: 56,
+      alpha: 0.55,
+      color: color || '#ffffff'
+    });
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    unlockAudio();
+    state.hasInteracted = true;
+
+    if (state.mode === 'goal') {
+      if (state.goalTimer > 1.1) {
+        resetGame();
+      }
+      return;
+    }
+
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+
+    let didJump = false;
+    // 上半分タップでジャンプ
+    if (py < viewHeight * 0.5) {
+      tryJump();
+      didJump = true;
+      addTouchRipple(px, py, '#ffe978');
+    } else {
+      addTouchRipple(px, py, px < viewWidth * 0.5 ? '#80e5ff' : '#ff9ed2');
+    }
+
+    activePointers.set(e.pointerId, {
+      startX: px,
+      startY: py,
+      curX: px,
+      curY: py,
+      jumped: didJump
+    });
+
+    if (canvas.setPointerCapture) {
+      try { canvas.setPointerCapture(e.pointerId); } catch (_err) {}
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const ptr = activePointers.get(e.pointerId);
+    if (!ptr) return;
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    ptr.curX = e.clientX - rect.left;
+    ptr.curY = e.clientY - rect.top;
+
+    // 上方向スワイプでジャンプ
+    if (!ptr.jumped && (ptr.startY - ptr.curY) > 34) {
+      tryJump();
+      ptr.jumped = true;
+      addTouchRipple(ptr.curX, ptr.curY, '#ffe978');
+    }
+  });
+
+  function releasePointer(e) {
+    activePointers.delete(e.pointerId);
+  }
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+  canvas.addEventListener('pointerleave', releasePointer);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      keys.left = true;
+      state.hasInteracted = true;
+      unlockAudio();
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      keys.right = true;
+      state.hasInteracted = true;
+      unlockAudio();
+    } else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+      e.preventDefault();
+      state.hasInteracted = true;
+      unlockAudio();
+      if (state.mode === 'goal') {
+        if (state.goalTimer > 1.1) resetGame();
+      } else {
+        tryJump();
+      }
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+  });
+
+  // =========================================================================
+  // パーティクル・花火・星シャワーの生成と更新
+  // =========================================================================
+  function spawnScreenSparkles(x, y, count, mainColor) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 90 + Math.random() * 280;
+      const col = mainColor || RAINBOW_COLORS[Math.floor(Math.random() * RAINBOW_COLORS.length)];
+      state.sparkles.push({
+        x: x,
+        y: y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd - 90,
+        size: 5 + Math.random() * 9,
+        life: 0.45 + Math.random() * 0.45,
+        maxLife: 0.9,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 8,
+        color: col,
+        shape: Math.random() < 0.72 ? 'star' : 'circle'
+      });
+    }
+  }
+
+  function spawnFireworkBurst(x, y) {
+    const colorA = RAINBOW_COLORS[Math.floor(Math.random() * RAINBOW_COLORS.length)];
+    const colorB = RAINBOW_COLORS[Math.floor(Math.random() * RAINBOW_COLORS.length)];
+    const count = 28 + Math.floor(Math.random() * 14);
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+      const speed = 110 + Math.random() * 210;
+      state.fireworks.push({
+        x: x,
+        y: y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 3.5 + Math.random() * 4,
+        life: 0.9 + Math.random() * 0.55,
+        maxLife: 1.45,
+        color: i % 2 === 0 ? colorA : colorB,
+        isStar: i % 4 === 0
+      });
+    }
+    playFireworkSound();
+  }
+
+  function spawnShowerStar() {
+    state.starShower.push({
+      x: Math.random() * viewWidth,
+      y: -24,
+      vx: (Math.random() - 0.5) * 65,
+      vy: 140 + Math.random() * 170,
+      size: 7 + Math.random() * 11,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 5,
+      color: Math.random() < 0.55 ? '#ffe761' : RAINBOW_COLORS[Math.floor(Math.random() * RAINBOW_COLORS.length)],
+      alpha: 0.95
+    });
+  }
+
+  // =========================================================================
+  // 必須手法5：パララックス（複数レイヤー背景スクロール＆カーブ連動）
+  // 背景の山・雲を速度の異なる複数レイヤーでスクロールさせ、カーブに応じて横に流す
+  // =========================================================================
+  function updateParallax(dt, currentCurve, speedRatio) {
+    // 無操作・停止中でも雲は風に流れて動き続ける
+    state.cloudOffsetFar = (state.cloudOffsetFar + dt * 0.011 + currentCurve * speedRatio * dt * 0.035) % 1;
+    state.cloudOffsetNear = (state.cloudOffsetNear + dt * 0.023 + currentCurve * speedRatio * dt * 0.07) % 1;
+    // 山と丘はカーブと前進速度に応じて異なる速度で横に流れる
+    state.farMountainOffset = (state.farMountainOffset + currentCurve * speedRatio * dt * 0.14) % 1;
+    state.nearHillOffset = (state.nearHillOffset + currentCurve * speedRatio * dt * 0.30) % 1;
+
+    if (state.cloudOffsetFar < 0) state.cloudOffsetFar += 1;
+    if (state.cloudOffsetNear < 0) state.cloudOffsetNear += 1;
+    if (state.farMountainOffset < 0) state.farMountainOffset += 1;
+    if (state.nearHillOffset < 0) state.nearHillOffset += 1;
+  }
+
+  function drawParallaxBackground(themeA, themeB, blendT, horizonY) {
+    const w = viewWidth;
+    const h = viewHeight;
+    const skyBottom = Math.max(horizonY + 40, h * 0.56);
+
+    // 1. 空グラデーション
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, skyBottom);
+    skyGrad.addColorStop(0, lerpRGB(themeA.skyTop, themeB.skyTop, blendT));
+    skyGrad.addColorStop(0.58, lerpRGB(themeA.skyMid, themeB.skyMid, blendT));
+    skyGrad.addColorStop(1, lerpRGB(themeA.skyHorizon, themeB.skyHorizon, blendT));
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, skyBottom + 10);
+
+    // 2. 瞬く星空（夕焼け終盤〜星空の村）
+    const starAlpha = lerp(themeA.starAlpha, themeB.starAlpha, blendT);
+    if (starAlpha > 0.01) {
+      ctx.save();
+      for (let i = 0; i < skyStars.length; i++) {
+        const s = skyStars[i];
+        const twinkle = 0.45 + 0.55 * Math.sin(state.time * s.speed + s.phase);
+        const sx = ((s.x - state.farMountainOffset * 0.15 + 2) % 1) * w;
+        const sy = s.y * h;
+        ctx.globalAlpha = starAlpha * twinkle;
+        ctx.fillStyle = s.tint;
+        ctx.beginPath();
+        ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
+        ctx.fill();
+        if (s.r > 2.2) {
+          ctx.fillRect(sx - s.r * 2.1, sy - 0.5, s.r * 4.2, 1);
+          ctx.fillRect(sx - 0.5, sy - s.r * 2.1, 1, s.r * 4.2);
+        }
+      }
+      ctx.restore();
+    }
+
+    // 3. 太陽／夕日／三日月
+    const sunX = w * (0.76 - state.farMountainOffset * 0.06);
+    const sunY = lerp(
+      themeA === STAGE_THEMES[1] ? h * 0.36 : h * 0.18,
+      themeB === STAGE_THEMES[1] ? h * 0.36 : h * 0.18,
+      blendT
+    );
+    const sunRadius = Math.min(w, h) * 0.065;
+    const sunGlowGrad = ctx.createRadialGradient(sunX, sunY, sunRadius * 0.2, sunX, sunY, sunRadius * 2.8);
+    sunGlowGrad.addColorStop(0, lerpRGB(themeA.sunGlow, themeB.sunGlow, blendT));
+    sunGlowGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = sunGlowGrad;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunRadius * 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = lerpRGB(themeA.sunColor, themeB.sunColor, blendT);
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 星空ステージでは三日月に切り抜く
+    if (starAlpha > 0.4) {
+      ctx.fillStyle = lerpRGB(themeA.skyTop, themeB.skyTop, blendT);
+      ctx.globalAlpha = clamp((starAlpha - 0.4) / 0.6, 0, 1);
+      ctx.beginPath();
+      ctx.arc(sunX + sunRadius * 0.42, sunY - sunRadius * 0.18, sunRadius * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4. 遠景の雲レイヤー（遅いパララックス）
+    const cloudFill = lerpRGB(themeA.cloudFill, themeB.cloudFill, blendT);
+    const cloudShade = lerpRGB(themeA.cloudShade, themeB.cloudShade, blendT);
+    drawCloudLayer(cloudShapesFar, state.cloudOffsetFar, cloudFill, cloudShade, 0.72);
+
+    // 5. 遠い山並みレイヤー（中速パララックス）
+    const mFarColor = lerpRGB(themeA.mountainFar, themeB.mountainFar, blendT);
+    const mFarRim = lerpRGB(themeA.mountainFarRim, themeB.mountainFarRim, blendT);
+    drawMountainLayer(state.farMountainOffset, horizonY + 18, h * 0.22, 5, mFarColor, mFarRim, 1.3);
+
+    // 6. 夕焼け海辺の水平線オーシャンレイヤー
+    const oceanAlpha = lerp(themeA.oceanAlpha, themeB.oceanAlpha, blendT);
+    if (oceanAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = oceanAlpha;
+      const seaTop = horizonY - 22;
+      const seaGrad = ctx.createLinearGradient(0, seaTop, 0, horizonY + 26);
+      seaGrad.addColorStop(0, '#ff9c66');
+      seaGrad.addColorStop(0.45, '#5278a8');
+      seaGrad.addColorStop(1, '#315482');
+      ctx.fillStyle = seaGrad;
+      ctx.fillRect(0, seaTop, w, 50);
+
+      // きらめく海面の太陽反射
+      ctx.fillStyle = 'rgba(255, 232, 146, 0.55)';
+      for (let k = 0; k < 7; k++) {
+        const wy = seaTop + 4 + k * 5.5;
+        const ww = (44 - k * 3) + Math.sin(state.time * 4 + k) * 14;
+        ctx.fillRect(sunX - ww * 0.5, wy, ww, 2.5);
+      }
+      ctx.restore();
+    }
+
+    // 7. 手前の雲レイヤー（速いパララックス）
+    drawCloudLayer(cloudShapesNear, state.cloudOffsetNear, cloudFill, cloudShade, 0.92);
+
+    // 8. 近い丘レイヤー（最も速いパララックス）
+    const hillColor = lerpRGB(themeA.hillNear, themeB.hillNear, blendT);
+    const hillRim = lerpRGB(themeA.hillNearRim, themeB.hillNearRim, blendT);
+    drawHillLayer(state.nearHillOffset, horizonY + 22, h * 0.11, 7, hillColor, hillRim);
+  }
+
+  function drawCloudLayer(clouds, offset, fillColor, shadeColor, alpha) {
+    const w = viewWidth;
+    const h = viewHeight;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (let i = 0; i < clouds.length; i++) {
+      const c = clouds[i];
+      let cx = ((c.x - offset + 2) % 1) * (w + 260) - 130;
+      const cy = c.y * h + Math.sin(state.time * 0.7 + i) * 4;
+      const s = c.scale * Math.min(w, h) * 0.055;
+
+      // 下側のやわらかい影
+      ctx.fillStyle = shadeColor;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + s * 0.25, s * 1.45, s * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // もくもく雲本体
+      ctx.fillStyle = fillColor;
+      ctx.beginPath();
+      ctx.arc(cx - s * 0.75, cy + s * 0.05, s * 0.58, 0, Math.PI * 2);
+      ctx.arc(cx - s * 0.15, cy - s * 0.24, s * 0.76, 0, Math.PI * 2);
+      ctx.arc(cx + s * 0.58, cy - s * 0.06, s * 0.62, 0, Math.PI * 2);
+      ctx.arc(cx + s * 1.05, cy + s * 0.12, s * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawMountainLayer(offset, baseY, amp, peaks, fillColor, rimColor, seedPhase) {
+    const w = viewWidth;
+    const step = 24;
+    ctx.beginPath();
+    ctx.moveTo(0, baseY + 60);
+    for (let x = 0; x <= w + step; x += step) {
+      const u = (x / w) + offset;
+      const wave1 = Math.abs(Math.sin((u * peaks + seedPhase) * Math.PI));
+      const wave2 = 0.45 * Math.sin((u * peaks * 2.1 + 0.8) * Math.PI);
+      const y = baseY - (wave1 * 0.75 + Math.max(0, wave2) * 0.35) * amp;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w + step, baseY + 60);
+    ctx.closePath();
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+
+    // 山稜のハイライトライン
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = 0.45;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawHillLayer(offset, baseY, amp, bumps, fillColor, rimColor) {
+    const w = viewWidth;
+    const step = 22;
+    ctx.beginPath();
+    ctx.moveTo(0, baseY + 50);
+    for (let x = 0; x <= w + step; x += step) {
+      const u = (x / w) + offset;
+      const h1 = (Math.sin(u * bumps * Math.PI * 2) * 0.5 + 0.5);
+      const h2 = (Math.sin(u * bumps * Math.PI * 4 + 1.4) * 0.5 + 0.5) * 0.35;
+      const y = baseY - (h1 * 0.7 + h2) * amp;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w + step, baseY + 50);
+    ctx.closePath();
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // =========================================================================
+  // 必須手法6：影の演算
+  // プレイヤーと収集物（星）・障害物（岩）の下に、投影scaleに応じた楕円の影を描く
+  // =========================================================================
+  function drawProjectedShadow(screenX, screenY, scale, baseRadiusWorld, elevationWorld, clipY) {
+    if (clipY !== undefined && screenY >= clipY) return;
+    // ジャンプ等で地面から離れるほど影が少し小さく薄くなる
+    const heightFactor = clamp(1 - (elevationWorld || 0) / 950, 0.38, 1.0);
+    const rx = baseRadiusWorld * scale * viewWidth * 0.5 * heightFactor;
+    const ry = rx * 0.28;
+    if (rx < 1.2) return;
+
+    ctx.save();
+    ctx.fillStyle = `rgba(18, 26, 48, ${0.34 * heightFactor})`;
+    ctx.beginPath();
+    ctx.ellipse(screenX, screenY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 必須手法3：スプライトの距離スケーリング
+  // 道路脇の木・家・星・岩などの2D描画物を、投影scaleに応じて拡大縮小して配置する
+  // =========================================================================
+  function drawFivePointStar(cx, cy, outerR, innerR, rot) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = rot + (i * Math.PI) / 5 - Math.PI * 0.5;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  function drawStarSprite(screenX, screenY, scale, phase, clipY) {
+    const size = scale * 420 * viewWidth * 0.5;
+    if (size < 2) return;
+    if (clipY !== undefined && screenY - size > clipY) return;
+
+    ctx.save();
+    if (clipY !== undefined) {
+      ctx.beginPath();
+      ctx.rect(0, 0, viewWidth, clipY);
+      ctx.clip();
+    }
+
+    const bob = Math.sin(state.time * 4.2 + phase) * size * 0.16;
+    const spin = Math.sin(state.time * 3.1 + phase) * 0.25;
+    const twinkle = 0.88 + 0.16 * Math.sin(state.time * 7.5 + phase);
+    const cy = screenY - size * 0.95 + bob;
+    const r = size * 0.72 * twinkle;
+
+    // 外側のやわらかい輝き
+    const glow = ctx.createRadialGradient(screenX, cy, r * 0.1, screenX, cy, r * 1.9);
+    glow.addColorStop(0, 'rgba(255, 245, 145, 0.85)');
+    glow.addColorStop(0.55, 'rgba(255, 214, 70, 0.35)');
+    glow.addColorStop(1, 'rgba(255, 214, 70, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(screenX, cy, r * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 5芒星本体
+    drawFivePointStar(screenX, cy, r, r * 0.48, spin);
+    const grad = ctx.createLinearGradient(screenX, cy - r, screenX, cy + r);
+    grad.addColorStop(0, '#fffce0');
+    grad.addColorStop(0.45, '#ffe047');
+    grad.addColorStop(1, '#ffaa1d');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, r * 0.1);
+    ctx.strokeStyle = '#fff9cc';
+    ctx.stroke();
+
+    // かわいい笑顔のキラッとハイライト
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(screenX - r * 0.18, cy - r * 0.2, r * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawRockSprite(screenX, screenY, scale, extraScale, clipY) {
+    const size = scale * 480 * (extraScale || 1) * viewWidth * 0.5;
+    if (size < 2) return;
+    if (clipY !== undefined && screenY - size > clipY) return;
+
+    ctx.save();
+    if (clipY !== undefined) {
+      ctx.beginPath();
+      ctx.rect(0, 0, viewWidth, clipY);
+      ctx.clip();
+    }
+
+    const w = size * 1.25;
+    const h = size * 0.82;
+
+    // 岩のベース多角形（丸みのある親しみやすい岩）
+    ctx.beginPath();
+    ctx.moveTo(screenX - w * 0.52, screenY);
+    ctx.quadraticCurveTo(screenX - w * 0.58, screenY - h * 0.65, screenX - w * 0.22, screenY - h * 0.92);
+    ctx.quadraticCurveTo(screenX + w * 0.05, screenY - h * 1.08, screenX + w * 0.34, screenY - h * 0.82);
+    ctx.quadraticCurveTo(screenX + w * 0.58, screenY - h * 0.55, screenX + w * 0.52, screenY);
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(screenX - w * 0.3, screenY - h, screenX + w * 0.3, screenY);
+    grad.addColorStop(0, '#a7b0bf');
+    grad.addColorStop(0.55, '#7c8699');
+    grad.addColorStop(1, '#586173');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // 立体感のハイライト面
+    ctx.beginPath();
+    ctx.moveTo(screenX - w * 0.34, screenY - h * 0.25);
+    ctx.quadraticCurveTo(screenX - w * 0.28, screenY - h * 0.78, screenX + w * 0.06, screenY - h * 0.84);
+    ctx.quadraticCurveTo(screenX + w * 0.16, screenY - h * 0.5, screenX - w * 0.08, screenY - h * 0.25);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(225, 232, 245, 0.34)';
+    ctx.fill();
+
+    // やさしい輪郭線
+    ctx.strokeStyle = 'rgba(42, 48, 62, 0.55)';
+    ctx.lineWidth = Math.max(1, size * 0.045);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawRoadsideProp(prop, screenX, screenY, scale, clipY) {
+    const unit = scale * 900 * prop.scale * viewWidth * 0.5;
+    if (unit < 2) return;
+    if (clipY !== undefined && screenY - unit * 1.9 > clipY) return;
+
+    ctx.save();
+    if (clipY !== undefined) {
+      ctx.beginPath();
+      ctx.rect(0, 0, viewWidth, clipY);
+      ctx.clip();
+    }
+
+    // 風でゆらゆら揺れる演算（無操作でも動き続ける）
+    const sway = Math.sin(state.time * 2.1 + prop.phase) * unit * 0.055;
+
+    switch (prop.type) {
+      case 'tree': {
+        // 幹
+        ctx.fillStyle = '#8b5a3c';
+        ctx.fillRect(screenX - unit * 0.11, screenY - unit * 0.75, unit * 0.22, unit * 0.75);
+        // 葉（ふんわり重なり）
+        ctx.fillStyle = '#2e9e49';
+        ctx.beginPath();
+        ctx.arc(screenX + sway * 0.7 - unit * 0.28, screenY - unit * 0.86, unit * 0.38, 0, Math.PI * 2);
+        ctx.arc(screenX + sway * 0.7 + unit * 0.28, screenY - unit * 0.86, unit * 0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#48c95e';
+        ctx.beginPath();
+        ctx.arc(screenX + sway, screenY - unit * 1.12, unit * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#7fe87a';
+        ctx.beginPath();
+        ctx.arc(screenX + sway - unit * 0.14, screenY - unit * 1.24, unit * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'pine':
+      case 'nightPine': {
+        const isNight = prop.type === 'nightPine';
+        ctx.fillStyle = isNight ? '#443548' : '#7a4f34';
+        ctx.fillRect(screenX - unit * 0.09, screenY - unit * 0.4, unit * 0.18, unit * 0.4);
+        const layers = [
+          { y: -0.34, w: 0.54, h: 0.55, c: isNight ? '#1d4d68' : '#248248' },
+          { y: -0.72, w: 0.44, h: 0.52, c: isNight ? '#286482' : '#31a157' },
+          { y: -1.06, w: 0.32, h: 0.48, c: isNight ? '#3782a3' : '#45bf6a' }
+        ];
+        for (let i = 0; i < layers.length; i++) {
+          const ly = layers[i];
+          const sw = sway * (0.4 + i * 0.35);
+          ctx.fillStyle = ly.c;
+          ctx.beginPath();
+          ctx.moveTo(screenX + sw, screenY + unit * (ly.y - ly.h));
+          ctx.lineTo(screenX - unit * ly.w + sw * 0.3, screenY + unit * ly.y);
+          ctx.lineTo(screenX + unit * ly.w + sw * 0.3, screenY + unit * ly.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+        if (isNight) {
+          // 夜の針葉樹に小さな星飾り
+          const tw = 0.6 + 0.4 * Math.sin(state.time * 5 + prop.phase);
+          ctx.fillStyle = `rgba(255, 240, 148, ${tw})`;
+          ctx.beginPath();
+          ctx.arc(screenX + sway, screenY - unit * 1.54, Math.max(1.5, unit * 0.07), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'flower': {
+        ctx.fillStyle = '#3bb54a';
+        ctx.beginPath();
+        ctx.ellipse(screenX, screenY - unit * 0.18, unit * 0.44, unit * 0.22, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const fColors = ['#ff6b9d', '#ffe14d', '#ffffff', '#ff8c42'];
+        for (let i = 0; i < 4; i++) {
+          const fx = screenX + (i - 1.5) * unit * 0.18 + sway * 0.4;
+          const fy = screenY - unit * (0.22 + (i % 2) * 0.1);
+          ctx.fillStyle = fColors[i];
+          ctx.beginPath();
+          ctx.arc(fx, fy, Math.max(1.5, unit * 0.09), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'house':
+      case 'beachHouse':
+      case 'nightHouse': {
+        const isNight = prop.type === 'nightHouse';
+        const isBeach = prop.type === 'beachHouse';
+        const bw = unit * 1.05;
+        const bh = unit * 0.72;
+        // 壁
+        ctx.fillStyle = isNight ? '#39466e' : (isBeach ? '#fff3dc' : '#fff8e8');
+        ctx.fillRect(screenX - bw * 0.5, screenY - bh, bw, bh);
+        // 屋根
+        ctx.fillStyle = isNight ? '#584487' : (isBeach ? '#42b8c9' : '#e85b5b');
+        ctx.beginPath();
+        ctx.moveTo(screenX - bw * 0.62, screenY - bh);
+        ctx.lineTo(screenX, screenY - bh - unit * 0.52);
+        ctx.lineTo(screenX + bw * 0.62, screenY - bh);
+        ctx.closePath();
+        ctx.fill();
+        // ドア
+        ctx.fillStyle = isNight ? '#282c4a' : '#a86942';
+        ctx.fillRect(screenX - bw * 0.12, screenY - bh * 0.5, bw * 0.24, bh * 0.5);
+        // 窓（夜の村は暖かく光る）
+        const winColor = isNight ? '#ffe378' : '#7dd6ff';
+        ctx.fillStyle = winColor;
+        ctx.fillRect(screenX - bw * 0.36, screenY - bh * 0.72, bw * 0.18, bh * 0.24);
+        ctx.fillRect(screenX + bw * 0.18, screenY - bh * 0.72, bw * 0.18, bh * 0.24);
+        if (isNight) {
+          ctx.fillStyle = 'rgba(255, 224, 110, 0.22)';
+          ctx.beginPath();
+          ctx.arc(screenX - bw * 0.27, screenY - bh * 0.6, bw * 0.22, 0, Math.PI * 2);
+          ctx.arc(screenX + bw * 0.27, screenY - bh * 0.6, bw * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'windmill': {
+        // 塔
+        ctx.fillStyle = '#f8f0df';
+        ctx.beginPath();
+        ctx.moveTo(screenX - unit * 0.34, screenY);
+        ctx.lineTo(screenX - unit * 0.2, screenY - unit * 1.25);
+        ctx.lineTo(screenX + unit * 0.2, screenY - unit * 1.25);
+        ctx.lineTo(screenX + unit * 0.34, screenY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#e65c5c';
+        ctx.beginPath();
+        ctx.arc(screenX, screenY - unit * 1.25, unit * 0.22, Math.PI, 0);
+        ctx.fill();
+        // 回転する羽根
+        const hubX = screenX;
+        const hubY = screenY - unit * 1.15;
+        const rot = state.time * 1.4 + prop.phase;
+        ctx.save();
+        ctx.translate(hubX, hubY);
+        ctx.rotate(rot);
+        ctx.strokeStyle = '#9c6239';
+        ctx.lineWidth = Math.max(1.5, unit * 0.06);
+        for (let b = 0; b < 4; b++) {
+          ctx.rotate(Math.PI * 0.5);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, -unit * 0.65);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(255, 250, 235, 0.9)';
+          ctx.fillRect(unit * 0.03, -unit * 0.62, unit * 0.16, unit * 0.42);
+        }
+        ctx.restore();
+        break;
+      }
+      case 'palm': {
+        const topX = screenX + sway * 1.3 + (prop.offset > 0 ? -unit * 0.18 : unit * 0.18);
+        const topY = screenY - unit * 1.35;
+        ctx.strokeStyle = '#9e6840';
+        ctx.lineWidth = Math.max(2, unit * 0.16);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(screenX, screenY);
+        ctx.quadraticCurveTo(screenX + (topX - screenX) * 0.25, screenY - unit * 0.72, topX, topY);
+        ctx.stroke();
+
+        // ヤシの葉
+        const leafAngles = [-2.5, -1.8, -0.9, -0.25, 0.4];
+        ctx.strokeStyle = '#38a85c';
+        ctx.lineWidth = Math.max(2, unit * 0.12);
+        for (let i = 0; i < leafAngles.length; i++) {
+          const ang = leafAngles[i] + Math.sin(state.time * 2.4 + prop.phase + i) * 0.08;
+          const lx = topX + Math.cos(ang) * unit * 0.62;
+          const ly = topY + Math.sin(ang) * unit * 0.36 + unit * 0.18;
+          ctx.beginPath();
+          ctx.moveTo(topX, topY);
+          ctx.quadraticCurveTo((topX + lx) * 0.5, topY - unit * 0.18, lx, ly);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'umbrella': {
+        ctx.strokeStyle = '#d9d9d9';
+        ctx.lineWidth = Math.max(1.5, unit * 0.06);
+        ctx.beginPath();
+        ctx.moveTo(screenX, screenY);
+        ctx.lineTo(screenX, screenY - unit * 0.68);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ff6b6b';
+        ctx.beginPath();
+        ctx.arc(screenX, screenY - unit * 0.55, unit * 0.48, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fff9e6';
+        ctx.beginPath();
+        ctx.moveTo(screenX, screenY - unit * 1.03);
+        ctx.lineTo(screenX - unit * 0.18, screenY - unit * 0.55);
+        ctx.lineTo(screenX + unit * 0.18, screenY - unit * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'lighthouse': {
+        // 赤白しましま灯台
+        const h = unit * 1.85;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(screenX - unit * 0.3, screenY);
+        ctx.lineTo(screenX - unit * 0.17, screenY - h);
+        ctx.lineTo(screenX + unit * 0.17, screenY - h);
+        ctx.lineTo(screenX + unit * 0.3, screenY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#eb4d4b';
+        ctx.fillRect(screenX - unit * 0.25, screenY - h * 0.38, unit * 0.5, h * 0.18);
+        ctx.fillRect(screenX - unit * 0.2, screenY - h * 0.78, unit * 0.4, h * 0.18);
+
+        // 灯室と光のビーム
+        const lampY = screenY - h - unit * 0.12;
+        const beamAlpha = 0.22 + 0.18 * Math.sin(state.time * 2.5 + prop.phase);
+        ctx.fillStyle = `rgba(255, 244, 160, ${beamAlpha})`;
+        ctx.beginPath();
+        ctx.moveTo(screenX, lampY);
+        ctx.lineTo(screenX - unit * 1.5, lampY - unit * 0.25);
+        ctx.lineTo(screenX - unit * 1.5, lampY + unit * 0.25);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#fff59d';
+        ctx.beginPath();
+        ctx.arc(screenX, lampY, unit * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'lantern': {
+        ctx.strokeStyle = '#48557a';
+        ctx.lineWidth = Math.max(1.5, unit * 0.07);
+        ctx.beginPath();
+        ctx.moveTo(screenX, screenY);
+        ctx.lineTo(screenX, screenY - unit * 1.1);
+        ctx.stroke();
+
+        const glowY = screenY - unit * 1.14;
+        const pulse = 0.85 + 0.15 * Math.sin(state.time * 4 + prop.phase);
+        const lg = ctx.createRadialGradient(screenX, glowY, unit * 0.04, screenX, glowY, unit * 0.5 * pulse);
+        lg.addColorStop(0, 'rgba(255, 244, 168, 0.95)');
+        lg.addColorStop(0.5, 'rgba(255, 198, 92, 0.35)');
+        lg.addColorStop(1, 'rgba(255, 198, 92, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.arc(screenX, glowY, unit * 0.5 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fff7bd';
+        ctx.beginPath();
+        ctx.arc(screenX, glowY, Math.max(2, unit * 0.12), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'glowBush': {
+        ctx.fillStyle = '#254c6b';
+        ctx.beginPath();
+        ctx.ellipse(screenX, screenY - unit * 0.2, unit * 0.45, unit * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const glowAlpha = 0.55 + 0.45 * Math.sin(state.time * 3.8 + prop.phase);
+        ctx.fillStyle = `rgba(128, 232, 255, ${glowAlpha})`;
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath();
+          ctx.arc(screenX + (i - 1.5) * unit * 0.18, screenY - unit * (0.2 + (i % 2) * 0.1), Math.max(1.5, unit * 0.07), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+    }
+    ctx.restore();
+  }
+
+  // 道路をまたぐ大きな虹のアーチ／ゴールの虹の門
+  function drawRoadArch(arch, screenX, screenY, screenW, scale, clipY) {
+    if (screenW < 6) return;
+    if (clipY !== undefined && screenY - screenW * 1.9 > clipY) return;
+
+    ctx.save();
+    if (clipY !== undefined) {
+      ctx.beginPath();
+      ctx.rect(0, 0, viewWidth, clipY);
+      ctx.clip();
+    }
+
+    const isGoal = arch.kind === 'goalGate';
+    const span = screenW * (isGoal ? 1.28 : 1.38);
+    const bandWidth = Math.max(2, span * (isGoal ? 0.08 : 0.068));
+
+    // ゴールの門には左右のキラキラ柱を追加
+    if (isGoal) {
+      const pillarW = Math.max(4, screenW * 0.16);
+      const pillarH = span * 0.95;
+      for (let side = -1; side <= 1; side += 2) {
+        const px = screenX + side * span;
+        const pGrad = ctx.createLinearGradient(px - pillarW * 0.5, screenY - pillarH, px + pillarW * 0.5, screenY);
+        pGrad.addColorStop(0, '#fff7cc');
+        pGrad.addColorStop(0.5, '#ffd452');
+        pGrad.addColorStop(1, '#ff9f43');
+        ctx.fillStyle = pGrad;
+        ctx.fillRect(px - pillarW * 0.5, screenY - pillarH, pillarW, pillarH);
+
+        // 柱の頂上の輝く星
+        const starR = pillarW * 0.95;
+        drawFivePointStar(px, screenY - pillarH - starR * 0.2, starR, starR * 0.45, state.time * 1.5);
+        ctx.fillStyle = '#fff9c4';
+        ctx.fill();
+      }
+    }
+
+    // 7色の虹アーチ
+    for (let i = 0; i < RAINBOW_COLORS.length; i++) {
+      const r = span + (RAINBOW_COLORS.length - 1 - i) * bandWidth * 0.88;
+      ctx.strokeStyle = RAINBOW_COLORS[i];
+      ctx.lineWidth = bandWidth;
+      ctx.globalAlpha = isGoal ? 0.94 : 0.88;
+      ctx.beginPath();
+      ctx.arc(screenX, screenY - (isGoal ? span * 0.35 : 0), r, Math.PI, 0, false);
+      ctx.stroke();
+    }
+
+    // アーチ周囲のきらめく光点
+    ctx.globalAlpha = 0.9;
+    const sparkleCount = isGoal ? 11 : 7;
+    for (let i = 0; i < sparkleCount; i++) {
+      const ang = Math.PI + (i / (sparkleCount - 1)) * Math.PI;
+      const r = span + bandWidth * 3.5;
+      const sx = screenX + Math.cos(ang) * r;
+      const sy = (screenY - (isGoal ? span * 0.35 : 0)) + Math.sin(ang) * r;
+      const pulse = 0.6 + 0.4 * Math.sin(state.time * 6 + i * 1.1);
+      const sr = Math.max(2, bandWidth * 0.75 * pulse);
+      drawFivePointStar(sx, sy, sr, sr * 0.42, state.time * 2 + i);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 必須手法7：ジャンプの奥行き表現
+  // ジャンプ時は y 座標を投影に加え、影は地面に残して本体だけ浮く
+  // =========================================================================
+  function drawPlayerCartWithJump(cameraX, cameraY, cameraZ, playerWorldX, groundY, playerWorldZ) {
+    // 1. 地面（y = groundY）を透視投影して、地面に残る楕円の影を描く
+    const groundProj = project(
+      playerWorldX,
+      groundY,
+      playerWorldZ,
+      cameraX,
+      cameraY,
+      cameraZ,
+      CAMERA_DEPTH,
+      viewWidth,
+      viewHeight,
+      ROAD_WIDTH
+    );
+    drawProjectedShadow(groundProj.x, groundProj.y, groundProj.scale, 520, state.playerY);
+
+    // 2. ジャンプ高度（state.playerY）をワールドY座標に加えて透視投影し、本体だけ浮かす
+    const cartProj = project(
+      playerWorldX,
+      groundY + state.playerY,
+      playerWorldZ,
+      cameraX,
+      cameraY,
+      cameraZ,
+      CAMERA_DEPTH,
+      viewWidth,
+      viewHeight,
+      ROAD_WIDTH
+    );
+
+    // 後方視点の小さな配達カートを画面下部に大きく描画
+    drawDeliveryCart(cartProj.x, cartProj.y, cartProj.scale);
+
+    // 現在のプレイヤー画面座標をエフェクト用に返す
+    return { x: cartProj.x, y: cartProj.y, scale: cartProj.scale };
+  }
+
+  function drawDeliveryCart(cx, cy, scale) {
+    // 投影scaleをベースに、後方視点の配達カートを大きく立体的に描画
+    const baseSize = scale * 960 * viewWidth * 0.5;
+    const bounce = state.playerY <= 4
+      ? Math.sin(state.wheelAngle * 2.2) * baseSize * 0.018 * clamp(state.speed / CRUISE_SPEED, 0, 1)
+      : 0;
+    const hitWobble = state.bumpTimer > 0 ? Math.sin(state.time * 42) * 0.14 : 0;
+    const steerRoll = state.playerSteer * 0.12 + hitWobble;
+    const jumpPitchScale = 1 + clamp(state.playerY / 1800, 0, 0.18);
+
+    ctx.save();
+    ctx.translate(cx, cy + bounce);
+    ctx.rotate(steerRoll);
+    ctx.scale(jumpPitchScale, jumpPitchScale);
+
+    // ブースト中・走行中のほのかな虹の光の尾
+    if (state.boostTimer > 0) {
+      const auraGrad = ctx.createRadialGradient(0, -baseSize * 0.35, baseSize * 0.05, 0, -baseSize * 0.35, baseSize * 0.85);
+      auraGrad.addColorStop(0, 'rgba(255, 245, 160, 0.5)');
+      auraGrad.addColorStop(1, 'rgba(255, 200, 120, 0)');
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(0, -baseSize * 0.35, baseSize * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const w = baseSize * 0.92;
+    const h = baseSize * 0.62;
+
+    // 1. 後輪タイヤ（左右2輪・回転トレッド付き）
+    const wheelW = w * 0.21;
+    const wheelH = h * 0.42;
+    for (let side = -1; side <= 1; side += 2) {
+      const wx = side * w * 0.44;
+      const wy = -wheelH * 0.5;
+      ctx.fillStyle = '#2d3345';
+      roundRectPath(wx - wheelW * 0.5, wy - wheelH * 0.5, wheelW, wheelH, wheelW * 0.35);
+      ctx.fill();
+
+      // タイヤの回転溝
+      ctx.fillStyle = '#47506b';
+      const treadPhase = (state.wheelAngle % 1 + 1) % 1;
+      for (let t = 0; t < 2; t++) {
+        const ty = wy - wheelH * 0.38 + ((t * 0.5 + treadPhase) % 1) * wheelH * 0.72;
+        ctx.fillRect(wx - wheelW * 0.38, ty, wheelW * 0.76, Math.max(2, wheelH * 0.1));
+      }
+    }
+
+    // 2. カート下部のバンパーと排気キラキラパイプ
+    ctx.fillStyle = '#d98a4a';
+    roundRectPath(-w * 0.46, -h * 0.34, w * 0.92, h * 0.24, h * 0.1);
+    ctx.fill();
+
+    // 3. 荷台ボディ（あたたかみのある赤い配達カート）
+    const bodyGrad = ctx.createLinearGradient(0, -h * 0.95, 0, -h * 0.22);
+    bodyGrad.addColorStop(0, '#ff6b6b');
+    bodyGrad.addColorStop(1, '#d93d54');
+    ctx.fillStyle = bodyGrad;
+    roundRectPath(-w * 0.43, -h * 0.84, w * 0.86, h * 0.62, h * 0.14);
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, baseSize * 0.02);
+    ctx.strokeStyle = '#a8273c';
+    ctx.stroke();
+
+    // 荷台の白い配達ストライプと虹のリボンライン
+    ctx.fillStyle = '#fff9eb';
+    ctx.fillRect(-w * 0.42, -h * 0.58, w * 0.84, h * 0.14);
+    const stripeW = (w * 0.76) / RAINBOW_COLORS.length;
+    for (let i = 0; i < RAINBOW_COLORS.length; i++) {
+      ctx.fillStyle = RAINBOW_COLORS[i];
+      ctx.fillRect(-w * 0.38 + i * stripeW, -h * 0.54, stripeW + 0.5, h * 0.06);
+    }
+
+    // 4. 荷台に乗ったカラフルな配達プレゼント箱
+    // 左の青い小箱
+    ctx.fillStyle = '#4ecbff';
+    roundRectPath(-w * 0.32, -h * 1.12, w * 0.28, h * 0.34, h * 0.05);
+    ctx.fill();
+    ctx.fillStyle = '#ffe55c';
+    ctx.fillRect(-w * 0.21, -h * 1.12, w * 0.06, h * 0.34);
+
+    // 右の黄色い小箱
+    ctx.fillStyle = '#ffd94a';
+    roundRectPath(w * 0.05, -h * 1.18, w * 0.28, h * 0.4, h * 0.05);
+    ctx.fill();
+    ctx.fillStyle = '#ff5e8e';
+    ctx.fillRect(w * 0.16, -h * 1.18, w * 0.06, h * 0.4);
+
+    // 5. 配達ドライバーの丸い後ろ姿（ヘルメット＆なびく虹マフラー）
+    const headX = state.playerSteer * w * 0.08;
+    const headY = -h * 1.14;
+    const headR = w * 0.16;
+
+    // 風になびくマフラー
+    const scarfWave = Math.sin(state.time * 11) * h * 0.07;
+    ctx.strokeStyle = '#ff9842';
+    ctx.lineWidth = Math.max(2.5, w * 0.07);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(headX + headR * 0.4, headY + headR * 0.6);
+    ctx.quadraticCurveTo(headX + w * 0.26, headY + headR * 0.7 + scarfWave, headX + w * 0.36, headY + headR * 0.25 - scarfWave);
+    ctx.stroke();
+
+    // ヘルメット本体
+    const helmGrad = ctx.createRadialGradient(headX - headR * 0.3, headY - headR * 0.3, headR * 0.1, headX, headY, headR);
+    helmGrad.addColorStop(0, '#ffffff');
+    helmGrad.addColorStop(0.7, '#e2f4ff');
+    helmGrad.addColorStop(1, '#9cc4e4');
+    ctx.fillStyle = helmGrad;
+    ctx.beginPath();
+    ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#5c82a8';
+    ctx.lineWidth = Math.max(1.2, baseSize * 0.015);
+    ctx.stroke();
+
+    // ヘルメット中央の星マーク
+    drawFivePointStar(headX, headY - headR * 0.05, headR * 0.42, headR * 0.2, 0);
+    ctx.fillStyle = '#ffcf33';
+    ctx.fill();
+
+    // 6. 荷台後ろの丸いテールランプ（左右）
+    for (let side = -1; side <= 1; side += 2) {
+      const lx = side * w * 0.3;
+      const ly = -h * 0.34;
+      ctx.fillStyle = state.bumpTimer > 0 ? '#ffffff' : '#ffef78';
+      ctx.beginPath();
+      ctx.arc(lx, ly, w * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 7. 後ろに立てた小さな虹の旗（風でひらひら）
+    const flagBaseX = -w * 0.38;
+    const flagBaseY = -h * 0.84;
+    const flagTopY = -h * 1.48;
+    ctx.strokeStyle = '#fff5d6';
+    ctx.lineWidth = Math.max(1.5, w * 0.028);
+    ctx.beginPath();
+    ctx.moveTo(flagBaseX, flagBaseY);
+    ctx.lineTo(flagBaseX, flagTopY);
+    ctx.stroke();
+
+    const flutter = Math.sin(state.time * 12) * w * 0.05;
+    ctx.fillStyle = '#ff66a3';
+    ctx.beginPath();
+    ctx.moveTo(flagBaseX, flagTopY);
+    ctx.lineTo(flagBaseX - w * 0.22, flagTopY + h * 0.1 + flutter);
+    ctx.lineTo(flagBaseX, flagTopY + h * 0.22);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function roundRectPath(x, y, w, h, r) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  // =========================================================================
+  // 道路1セグメントの台形ポリゴン描画（疑似3D道路 segment方式）
+  // =========================================================================
+  function drawQuad(x1, y1, w1, x2, y2, w2, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x1 - w1, y1 + 0.6);
+    ctx.lineTo(x1 + w1, y1 + 0.6);
+    ctx.lineTo(x2 + w2, y2);
+    ctx.lineTo(x2 - w2, y2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawRoadSegment(seg, blendInfo) {
+    const p1 = seg.p1.screen;
+    const p2 = seg.p2.screen;
+    if (!p1 || !p2) return;
+
+    const themeA = STAGE_THEMES[blendInfo.from];
+    const themeB = STAGE_THEMES[blendInfo.to];
+    const bt = blendInfo.t;
+    const isDark = Math.floor(seg.index / RUMBLE_LENGTH) % 2 === 1;
+
+    const grassColor = isDark
+      ? lerpRGB(themeA.grassDark, themeB.grassDark, bt)
+      : lerpRGB(themeA.grassLight, themeB.grassLight, bt);
+    const roadColor = isDark
+      ? lerpRGB(themeA.roadDark, themeB.roadDark, bt)
+      : lerpRGB(themeA.roadLight, themeB.roadLight, bt);
+    const rumbleColor = isDark
+      ? lerpRGB(themeA.rumbleDark, themeB.rumbleDark, bt)
+      : lerpRGB(themeA.rumbleLight, themeB.rumbleLight, bt);
+
+    // 地面帯（画面端から端まで）
+    ctx.fillStyle = grassColor;
+    ctx.fillRect(0, p2.y, viewWidth, Math.ceil(p1.y - p2.y) + 1);
+
+    // 縁石（ランブルストリップ）
+    const r1 = p1.w * 1.14;
+    const r2 = p2.w * 1.14;
+    drawQuad(p1.x, p1.y, r1, p2.x, p2.y, r2, rumbleColor);
+
+    // 道路アスファルト面
+    drawQuad(p1.x, p1.y, p1.w, p2.x, p2.y, p2.w, roadColor);
+
+    // ゴール地点のチェッカーライン
+    if (seg.index >= GOAL_SEGMENT - 1 && seg.index <= GOAL_SEGMENT + 1) {
+      const cols = 8;
+      const cw1 = (p1.w * 2) / cols;
+      const cw2 = (p2.w * 2) / cols;
+      for (let c = 0; c < cols; c++) {
+        const isWhite = (c + seg.index) % 2 === 0;
+        const cx1 = (p1.x - p1.w) + cw1 * (c + 0.5);
+        const cx2 = (p2.x - p2.w) + cw2 * (c + 0.5);
+        drawQuad(cx1, p1.y, cw1 * 0.51, cx2, p2.y, cw2 * 0.51, isWhite ? '#ffffff' : '#2c3554');
+      }
+      return;
+    }
+
+    // センターライン（破線）
+    if (!isDark) {
+      const laneColor = lerpRGB(themeA.laneColor, themeB.laneColor, bt);
+      drawQuad(p1.x, p1.y, p1.w * 0.032, p2.x, p2.y, p2.w * 0.032, laneColor);
+    }
+  }
+
+  // =========================================================================
+  // 必須手法4：遠近ソート（painter's algorithm）
+  // 遠いセグメントから手前へ順に描き、各セグメント内のスプライトもZ降順に描画
+  // =========================================================================
+  function renderWorldWithPaintersAlgorithm() {
+    const cameraZ = state.trackPosition;
+    const baseIndex = Math.floor(cameraZ / SEGMENT_LENGTH);
+    const baseSeg = segments[Math.min(baseIndex, segments.length - 1)];
+    const basePercent = (cameraZ % SEGMENT_LENGTH) / SEGMENT_LENGTH;
+    const playerWorldZ = cameraZ + PLAYER_Z;
+    const playerSegIndex = Math.floor(playerWorldZ / SEGMENT_LENGTH);
+    const playerRelIndex = playerSegIndex - baseIndex;
+    const playerSeg = segments[Math.min(playerSegIndex, segments.length - 1)];
+    const playerPercent = (playerWorldZ % SEGMENT_LENGTH) / SEGMENT_LENGTH;
+    const playerGroundY = lerp(playerSeg.p1.world.y, playerSeg.p2.world.y, playerPercent);
+    const cameraY = CAMERA_HEIGHT + lerp(baseSeg.p1.world.y, baseSeg.p2.world.y, basePercent);
+    const playerWorldX = state.playerX * ROAD_WIDTH;
+
+    // 現在のステージカラー補間情報を取得
+    const curBlend = getStageBlend(playerSegIndex);
+    const curThemeA = STAGE_THEMES[curBlend.from];
+    const curThemeB = STAGE_THEMES[curBlend.to];
+
+    // --- パス1：手前から奥へ累積カーブオフセットを計算し、全可視セグメントを透視投影 ---
+    let dx = -(baseSeg.curve * basePercent);
+    let x = 0;
+    let maxY = viewHeight;
+    let playerCurveX = 0;
+    let horizonY = viewHeight * 0.5;
+
+    const visibleList = [];
+    for (let n = 0; n < DRAW_DISTANCE; n++) {
+      const idx = baseIndex + n;
+      if (idx >= segments.length) break;
+      const seg = segments[idx];
+
+      const camX1 = playerWorldX - x;
+      const camX2 = playerWorldX - x - dx;
+
+      seg.p1.screen = project(
+        seg.p1.world.x, seg.p1.world.y, seg.p1.world.z,
+        camX1, cameraY, cameraZ, CAMERA_DEPTH, viewWidth, viewHeight, ROAD_WIDTH
+      );
+      seg.p2.screen = project(
+        seg.p2.world.x, seg.p2.world.y, seg.p2.world.z,
+        camX2, cameraY, cameraZ, CAMERA_DEPTH, viewWidth, viewHeight, ROAD_WIDTH
+      );
+      seg.curveOffset = x;
+      seg.curveDelta = dx;
+      seg.clip = maxY;
+
+      if (n === playerRelIndex) {
+        playerCurveX = x + dx * playerPercent;
+      }
+
+      x += dx;
+      dx += seg.curve;
+
+      const isVisible = seg.p1.screen.dz > 1 && seg.p2.screen.y < maxY && seg.p1.screen.y > seg.p2.screen.y;
+      visibleList.push({ seg: seg, rel: n, drawRoad: isVisible });
+
+      if (isVisible) {
+        maxY = seg.p2.screen.y;
+        horizonY = maxY;
+      }
+    }
+
+    // --- パス2：背景（パララックス空・雲・山・丘）を最奥に描画 ---
+    drawParallaxBackground(curThemeA, curThemeB, curBlend.t, horizonY);
+
+    // 地面のベース塗りつぶし（地平線の隙間防止）
+    ctx.fillStyle = lerpRGB(curThemeA.grassLight, curThemeB.grassLight, curBlend.t);
+    ctx.fillRect(0, horizonY, viewWidth, viewHeight - horizonY + 4);
+
+    // --- パス3：遠近ソート（painter's algorithm）で最遠から最手前へ順番に描画 ---
+    let playerScreenPos = { x: viewWidth * 0.5, y: viewHeight * 0.85, scale: 0.0008 };
+
+    for (let i = visibleList.length - 1; i >= 0; i--) {
+      const entry = visibleList[i];
+      const seg = entry.seg;
+
+      // 3-a. 道路セグメント本体を描画
+      if (entry.drawRoad) {
+        drawRoadSegment(seg, getStageBlend(seg.index));
+      }
+
+      // 3-b. 同一セグメント内の描画物を遠近ソート（Z降順・外側→内側）して描画
+      // 近クリップ面より手前の極端な拡大を防ぐ
+      if (seg.p1.screen.dz >= 160) {
+      const drawables = [];
+
+      // 道路脇オブジェクト
+      for (let p = 0; p < seg.props.length; p++) {
+        const prop = seg.props[p];
+        drawables.push({
+          kind: 'prop',
+          z: seg.p1.world.z + 20,
+          data: prop
+        });
+      }
+
+      // 収集物（星）と障害物（岩）
+      for (let k = 0; k < seg.items.length; k++) {
+        const item = seg.items[k];
+        if (item.kind === 'star' && item.collected) continue;
+        drawables.push({
+          kind: item.kind,
+          z: seg.p1.world.z + 60,
+          data: item
+        });
+      }
+
+      // 虹のアーチ／ゴール門
+      if (seg.arch) {
+        drawables.push({
+          kind: 'arch',
+          z: seg.p1.world.z + 10,
+          data: seg.arch
+        });
+      }
+
+      // Z降順（遠いものから先に描く）にソート
+      drawables.sort((a, b) => b.z - a.z);
+
+      const segCamX = playerWorldX - seg.curveOffset;
+      for (let d = 0; d < drawables.length; d++) {
+        const dr = drawables[d];
+        if (dr.kind === 'prop') {
+          const prop = dr.data;
+          const proj = project(
+            prop.offset * ROAD_WIDTH,
+            seg.p1.world.y,
+            dr.z,
+            segCamX,
+            cameraY,
+            cameraZ,
+            CAMERA_DEPTH,
+            viewWidth,
+            viewHeight,
+            ROAD_WIDTH
+          );
+          drawRoadsideProp(prop, proj.x, proj.y, proj.scale, seg.clip);
+        } else if (dr.kind === 'star') {
+          const item = dr.data;
+          // 影は地面に投影
+          const groundProj = project(
+            item.offset * ROAD_WIDTH,
+            seg.p1.world.y,
+            dr.z,
+            segCamX,
+            cameraY,
+            cameraZ,
+            CAMERA_DEPTH,
+            viewWidth,
+            viewHeight,
+            ROAD_WIDTH
+          );
+          drawProjectedShadow(groundProj.x, groundProj.y, groundProj.scale, 230, item.worldY, seg.clip);
+
+          // 星本体は浮遊高度（worldY）を加えて投影
+          const starProj = project(
+            item.offset * ROAD_WIDTH,
+            seg.p1.world.y + item.worldY,
+            dr.z,
+            segCamX,
+            cameraY,
+            cameraZ,
+            CAMERA_DEPTH,
+            viewWidth,
+            viewHeight,
+            ROAD_WIDTH
+          );
+          drawStarSprite(starProj.x, starProj.y, starProj.scale, item.phase, seg.clip);
+        } else if (dr.kind === 'rock') {
+          const item = dr.data;
+          const rockProj = project(
+            item.offset * ROAD_WIDTH,
+            seg.p1.world.y,
+            dr.z,
+            segCamX,
+            cameraY,
+            cameraZ,
+            CAMERA_DEPTH,
+            viewWidth,
+            viewHeight,
+            ROAD_WIDTH
+          );
+          drawProjectedShadow(rockProj.x, rockProj.y, rockProj.scale, 360 * (item.scale || 1), 0, seg.clip);
+          drawRockSprite(rockProj.x, rockProj.y, rockProj.scale, item.scale, seg.clip);
+        } else if (dr.kind === 'arch') {
+          drawRoadArch(dr.data, seg.p1.screen.x, seg.p1.screen.y, seg.p1.screen.w, seg.p1.screen.scale, seg.clip);
+        }
+      }
+      }
+
+      // 3-c. プレイヤーのいる奥行きセグメントで配達カート＆影を描画（前後の遮蔽が自然になる）
+      if (entry.rel === playerRelIndex) {
+        playerScreenPos = drawPlayerCartWithJump(
+          playerWorldX - playerCurveX,
+          cameraY,
+          cameraZ,
+          playerWorldX,
+          playerGroundY,
+          playerWorldZ
+        );
+      }
+    }
+
+    return playerScreenPos;
+  }
+
+  // =========================================================================
+  // ステージ到達時の画面いっぱい虹アーチ演出
+  // =========================================================================
+  function drawStageRainbowBanner() {
+    if (state.rainbowBannerTimer <= 0) return;
+    const progress = 1 - state.rainbowBannerTimer / 2.6;
+    const alpha = progress < 0.2
+      ? progress / 0.2
+      : (progress > 0.72 ? (1 - progress) / 0.28 : 1);
+
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1) * 0.85;
+    const cx = viewWidth * 0.5;
+    const cy = viewHeight * 0.92;
+    const maxR = Math.max(viewWidth, viewHeight) * 0.74;
+    const band = Math.min(viewWidth, viewHeight) * 0.042;
+    const sweepEnd = Math.PI + Math.PI * clamp(progress * 2.2, 0.08, 1);
+
+    for (let i = 0; i < RAINBOW_COLORS.length; i++) {
+      ctx.strokeStyle = RAINBOW_COLORS[i];
+      ctx.lineWidth = band;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR - i * (band * 0.92), Math.PI, sweepEnd, false);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // パーティクル・花火・星シャワー・タッチ波紋の描画
+  // =========================================================================
+  function drawEffects() {
+    // 1. タッチ操作のやさしい波紋フィードバック
+    for (let i = 0; i < state.touchRipples.length; i++) {
+      const rp = state.touchRipples[i];
+      ctx.save();
+      ctx.strokeStyle = rp.color;
+      ctx.globalAlpha = rp.alpha;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. 星取得・ジャンプのキラキラ粒子
+    for (let i = 0; i < state.sparkles.length; i++) {
+      const sp = state.sparkles[i];
+      const a = clamp(sp.life / sp.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = sp.color;
+      if (sp.shape === 'star') {
+        drawFivePointStar(sp.x, sp.y, sp.size * a + 2, (sp.size * a + 2) * 0.45, sp.rot);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size * 0.45 * a + 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 3. ゴールごほうび：花火
+    for (let i = 0; i < state.fireworks.length; i++) {
+      const fw = state.fireworks[i];
+      const a = clamp(fw.life / fw.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = fw.color;
+      if (fw.isStar) {
+        drawFivePointStar(fw.x, fw.y, fw.size * 1.9, fw.size * 0.8, state.time * 4);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(fw.x, fw.y, fw.size * (0.4 + 0.6 * a), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 4. ゴールごほうび：星のシャワー
+    for (let i = 0; i < state.starShower.length; i++) {
+      const st = state.starShower[i];
+      ctx.save();
+      ctx.globalAlpha = st.alpha;
+      drawFivePointStar(st.x, st.y, st.size, st.size * 0.46, st.rot);
+      ctx.fillStyle = st.color;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. 開始直後の非言語ピクトグラムヒント（操作するとすぐ消える）
+    if (state.mode === 'playing' && state.hintTimer > 0 && !state.hasInteracted) {
+      const fade = clamp(state.hintTimer / 1.2, 0, 1) * (0.35 + 0.18 * Math.sin(state.time * 5));
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = 'rgba(30, 45, 80, 0.35)';
+      ctx.lineWidth = 3;
+      const sz = Math.min(viewWidth, viewHeight) * 0.045;
+
+      // 左矢印アイコン
+      drawArrowIcon(viewWidth * 0.12, viewHeight * 0.7, sz, Math.PI);
+      // 右矢印アイコン
+      drawArrowIcon(viewWidth * 0.88, viewHeight * 0.7, sz, 0);
+      // 上矢印アイコン（ジャンプ）
+      drawArrowIcon(viewWidth * 0.5, viewHeight * 0.24, sz, -Math.PI * 0.5);
+      ctx.restore();
+    }
+
+    // 6. ゴール後のリプレイアイコン（文字なし・タップで再スタート）
+    if (state.mode === 'goal' && state.goalTimer > 1.1) {
+      const pulse = 1 + 0.07 * Math.sin(state.time * 4.5);
+      const r = Math.min(viewWidth, viewHeight) * 0.072 * pulse;
+      const cx = viewWidth * 0.5;
+      const cy = viewHeight * 0.54;
+
+      ctx.save();
+      // 虹色のリング
+      const ringGrad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+      ringGrad.addColorStop(0, '#ff5e78');
+      ringGrad.addColorStop(0.35, '#ffe047');
+      ringGrad.addColorStop(0.7, '#42c0ff');
+      ringGrad.addColorStop(1, '#c066ff');
+
+      ctx.fillStyle = 'rgba(20, 28, 58, 0.58)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = Math.max(4, r * 0.13);
+      ctx.strokeStyle = ringGrad;
+      ctx.stroke();
+
+      // リプレイ回転矢印アイコン
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(4, r * 0.14);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.48, -Math.PI * 0.75, Math.PI * 0.82, false);
+      ctx.stroke();
+
+      const tipAng = -Math.PI * 0.75;
+      const tx = cx + Math.cos(tipAng) * r * 0.48;
+      const ty = cy + Math.sin(tipAng) * r * 0.48;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(tx - r * 0.06, ty - r * 0.24);
+      ctx.lineTo(tx + r * 0.26, ty - r * 0.02);
+      ctx.lineTo(tx - r * 0.14, ty + r * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawArrowIcon(cx, cy, size, angle) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(size, 0);
+    ctx.lineTo(-size * 0.55, -size * 0.75);
+    ctx.lineTo(-size * 0.25, 0);
+    ctx.lineTo(-size * 0.55, size * 0.75);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 固定UI（星カウンターと速度表示の2つのみ）
+  // =========================================================================
+  function drawFixedHUD() {
+    const pad = Math.max(16, Math.min(viewWidth, viewHeight) * 0.028);
+    const pillH = clamp(Math.min(viewWidth, viewHeight) * 0.088, 44, 62);
+    const pillR = pillH * 0.5;
+    const fontSize = Math.round(pillH * 0.52);
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif`;
+
+    // ----- 固定UI 1：星カウンター（左上：星アイコン＋数字） -----
+    const starScale = 1 + state.starPulse * 0.22;
+    const starText = String(state.stars);
+    const starTextW = ctx.measureText(starText).width;
+    const leftPillW = Math.max(pillH * 2.35, pillH * 1.25 + starTextW + pillH * 0.5);
+
+    ctx.fillStyle = 'rgba(20, 30, 62, 0.52)';
+    roundRectPath(pad, pad, leftPillW, pillH, pillR);
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.stroke();
+
+    // 星アイコン
+    const iconX = pad + pillH * 0.56;
+    const iconY = pad + pillH * 0.5;
+    ctx.save();
+    ctx.translate(iconX, iconY);
+    ctx.scale(starScale, starScale);
+    drawFivePointStar(0, 0, pillH * 0.34, pillH * 0.16, 0);
+    ctx.fillStyle = '#ffe147';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fff9cc';
+    ctx.stroke();
+    ctx.restore();
+
+    // 星の数字
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.fillText(starText, pad + pillH * 1.05, iconY + 1);
+
+    // ----- 固定UI 2：速度表示（右上：ゲージアイコン＋速度数字） -----
+    const kmh = Math.round((state.speed / CRUISE_SPEED) * 120);
+    const speedRatio = clamp(state.speed / BOOST_MAX_SPEED, 0, 1);
+    const speedText = String(kmh);
+    const rightPillW = Math.max(pillH * 2.75, pillH * 1.45 + ctx.measureText('135').width + pillH * 0.45);
+    const rx = viewWidth - pad - rightPillW;
+
+    ctx.fillStyle = 'rgba(20, 30, 62, 0.52)';
+    roundRectPath(rx, pad, rightPillW, pillH, pillR);
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.stroke();
+
+    // ミニスピードメーター（半円虹ゲージ＋針）
+    const gx = rx + pillH * 0.62;
+    const gy = pad + pillH * 0.64;
+    const gr = pillH * 0.32;
+
+    ctx.lineWidth = Math.max(4, pillH * 0.09);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr, Math.PI, 0, false);
+    ctx.stroke();
+
+    const gaugeGrad = ctx.createLinearGradient(gx - gr, gy, gx + gr, gy);
+    gaugeGrad.addColorStop(0, '#52e096');
+    gaugeGrad.addColorStop(0.55, '#ffe047');
+    gaugeGrad.addColorStop(1, '#ff5c77');
+    ctx.strokeStyle = gaugeGrad;
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr, Math.PI, Math.PI + Math.PI * speedRatio, false);
+    ctx.stroke();
+
+    const needleAng = Math.PI + Math.PI * speedRatio;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx + Math.cos(needleAng) * gr * 0.85, gy + Math.sin(needleAng) * gr * 0.85);
+    ctx.stroke();
+
+    // 速度の数字
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'right';
+    ctx.fillText(speedText, rx + rightPillW - pillH * 0.36, pad + pillH * 0.5 + 1);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // メイン更新ループ（操作・物理・衝突判定・ステージ遷移・ゴール演出）
+  // =========================================================================
+  function update(dt, playerScreenPos) {
+    state.time += dt;
+
+    if (starComboTimer > 0) {
+      starComboTimer -= dt;
+      if (starComboTimer <= 0) starCombo = 0;
+    }
+    if (state.starPulse > 0) {
+      state.starPulse = Math.max(0, state.starPulse - dt * 3.8);
+    }
+    if (state.rainbowBannerTimer > 0) {
+      state.rainbowBannerTimer = Math.max(0, state.rainbowBannerTimer - dt);
+    }
+    if (state.hintTimer > 0) {
+      state.hintTimer = Math.max(0, state.hintTimer - dt);
+    }
+    if (state.bumpTimer > 0) {
+      state.bumpTimer = Math.max(0, state.bumpTimer - dt);
+    }
+    if (state.invulnTimer > 0) {
+      state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+    }
+    if (state.boostTimer > 0) {
+      state.boostTimer = Math.max(0, state.boostTimer - dt);
+    }
+
+    // 現在のプレイヤー位置セグメント
+    const playerWorldZ = state.trackPosition + PLAYER_Z;
+    const playerSegIndex = Math.min(Math.floor(playerWorldZ / SEGMENT_LENGTH), segments.length - 1);
+    const playerSeg = segments[playerSegIndex];
+
+    if (state.mode === 'playing') {
+      // 1. 操舵入力の統合（左半分タップ／ドラッグで左、右半分で右、キーボード左右）
+      let steerInput = 0;
+      if (keys.left) steerInput -= 1;
+      if (keys.right) steerInput += 1;
+
+      if (activePointers.size > 0) {
+        let pointerSteer = 0;
+        activePointers.forEach((ptr) => {
+          pointerSteer += ptr.curX < viewWidth * 0.5 ? -1 : 1;
+        });
+        steerInput = clamp(pointerSteer, -1, 1);
+      }
+
+      state.playerSteer = lerp(state.playerSteer, steerInput, clamp(dt * 11, 0, 1));
+
+      // 2. 速度更新（自動巡航＋星ブースト＋路肩減速）
+      const targetSpeed = state.boostTimer > 0 ? BOOST_MAX_SPEED : CRUISE_SPEED;
+      const offRoadPenalty = Math.abs(state.playerX) > 0.96 ? 0.88 : 1.0;
+      const goalTarget = targetSpeed * offRoadPenalty;
+      if (state.speed < goalTarget) {
+        state.speed = Math.min(goalTarget, state.speed + 4200 * dt);
+      } else {
+        state.speed = Math.max(goalTarget, state.speed - 2800 * dt);
+      }
+
+      const speedRatio = state.speed / CRUISE_SPEED;
+      state.trackPosition += state.speed * dt;
+      state.wheelAngle += dt * 16 * speedRatio;
+
+      // 3. 横移動（操作＋カーブの遠心力）
+      const steerSpeed = 1.65;
+      const centrifugal = playerSeg.curve * speedRatio * speedRatio * 0.24;
+      state.playerX += (state.playerSteer * steerSpeed - centrifugal) * dt;
+      state.playerX = clamp(state.playerX, -1.18, 1.18);
+
+      // 4. ジャンプ物理（y座標と垂直速度）
+      if (state.playerY > 0 || state.playerVy > 0) {
+        state.playerY += state.playerVy * dt;
+        state.playerVy -= GRAVITY * dt;
+        if (state.playerY <= 0) {
+          state.playerY = 0;
+          state.playerVy = 0;
+        }
+      }
+
+      // 5. パララックス更新
+      updateParallax(dt, playerSeg.curve, speedRatio);
+
+      // 6. 星（収集物）と岩（障害物）の当たり判定
+      const newPlayerSegIndex = Math.min(
+        Math.floor((state.trackPosition + PLAYER_Z) / SEGMENT_LENGTH),
+        segments.length - 1
+      );
+      for (let idx = Math.max(0, newPlayerSegIndex - 1); idx <= Math.min(segments.length - 1, newPlayerSegIndex + 1); idx++) {
+        const seg = segments[idx];
+        for (let k = 0; k < seg.items.length; k++) {
+          const item = seg.items[k];
+          const dxLane = Math.abs(state.playerX - item.offset);
+
+          if (item.kind === 'star' && !item.collected) {
+            const dyHeight = Math.abs(state.playerY - item.worldY);
+            if (dxLane < 0.30 && dyHeight < 210) {
+              item.collected = true;
+              state.stars += 1;
+              state.starPulse = 1.0;
+              state.boostTimer = 0.75;
+              playStarSound();
+              spawnScreenSparkles(playerScreenPos.x, playerScreenPos.y - 36, 16);
+            }
+          } else if (item.kind === 'rock' && !item.hit && state.invulnTimer <= 0) {
+            if (dxLane < 0.25) {
+              if (state.playerY < ROCK_CLEAR_HEIGHT) {
+                // 岩に衝突：跳ねて少し減速
+                item.hit = true;
+                state.speed = Math.max(MIN_BUMP_SPEED, state.speed * 0.54);
+                state.playerVy = Math.max(state.playerVy, 720);
+                state.bumpTimer = 0.55;
+                state.invulnTimer = 0.85;
+                playRockBumpSound();
+                spawnScreenSparkles(playerScreenPos.x, playerScreenPos.y - 20, 12, '#dfe6f2');
+              } else {
+                // ジャンプで綺麗に飛び越えた！
+                item.hit = true;
+                spawnScreenSparkles(playerScreenPos.x, playerScreenPos.y + 10, 8, '#8ef5ff');
+              }
+            }
+          }
+        }
+      }
+
+      // 7. ステージ境界の虹のアーチ到達判定
+      if (!state.passedArch1 && newPlayerSegIndex >= STAGE1_END) {
+        state.passedArch1 = true;
+        state.rainbowBannerTimer = 2.6;
+        playRainbowFanfare();
+        spawnScreenSparkles(viewWidth * 0.5, viewHeight * 0.35, 28);
+      }
+      if (!state.passedArch2 && newPlayerSegIndex >= STAGE2_END) {
+        state.passedArch2 = true;
+        state.rainbowBannerTimer = 2.6;
+        playRainbowFanfare();
+        spawnScreenSparkles(viewWidth * 0.5, viewHeight * 0.35, 28);
+      }
+
+      // 8. ゴール（大きな虹の門）到達判定
+      if (newPlayerSegIndex >= GOAL_SEGMENT) {
+        state.mode = 'goal';
+        state.goalTimer = 0;
+        state.rainbowBannerTimer = 2.6;
+        playRainbowFanfare();
+        spawnFireworkBurst(viewWidth * 0.28, viewHeight * 0.26);
+        spawnFireworkBurst(viewWidth * 0.72, viewHeight * 0.24);
+        for (let s = 0; s < 24; s++) {
+          spawnShowerStar();
+        }
+      }
+    } else {
+      // ----- ゴール後のごほうび場面（花火＋星のシャワー＋歓喜のカート） -----
+      state.goalTimer += dt;
+      // 大きな虹の門の少し手前で気持ちよく停止する減速
+      state.speed = Math.max(0, state.speed - 21000 * dt);
+      state.trackPosition += state.speed * dt;
+      state.playerX = lerp(state.playerX, 0, clamp(dt * 3, 0, 1));
+      state.playerSteer = lerp(state.playerSteer, 0, clamp(dt * 6, 0, 1));
+      state.wheelAngle += dt * 16 * (state.speed / CRUISE_SPEED);
+
+      // カートが嬉しそうに小さくピョンピョン跳ねる
+      state.playerY = Math.abs(Math.sin(state.goalTimer * 4.4)) * 135;
+
+      // 無操作でも雲や星は動き続ける
+      updateParallax(dt, 0, 0);
+
+      // 連続花火打ち上げ
+      state.fireworkCooldown -= dt;
+      if (state.fireworkCooldown <= 0) {
+        const fx = viewWidth * (0.16 + Math.random() * 0.68);
+        const fy = viewHeight * (0.12 + Math.random() * 0.28);
+        spawnFireworkBurst(fx, fy);
+        state.fireworkCooldown = 0.55 + Math.random() * 0.45;
+      }
+
+      // 星のシャワーを絶え間なく降らせる
+      if (Math.random() < dt * 26) {
+        spawnShowerStar();
+      }
+    }
+
+    // ----- 各種エフェクト粒子の物理更新 -----
+    for (let i = state.touchRipples.length - 1; i >= 0; i--) {
+      const rp = state.touchRipples[i];
+      rp.radius += dt * 180;
+      rp.alpha -= dt * 1.6;
+      if (rp.alpha <= 0) state.touchRipples.splice(i, 1);
+    }
+
+    for (let i = state.sparkles.length - 1; i >= 0; i--) {
+      const sp = state.sparkles[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vy += 420 * dt;
+      sp.rot += sp.vrot * dt;
+      sp.life -= dt;
+      if (sp.life <= 0) state.sparkles.splice(i, 1);
+    }
+
+    for (let i = state.fireworks.length - 1; i >= 0; i--) {
+      const fw = state.fireworks[i];
+      fw.x += fw.vx * dt;
+      fw.y += fw.vy * dt;
+      fw.vx *= 0.985;
+      fw.vy = fw.vy * 0.985 + 140 * dt;
+      fw.life -= dt;
+      if (fw.life <= 0) state.fireworks.splice(i, 1);
+    }
+
+    for (let i = state.starShower.length - 1; i >= 0; i--) {
+      const st = state.starShower[i];
+      st.x += st.vx * dt + Math.sin(state.time * 2.5 + i) * 28 * dt;
+      st.y += st.vy * dt;
+      st.rot += st.vrot * dt;
+      if (st.y > viewHeight + 40) state.starShower.splice(i, 1);
+    }
+  }
+
+  // =========================================================================
+  // アニメーションフレームループ
+  // =========================================================================
+  let lastTimestamp = 0;
+  let lastPlayerScreenPos = { x: viewWidth * 0.5, y: viewHeight * 0.85, scale: 0.0008 };
+
+  function gameLoop(timestamp) {
+    if (!lastTimestamp) lastTimestamp = timestamp;
+    const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.05);
+    lastTimestamp = timestamp;
+
+    update(dt, lastPlayerScreenPos);
+    lastPlayerScreenPos = renderWorldWithPaintersAlgorithm();
+    drawStageRainbowBanner();
+    drawEffects();
+    drawFixedHUD();
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  // 初期化して即スタート
+  resetGame();
+  requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>
