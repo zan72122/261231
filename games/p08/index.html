@@ -1,0 +1,2383 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>じゃあね、といったのに おなじ ほうこう</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #231829;
+    touch-action: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  // ============================================================
+  // 1. CONSTANTS & WORLD PARAMETERS
+  // ============================================================
+  const TOTAL_DIST = 180;
+  const STAGE_1_END = 66;     // Neighborhood lane
+  const STAGE_2_END = 134;    // Shotengai shopping street
+  const HOME_GATE_Z = 185;    // Hero destination gate
+
+  const Z_NEAR = 0.55;
+  const Z_FAR = 36.0;
+  const Z_OFFSET = 0.85;
+  const ROAD_SLICES = 60;
+  const PLAYER_Z_OFFSET = 2.15;
+
+  const ROAD_HALF_W = 1.95;
+  const SIDEWALK_W = 1.15;
+
+  // ============================================================
+  // 2. SPRITE LOADER (Cutout PNG assets + procedural fallbacks)
+  // ============================================================
+  const SPRITE_PATHS = {
+    house: 'assets/house.png',
+    shop: 'assets/shop.png',
+    vending: 'assets/vending.png',
+    trash_bin: 'assets/trash_bin.png',
+    utility_pole: 'assets/utility_pole.png',
+    home_gate: 'assets/home_gate.png',
+    friend_walk: 'assets/friend_walk.png',
+    friend_lookback: 'assets/friend_lookback.png',
+    player_walk: 'assets/player_walk.png',
+    player_hide: 'assets/player_hide.png'
+  };
+
+  const sprites = {};
+  for (const key in SPRITE_PATHS) {
+    const img = new Image();
+    img.src = SPRITE_PATHS[key];
+    sprites[key] = { img, loaded: false, failed: false };
+    img.onload = () => { sprites[key].loaded = true; };
+    img.onerror = () => { sprites[key].failed = true; };
+  }
+
+  // ============================================================
+  // 3. PROCEDURAL WEB AUDIO (Gentle sunset pentatonic sounds)
+  // ============================================================
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freq, dur, type, vol, slideTo, delay) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime + (delay || 0);
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) {
+      osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+    }
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(vol || 0.08, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  function playFootstep(isSoft) {
+    playTone(isSoft ? 145 : 170, 0.055, 'triangle', isSoft ? 0.022 : 0.032, 95, 0);
+  }
+
+  function playDuckSound() {
+    playTone(340, 0.11, 'sine', 0.06, 220, 0);
+    playTone(260, 0.09, 'triangle', 0.04, 190, 0.03);
+  }
+
+  function playStandSound() {
+    playTone(250, 0.09, 'sine', 0.045, 360, 0);
+  }
+
+  function playWarnChime() {
+    // Gentle questioning two-note marimba
+    playTone(440, 0.16, 'triangle', 0.065, 450, 0);
+    playTone(587.3, 0.22, 'sine', 0.06, 600, 0.12);
+  }
+
+  function playEscapeChime(chain) {
+    // Ascending pentatonic relief sparkle
+    const pent = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const baseIdx = Math.min(chain - 1, pent.length - 2);
+    playTone(pent[baseIdx], 0.24, 'sine', 0.075, null, 0);
+    playTone(pent[Math.min(baseIdx + 1, pent.length - 1)], 0.34, 'triangle', 0.065, null, 0.09);
+    if (chain >= 2) {
+      playTone(pent[pent.length - 1], 0.4, 'sine', 0.05, null, 0.18);
+    }
+  }
+
+  function playAwkwardSound() {
+    // Comedic soft descending sweat-drop bloop (light, never harsh)
+    playTone(490, 0.14, 'sine', 0.065, 370, 0);
+    playTone(360, 0.22, 'triangle', 0.06, 240, 0.1);
+  }
+
+  function playStageChime() {
+    const notes = [392.0, 440.0, 523.25, 659.25];
+    notes.forEach((f, i) => playTone(f, 0.35, 'sine', 0.055, null, i * 0.085));
+  }
+
+  function playHomeFanfare() {
+    // Warm nostalgic evening pentatonic cadence
+    const notes = [523.25, 659.25, 783.99, 659.25, 880.0, 1046.5];
+    notes.forEach((f, i) => playTone(f, 0.48, 'triangle', 0.065, null, i * 0.11));
+  }
+
+  // ============================================================
+  // 4. DETERMINISTIC WORLD GENERATION (Buildings, Poles, Covers)
+  // ============================================================
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function getStageAt(z) {
+    if (z < STAGE_1_END) return 0;
+    if (z < STAGE_2_END) return 1;
+    return 2;
+  }
+
+  function buildWorld(seed) {
+    const rng = mulberry32(seed);
+    const buildings = [];
+    const poles = [];
+    const covers = [];
+    const banners = [];
+    const clouds = [];
+    const skylineFar = [];
+    const skylineMid = [];
+
+    // 14 drifting sunset clouds
+    for (let i = 0; i < 14; i++) {
+      clouds.push({
+        x: rng() * 1.4 - 0.2,
+        y: 0.07 + rng() * 0.24,
+        w: 0.11 + rng() * 0.14,
+        h: 0.032 + rng() * 0.035,
+        speed: 0.0025 + rng() * 0.0045,
+        seed: rng() * 10
+      });
+    }
+
+    // 28 distant silhouette hills & rooftops across 2 far parallax bands
+    for (let i = 0; i < 12; i++) {
+      skylineFar.push({
+        x: (i / 12) * 1.6 - 0.3,
+        w: 0.16 + rng() * 0.12,
+        h: 0.05 + rng() * 0.075,
+        kind: i % 4 === 0 ? 'roof' : 'hill'
+      });
+    }
+    for (let i = 0; i < 16; i++) {
+      skylineMid.push({
+        x: (i / 16) * 1.7 - 0.35,
+        w: 0.06 + rng() * 0.055,
+        h: 0.035 + rng() * 0.055,
+        gable: rng() > 0.45
+      });
+    }
+
+    // 36 roadside buildings (14 suburban Stage 1, 14 shotengai Stage 2, 8 quiet home street Stage 3)
+    const stage1Zs = [7, 15, 23, 32, 41, 50, 59];
+    stage1Zs.forEach((z, idx) => {
+      buildings.push({
+        sprite: 'house',
+        x: -4.15 - (idx % 2) * 0.25,
+        z: z,
+        w: 3.35,
+        h: 3.55,
+        flip: false,
+        stage: 0
+      });
+      buildings.push({
+        sprite: 'house',
+        x: 4.15 + ((idx + 1) % 2) * 0.25,
+        z: z + 3.6,
+        w: 3.35,
+        h: 3.55,
+        flip: true,
+        stage: 0
+      });
+    });
+
+    const stage2Zs = [72, 81, 90, 99, 108, 117, 126];
+    stage2Zs.forEach((z, idx) => {
+      buildings.push({
+        sprite: 'shop',
+        x: -3.85,
+        z: z,
+        w: 3.3,
+        h: 3.15,
+        flip: false,
+        stage: 1,
+        awningHue: idx % 3
+      });
+      buildings.push({
+        sprite: 'shop',
+        x: 3.85,
+        z: z + 4.2,
+        w: 3.3,
+        h: 3.15,
+        flip: true,
+        stage: 1,
+        awningHue: (idx + 1) % 3
+      });
+    });
+
+    const stage3Zs = [142, 153, 164, 174];
+    stage3Zs.forEach((z, idx) => {
+      buildings.push({
+        sprite: 'house',
+        x: -4.25,
+        z: z,
+        w: 3.4,
+        h: 3.6,
+        flip: false,
+        stage: 2
+      });
+      buildings.push({
+        sprite: 'house',
+        x: 4.25,
+        z: z + 4.8,
+        w: 3.4,
+        h: 3.6,
+        flip: true,
+        stage: 2
+      });
+    });
+
+    // 24 perspective utility poles (12 left, 12 right) connected by 24 catenary wires
+    for (let i = 0; i < 12; i++) {
+      const zl = 9 + i * 14.8;
+      const zr = 16.4 + i * 14.8;
+      poles.push({ side: -1, x: -2.42, z: zl, w: 1.05, h: 3.65, lampLit: zl > 62 });
+      poles.push({ side: 1,  x:  2.42, z: zr, w: 1.05, h: 3.65, lampLit: zr > 62 });
+    }
+
+    // 16 shotengai hanging pennant / lantern pairs along Stage 2
+    for (let i = 0; i < 8; i++) {
+      const zb = 70 + i * 8.2;
+      banners.push({ side: -1, x: -2.2, z: zb, icon: i % 4 });
+      banners.push({ side: 1,  x:  2.2, z: zb + 4.0, icon: (i + 2) % 4 });
+    }
+
+    // 18 interactive foreground hiding covers distributed cleanly across all stages
+    // (6 trash bins, 7 vending machines, 5 roadside hideable utility poles)
+    const coverLayout = [
+      // Stage 1: Neighborhood
+      { z: 11.5, side: 1,  kind: 'vending' },
+      { z: 20.5, side: -1, kind: 'trash_bin' },
+      { z: 30.0, side: 1,  kind: 'utility_pole' },
+      { z: 39.5, side: -1, kind: 'vending' },
+      { z: 49.0, side: 1,  kind: 'trash_bin' },
+      { z: 58.5, side: -1, kind: 'utility_pole' },
+      // Stage 2: Shotengai
+      { z: 73.5, side: 1,  kind: 'vending' },
+      { z: 83.0, side: -1, kind: 'vending' },
+      { z: 92.5, side: 1,  kind: 'trash_bin' },
+      { z: 102.0, side: -1, kind: 'utility_pole' },
+      { z: 111.5, side: 1,  kind: 'vending' },
+      { z: 121.0, side: -1, kind: 'trash_bin' },
+      { z: 130.0, side: 1,  kind: 'utility_pole' },
+      // Stage 3: Home street
+      { z: 141.5, side: -1, kind: 'vending' },
+      { z: 150.5, side: 1,  kind: 'trash_bin' },
+      { z: 159.5, side: -1, kind: 'utility_pole' },
+      { z: 168.0, side: 1,  kind: 'vending' },
+      { z: 175.5, side: -1, kind: 'trash_bin' }
+    ];
+
+    coverLayout.forEach((c, idx) => {
+      const spec = c.kind === 'vending'
+        ? { w: 1.28, h: 2.08, xOff: 1.48 }
+        : c.kind === 'trash_bin'
+          ? { w: 1.38, h: 1.38, xOff: 1.46 }
+          : { w: 0.96, h: 3.15, xOff: 1.52 };
+      covers.push({
+        id: idx,
+        kind: c.kind,
+        side: c.side,
+        x: c.side * spec.xOff,
+        z: c.z,
+        w: spec.w,
+        h: spec.h,
+        used: false,
+        glow: 0
+      });
+    });
+
+    return { buildings, poles, covers, banners, clouds, skylineFar, skylineMid };
+  }
+
+  // ============================================================
+  // 5. GAME STATE
+  // ============================================================
+  let viewW = 1024;
+  let viewH = 768;
+  let dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  let world = null;
+  let state = null;
+
+  function resetGame() {
+    world = buildWorld(20261231);
+    state = {
+      time: 0,
+      phase: 'intro', // 'intro' -> 'play' -> 'arrived'
+      introTimer: 2.2,
+      cameraZ: 0,
+      cameraX: 0,
+      camHeight: 1.48,
+      playerX: -0.22,
+      playerTargetX: -0.22,
+      playerZ: PLAYER_Z_OFFSET,
+      playerSpeed: 0,
+      walkPhase: 0,
+      lastStepIndex: 0,
+
+      // Hiding & cover
+      isPointerDown: false,
+      pointerXNorm: 0.5,
+      autoHideTimer: 0,
+      hiding: false,
+      hideBlend: 0,
+      activeCover: null,
+      scootCover: null,
+      hideHoldTime: 0,
+      hasHiddenOnce: false,
+
+      // Friend AI
+      friendZ: 5.2,
+      friendX: 0.28,
+      friendWalkPhase: 0,
+      friendState: 'walk', // 'walk' | 'warn' | 'look' | 'turnaway' | 'branch_off'
+      friendTimer: 4.0,
+      friendLookBlend: 0,
+      friendWaveTimer: 1.8,
+      spottedThisLook: false,
+      escapedThisLook: false,
+      lookSpottedFeedback: 0,
+
+      // Stages & Accumulators (Zero-text progression)
+      stage: 0,
+      stageFlash: 0,
+      sweatCount: 0,        // Accumulator 1: Awkward sweat marks
+      escapeCount: 0,       // Accumulator 2: Calm escapes / golden stars
+      chain: 0,             // Stealth chain streak
+      maxChain: 0,
+      tailwindTimer: 0,
+      blushAmount: 0,
+      awkwardPauseTimer: 0,
+
+      // Ending
+      arrivedTimer: 0,
+      homeGlow: 0,
+
+      // Dynamic particles & floating feedback
+      particles: [],
+      orbitSweats: [],
+      fireflies: [],
+      popups: []
+    };
+  }
+  resetGame();
+
+  // ============================================================
+  // 6. INPUT HANDLING (Tap / Hold / Drag / Swipe + Keyboard)
+  // ============================================================
+  let dragStartX = 0;
+  let dragMoved = false;
+  let pointerDownAt = 0;
+  const keys = { left: false, right: false, hide: false };
+
+  function handlePointerDown(clientX, clientY) {
+    ensureAudio();
+    if (state.phase === 'arrived' && state.arrivedTimer > 1.4) {
+      resetGame();
+      playStageChime();
+      return;
+    }
+    if (state.phase === 'intro') {
+      state.phase = 'play';
+      state.introTimer = 0;
+    }
+    state.isPointerDown = true;
+    state.pointerXNorm = clientX / Math.max(1, viewW);
+    dragStartX = clientX;
+    dragMoved = false;
+    pointerDownAt = state.time;
+
+    // Select nearest cover gently biased toward tapped side if near side edge
+    const sideHint = state.pointerXNorm < 0.38 ? -1 : (state.pointerXNorm > 0.62 ? 1 : 0);
+    engageHideOrSteer(sideHint);
+  }
+
+  function handlePointerMove(clientX) {
+    if (!state.isPointerDown) return;
+    state.pointerXNorm = clientX / Math.max(1, viewW);
+    const dx = clientX - dragStartX;
+    if (Math.abs(dx) > 18) {
+      dragMoved = true;
+    }
+    // Gentle lateral steering when dragging across the road
+    const laneTarget = ((state.pointerXNorm - 0.5) * 2.5);
+    if (!state.activeCover) {
+      state.playerTargetX = clamp(laneTarget, -1.35, 1.35);
+    } else if (Math.abs(dx) > viewW * 0.16) {
+      // Strong swipe can switch to another cover on the opposite side if one is nearby
+      const desiredSide = dx > 0 ? 1 : -1;
+      const alt = findBestCover(desiredSide);
+      if (alt && alt !== state.activeCover) {
+        state.activeCover = alt;
+        state.playerTargetX = alt.x * 0.86;
+      }
+    }
+  }
+
+  function handlePointerUp() {
+    if (!state.isPointerDown) return;
+    const heldDur = state.time - pointerDownAt;
+    state.isPointerDown = false;
+    // Quick tap grace: if the player tapped quickly (especially during warn/look),
+    // automatically hold the crouch smoothly so they always dodge cleanly!
+    if (heldDur < 0.32 && !dragMoved) {
+      const grace = (state.friendState === 'warn' || state.friendState === 'look') ? 2.1 : 1.25;
+      state.autoHideTimer = Math.max(state.autoHideTimer, grace);
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+    handlePointerDown(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (state.isPointerDown) {
+      e.preventDefault();
+      handlePointerMove(e.clientX);
+    }
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    e.preventDefault();
+    handlePointerUp();
+  });
+  canvas.addEventListener('pointercancel', () => handlePointerUp());
+
+  window.addEventListener('keydown', (e) => {
+    ensureAudio();
+    if (state.phase === 'arrived' && state.arrivedTimer > 1.2 && (e.code === 'Space' || e.code === 'Enter')) {
+      resetGame();
+      playStageChime();
+      return;
+    }
+    if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+      e.preventDefault();
+      if (!keys.hide) {
+        keys.hide = true;
+        if (state.phase === 'intro') state.phase = 'play';
+        engageHideOrSteer(0);
+      }
+    }
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') keys.hide = false;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+  });
+
+  // ============================================================
+  // 7. MATH & PERSPECTIVE PROJECTION ENGINE (CORE TECHNIQUE)
+  // ============================================================
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(a, b, x) {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function lerpColor(c1, c2, t) {
+    const r = Math.round(lerp(c1[0], c2[0], t));
+    const g = Math.round(lerp(c1[1], c2[1], t));
+    const b = Math.round(lerp(c1[2], c2[2], t));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function roadCurveOffset(dz) {
+    // Gentle winding Japanese neighborhood road curvature
+    const prog = state.cameraZ;
+    const wave = Math.sin(prog * 0.042) * 1.65 + Math.cos(prog * 0.023) * 0.85;
+    // Straighten smoothly when approaching the Home Gate
+    const homeStraight = 1 - smoothstep(155, 178, prog);
+    const norm = clamp(dz / Z_FAR, 0, 1.3);
+    return wave * homeStraight * norm * norm * 3.2;
+  }
+
+  function computeHorizon() {
+    const bob = Math.sin(state.walkPhase * 2) * (1 - state.hideBlend) * 2.5;
+    const crouchShift = state.hideBlend * 18;
+    const horizonY = viewH * 0.435 + bob + crouchShift;
+    const vanishX = viewW * 0.5 - state.cameraX * 26;
+    const focal = Math.min(viewW, viewH) * 0.66;
+    return { horizonY, vanishX, focal };
+  }
+
+  function projectPoint(worldX, worldY, worldZ) {
+    const dz = worldZ - state.cameraZ;
+    if (dz <= 0.05) return null;
+    const { horizonY, vanishX, focal } = computeHorizon();
+    const scale = focal / (dz + Z_OFFSET);
+    const curve = roadCurveOffset(dz);
+    const sx = vanishX + (worldX + curve - state.cameraX) * scale;
+    const sy = horizonY + (state.camHeight - worldY) * scale;
+    return { x: sx, y: sy, scale, dz };
+  }
+
+  // ============================================================
+  // 8. COVER SELECTION & GAMEPLAY SIMULATION
+  // ============================================================
+  function findBestCover(sideHint) {
+    const pz = state.playerZ;
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < world.covers.length; i++) {
+      const c = world.covers[i];
+      const dz = c.z - pz;
+      // Generous foreground & near-ahead window so hiding always feels responsive
+      if (dz < -1.1 || dz > 7.4) continue;
+      let score = Math.abs(dz - 0.55);
+      if (dz < 0) score += 1.4;
+      if (sideHint && c.side !== sideHint) score += 2.2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  function engageHideOrSteer(sideHint) {
+    const cover = findBestCover(sideHint);
+    if (cover) {
+      const dz = cover.z - state.playerZ;
+      if (dz <= 2.35) {
+        state.activeCover = cover;
+        state.scootCover = null;
+        state.playerTargetX = cover.x * 0.85;
+        playDuckSound();
+      } else {
+        // Cover is a couple steps ahead: scoot smoothly up to it and duck behind!
+        state.scootCover = cover;
+        state.activeCover = null;
+        state.playerTargetX = cover.x * 0.85;
+      }
+    } else {
+      playDuckSound();
+    }
+  }
+
+  function spawnParticles(kind, wx, wy, wz, count) {
+    for (let i = 0; i < count; i++) {
+      if (state.particles.length > 90) state.particles.shift();
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.6 + Math.random() * 1.8;
+      state.particles.push({
+        kind,
+        wx,
+        wy,
+        wz,
+        vx: Math.cos(ang) * spd * 0.6,
+        vy: 0.9 + Math.random() * 1.4,
+        vz: (Math.random() - 0.5) * 0.6,
+        life: 0,
+        maxLife: 0.75 + Math.random() * 0.65,
+        size: 5 + Math.random() * 6
+      });
+    }
+  }
+
+  function addFirefly(wx, wy, wz) {
+    if (state.fireflies.length >= 26) state.fireflies.shift();
+    state.fireflies.push({
+      angle: Math.random() * Math.PI * 2,
+      radius: 0.45 + Math.random() * 1.0,
+      height: 0.7 + Math.random() * 1.15,
+      speed: 1.1 + Math.random() * 1.2,
+      phase: Math.random() * Math.PI * 2,
+      wx, wy, wz,
+      born: state.time
+    });
+  }
+
+  function addAwkwardSweat() {
+    state.sweatCount += 1;
+    state.chain = 0;
+    state.blushAmount = 1.0;
+    state.awkwardPauseTimer = 0.75;
+    state.lookSpottedFeedback = 1.2;
+    playAwkwardSound();
+
+    // Persistent orbiting sweat drop around player (up to 7 visible around head)
+    if (state.orbitSweats.length < 7) {
+      state.orbitSweats.push({
+        angle: -Math.PI * 0.75 + (state.orbitSweats.length * 0.52),
+        bobPhase: Math.random() * Math.PI * 2,
+        scale: 0.85 + Math.random() * 0.35
+      });
+    }
+    spawnParticles('sweat', state.playerX, 1.35, state.playerZ, 8);
+    state.popups.push({
+      kind: 'sweat_big',
+      wx: state.playerX,
+      wy: 1.65,
+      wz: state.playerZ,
+      life: 0,
+      maxLife: 1.35
+    });
+  }
+
+  function triggerSuccessfulEscape() {
+    state.escapeCount += 1;
+    state.chain += 1;
+    state.maxChain = Math.max(state.maxChain, state.chain);
+    state.tailwindTimer = 3.2 + Math.min(state.chain, 4) * 0.55;
+    state.hasHiddenOnce = true;
+    playEscapeChime(state.chain);
+
+    // Chain burst: more fireflies on consecutive hides!
+    const burst = Math.min(1 + state.chain, 4);
+    for (let i = 0; i < burst; i++) {
+      addFirefly(state.playerX, 1.1, state.playerZ + 0.5);
+    }
+    spawnParticles('star', state.playerX, 1.25, state.playerZ + 0.2, 6 + state.chain * 3);
+    state.popups.push({
+      kind: 'relief',
+      wx: state.playerX,
+      wy: 1.55,
+      wz: state.playerZ,
+      chain: state.chain,
+      life: 0,
+      maxLife: 1.35
+    });
+  }
+
+  function update(dt) {
+    state.time += dt;
+    const prevStage = state.stage;
+    state.stage = getStageAt(state.cameraZ);
+    if (state.stage !== prevStage && state.phase === 'play') {
+      state.stageFlash = 1.0;
+      playStageChime();
+      spawnParticles('petal', 0, 2.2, state.cameraZ + 6.5, 14);
+    }
+    state.stageFlash = Math.max(0, state.stageFlash - dt * 0.8);
+    state.blushAmount = Math.max(0, state.blushAmount - dt * 0.25);
+    state.lookSpottedFeedback = Math.max(0, state.lookSpottedFeedback - dt);
+    state.tailwindTimer = Math.max(0, state.tailwindTimer - dt);
+    state.awkwardPauseTimer = Math.max(0, state.awkwardPauseTimer - dt);
+    if (state.autoHideTimer > 0) state.autoHideTimer = Math.max(0, state.autoHideTimer - dt);
+
+    // Clouds drift endlessly
+    for (let i = 0; i < world.clouds.length; i++) {
+      const cl = world.clouds[i];
+      cl.x += cl.speed * dt;
+      if (cl.x > 1.3) cl.x = -0.3;
+    }
+
+    // Intro wave beat (world already alive, no text!)
+    if (state.phase === 'intro') {
+      state.introTimer -= dt;
+      state.friendWaveTimer = Math.max(0, state.friendWaveTimer - dt);
+      state.cameraZ += 0.65 * dt;
+      state.playerZ = state.cameraZ + PLAYER_Z_OFFSET;
+      state.friendZ += 1.55 * dt;
+      state.walkPhase += dt * 3.2;
+      state.friendWalkPhase += dt * 5.2;
+      if (state.introTimer <= 0) {
+        state.phase = 'play';
+      }
+      updateParticles(dt);
+      return;
+    }
+
+    // Arrived at Home Gate celebration
+    if (state.phase === 'arrived') {
+      state.arrivedTimer += dt;
+      state.homeGlow = Math.min(1, state.homeGlow + dt * 1.2);
+      state.hideBlend = lerp(state.hideBlend, 0, dt * 5);
+      state.camHeight = lerp(state.camHeight, 1.55, dt * 3);
+      state.playerTargetX = 0;
+      state.playerX = lerp(state.playerX, 0, dt * 3);
+      state.cameraX = lerp(state.cameraX, 0, dt * 3);
+      if (Math.random() < dt * 4.5) {
+        spawnParticles('star', (Math.random() - 0.5) * 2.6, 0.8 + Math.random() * 1.6, HOME_GATE_Z - 1.5, 1);
+      }
+      updateParticles(dt);
+      return;
+    }
+
+    // --- PLAY PHASE ---
+    const wantsHide = state.isPointerDown || keys.hide || state.autoHideTimer > 0;
+
+    // Keyboard lateral steering
+    if (keys.left) state.playerTargetX = clamp(state.playerTargetX - 2.6 * dt, -1.35, 1.35);
+    if (keys.right) state.playerTargetX = clamp(state.playerTargetX + 2.6 * dt, -1.35, 1.35);
+
+    // Handle scoot-to-cover
+    if (wantsHide) {
+      if (state.scootCover) {
+        const dz = state.scootCover.z - state.playerZ;
+        if (dz <= 1.25) {
+          state.activeCover = state.scootCover;
+          state.scootCover = null;
+          playDuckSound();
+        } else if (dz < -1.0) {
+          state.scootCover = null;
+        }
+      } else if (!state.activeCover) {
+        const nearCover = findBestCover(0);
+        if (nearCover && nearCover.z - state.playerZ <= 2.35 && nearCover.z - state.playerZ >= -0.6) {
+          state.activeCover = nearCover;
+          state.playerTargetX = nearCover.x * 0.85;
+        }
+      }
+    } else {
+      if (state.hiding) playStandSound();
+      state.activeCover = null;
+      state.scootCover = null;
+      state.hideHoldTime = 0;
+    }
+
+    // If hiding behind a cover, stay tucked cleanly unless player held for an extreme time (> 6.5s)
+    const behindCover = Boolean(wantsHide && state.activeCover);
+    const crouchingOpen = Boolean(wantsHide && !state.activeCover && !state.scootCover);
+    state.hiding = behindCover || crouchingOpen;
+
+    if (state.hiding) {
+      state.hideHoldTime += dt;
+      // Soft anti-stall: after 6.5s of continuous hold, gently nudge forward so world never permanently freezes
+      if (state.hideHoldTime > 6.5 && state.friendState === 'walk') {
+        state.activeCover = null;
+        state.autoHideTimer = 0;
+      }
+    }
+
+    // Player movement speed
+    const tailwindBonus = state.tailwindTimer > 0 ? (0.75 + Math.min(state.chain, 4) * 0.16) : 0;
+    let targetSpeed = 2.65 + tailwindBonus;
+
+    if (state.awkwardPauseTimer > 0) {
+      targetSpeed = 0.55;
+    } else if (state.scootCover && wantsHide) {
+      // Quick responsive scoot up to the approached cover
+      targetSpeed = 5.4;
+      state.playerTargetX = state.scootCover.x * 0.85;
+    } else if (behindCover) {
+      // Stop smoothly right behind the giant foreground cover!
+      const desiredPlayerZ = state.activeCover.z - 0.52;
+      const errZ = desiredPlayerZ - state.playerZ;
+      targetSpeed = clamp(errZ * 4.5, -1.2, 2.5);
+      state.playerTargetX = state.activeCover.x * 0.86;
+      state.activeCover.used = true;
+    } else if (crouchingOpen) {
+      // Crouching even without cover still slows you down gently so friend walks ahead
+      targetSpeed = 0.35;
+    } else {
+      // Gentle return toward center-side lane when walking freely
+      if (!keys.left && !keys.right && !state.isPointerDown) {
+        state.playerTargetX = lerp(state.playerTargetX, -0.24, dt * 1.1);
+      }
+    }
+
+    state.playerSpeed = lerp(state.playerSpeed, targetSpeed, dt * 7.5);
+    state.cameraZ = Math.max(0, state.cameraZ + state.playerSpeed * dt);
+    state.playerZ = state.cameraZ + PLAYER_Z_OFFSET;
+
+    state.playerX = lerp(state.playerX, state.playerTargetX, dt * 7.0);
+    state.cameraX = lerp(state.cameraX, state.playerX * 0.42, dt * 4.2);
+
+    const targetHideBlend = state.hiding ? 1.0 : 0.0;
+    state.hideBlend = lerp(state.hideBlend, targetHideBlend, dt * 9.5);
+    state.camHeight = lerp(state.camHeight, state.hiding ? 1.16 : 1.48, dt * 6.5);
+
+    if (Math.abs(state.playerSpeed) > 0.6 && !state.hiding) {
+      state.walkPhase += dt * (2.6 + state.playerSpeed * 1.15);
+      const stepIdx = Math.floor(state.walkPhase / Math.PI);
+      if (stepIdx !== state.lastStepIndex) {
+        state.lastStepIndex = stepIdx;
+        playFootstep(false);
+      }
+    }
+
+    // --- FRIEND AI & LOOK-BACK RHYTHM ---
+    const gap = state.friendZ - state.playerZ;
+    const nearHome = state.cameraZ >= 165;
+
+    if (nearHome) {
+      // Friend finally turns off onto a cozy side lane waving goodbye!
+      state.friendState = 'branch_off';
+      state.friendLookBlend = lerp(state.friendLookBlend, 0.25, dt * 3);
+      state.friendZ += 2.6 * dt;
+      state.friendX = lerp(state.friendX, -5.8, dt * 0.75);
+      state.friendWalkPhase += dt * 5.8;
+    } else {
+      // Keep friend at a natural readable distance ahead on the road
+      let fSpeed = 2.38;
+      if (state.friendState === 'walk') {
+        // When player hides, friend keeps strolling smoothly forward so hiding ALWAYS creates space!
+        if (state.hiding) fSpeed = 2.95;
+        else if (gap < 3.4) fSpeed = 2.7;
+        else if (gap > 11.5) fSpeed = 1.65;
+
+        state.friendZ += fSpeed * dt;
+        state.friendX = lerp(state.friendX, 0.26 + Math.sin(state.time * 0.55) * 0.22, dt * 1.5);
+        state.friendWalkPhase += dt * (fSpeed * 2.3);
+        state.friendLookBlend = lerp(state.friendLookBlend, 0, dt * 6);
+
+        state.friendTimer -= dt;
+        // Stage 2 (Shotengai) has slightly livelier glances
+        if (state.friendTimer <= 0 && gap < 13.5) {
+          state.friendState = 'warn';
+          state.friendTimer = state.stage === 1 ? 1.15 : 1.3;
+          state.spottedThisLook = false;
+          state.escapedThisLook = false;
+          playWarnChime();
+        }
+      } else if (state.friendState === 'warn') {
+        // Friend slows down & tilts head right before turning around
+        state.friendZ += 1.05 * dt;
+        state.friendWalkPhase += dt * 2.2;
+        state.friendLookBlend = lerp(state.friendLookBlend, 0.35, dt * 5);
+        state.friendTimer -= dt;
+        if (state.friendTimer <= 0) {
+          state.friendState = 'look';
+          state.friendTimer = 1.55;
+        }
+      } else if (state.friendState === 'look') {
+        // Friend turns back to look down the road!
+        state.friendZ += 0.35 * dt;
+        state.friendLookBlend = lerp(state.friendLookBlend, 1.0, dt * 9);
+        state.friendTimer -= dt;
+
+        // Check line-of-sight: safe if behind a cover OR far enough away (> 11.2)
+        const isProtected = Boolean(state.activeCover && state.hideBlend > 0.35) || gap > 11.2;
+        if (!isProtected && !state.spottedThisLook && state.friendTimer < 1.25) {
+          state.spottedThisLook = true;
+          addAwkwardSweat();
+        } else if (isProtected && !state.escapedThisLook && !state.spottedThisLook && state.friendTimer < 0.72) {
+          state.escapedThisLook = true;
+          triggerSuccessfulEscape();
+        }
+
+        if (state.friendTimer <= 0) {
+          state.friendState = 'turnaway';
+          state.friendTimer = 0.85;
+        }
+      } else if (state.friendState === 'turnaway') {
+        // Friend turns back forward and briskly walks a little further ahead
+        const brisk = state.spottedThisLook ? 3.55 : 3.35;
+        state.friendZ += brisk * dt;
+        state.friendWalkPhase += dt * 7.2;
+        state.friendLookBlend = lerp(state.friendLookBlend, 0, dt * 7);
+        state.friendTimer -= dt;
+        if (state.friendTimer <= 0) {
+          state.friendState = 'walk';
+          state.friendTimer = state.stage === 1 ? (3.5 + Math.random() * 1.6) : (4.2 + Math.random() * 1.8);
+        }
+      }
+    }
+
+    // Highlight nearest approachable cover smoothly
+    const hintCover = findBestCover(0);
+    for (let i = 0; i < world.covers.length; i++) {
+      const c = world.covers[i];
+      const wantGlow = (c === hintCover && (state.friendState === 'warn' || state.friendState === 'look' || !state.hasHiddenOnce))
+        ? 1.0 : (c === state.activeCover ? 0.85 : 0.0);
+      c.glow = lerp(c.glow, wantGlow, dt * 6);
+    }
+
+    // Ambient sunset dust motes / evening sparkles
+    if (Math.random() < dt * 5.0) {
+      spawnParticles('mote', (Math.random() - 0.5) * 6.0, 0.5 + Math.random() * 2.8, state.cameraZ + 4 + Math.random() * 16, 1);
+    }
+
+    // Arrival check
+    if (state.cameraZ >= TOTAL_DIST) {
+      state.cameraZ = TOTAL_DIST;
+      state.phase = 'arrived';
+      state.arrivedTimer = 0;
+      playHomeFanfare();
+      spawnParticles('star', 0, 1.8, HOME_GATE_Z - 1.5, 22);
+    }
+
+    updateParticles(dt);
+  }
+
+  function updateParticles(dt) {
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      if (p.kind === 'mote') {
+        p.wx += Math.sin(state.time * 1.5 + i) * 0.25 * dt;
+        p.wy += 0.15 * dt;
+      } else if (p.kind === 'sweat') {
+        p.wx += p.vx * dt;
+        p.wy += p.vy * dt;
+        p.vy -= 4.2 * dt;
+      } else {
+        p.wx += p.vx * dt;
+        p.wy += p.vy * dt * 0.65;
+        p.wz += p.vz * dt;
+      }
+    }
+
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const pop = state.popups[i];
+      pop.life += dt;
+      pop.wy += 0.55 * dt;
+      if (pop.life >= pop.maxLife) state.popups.splice(i, 1);
+    }
+
+    // Update orbiting relief fireflies
+    for (let i = 0; i < state.fireflies.length; i++) {
+      const f = state.fireflies[i];
+      f.angle += f.speed * dt;
+      const targetX = state.playerX + Math.cos(f.angle) * f.radius;
+      const targetY = f.height + Math.sin(state.time * 2.6 + f.phase) * 0.22;
+      const targetZ = state.playerZ + 0.35 + Math.sin(f.angle) * 0.55;
+      f.wx = lerp(f.wx, targetX, dt * 2.8);
+      f.wy = lerp(f.wy, targetY, dt * 2.8);
+      f.wz = lerp(f.wz, targetZ, dt * 3.2);
+    }
+  }
+
+  // ============================================================
+  // 9. MULTI-LAYER PARALLAX SKY & FAR SILHOUETTES
+  // ============================================================
+  const STAGE_PALETTES = [
+    // Stage 0: Golden-hour neighborhood
+    {
+      skyTop: [74, 108, 162],
+      skyMid: [224, 142, 102],
+      skyLow: [255, 206, 138],
+      hillFar: [148, 102, 114],
+      townMid: [108, 74, 92],
+      fog: [252, 198, 144],
+      roadA: [116, 104, 116],
+      roadB: [106, 95, 108],
+      walkA: [192, 166, 142],
+      walkB: [180, 154, 132],
+      grassA: [152, 128, 102],
+      grassB: [142, 118, 94]
+    },
+    // Stage 1: Rosy sunset shotengai
+    {
+      skyTop: [62, 66, 124],
+      skyMid: [204, 98, 104],
+      skyLow: [250, 168, 116],
+      hillFar: [122, 72, 98],
+      townMid: [86, 52, 76],
+      fog: [242, 158, 122],
+      roadA: [126, 98, 104],
+      roadB: [116, 89, 96],
+      walkA: [186, 142, 122],
+      walkB: [174, 132, 114],
+      grassA: [132, 96, 94],
+      grassB: [122, 88, 86]
+    },
+    // Stage 2: Cozy twilight home street
+    {
+      skyTop: [28, 36, 78],
+      skyMid: [96, 66, 114],
+      skyLow: [216, 134, 110],
+      hillFar: [64, 48, 86],
+      townMid: [44, 34, 64],
+      fog: [172, 114, 112],
+      roadA: [78, 70, 92],
+      roadB: [70, 62, 84],
+      walkA: [132, 110, 112],
+      walkB: [122, 102, 106],
+      grassA: [86, 72, 88],
+      grassB: [78, 64, 80]
+    }
+  ];
+
+  function getBlendedPalette() {
+    const z = state.cameraZ;
+    let idxA = 0, idxB = 0, t = 0;
+    if (z < STAGE_1_END) {
+      idxA = 0; idxB = 1;
+      t = smoothstep(STAGE_1_END - 14, STAGE_1_END + 6, z);
+    } else if (z < STAGE_2_END) {
+      idxA = 1; idxB = 2;
+      t = smoothstep(STAGE_2_END - 14, STAGE_2_END + 6, z);
+    } else {
+      idxA = 2; idxB = 2; t = 0;
+    }
+    const A = STAGE_PALETTES[idxA];
+    const B = STAGE_PALETTES[idxB];
+    const out = {};
+    for (const k in A) {
+      out[k] = [
+        lerp(A[k][0], B[k][0], t),
+        lerp(A[k][1], B[k][1], t),
+        lerp(A[k][2], B[k][2], t)
+      ];
+    }
+    return out;
+  }
+
+  function rgbStr(c, a) {
+    if (a === undefined) return `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+    return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+  }
+
+  function drawSkyAndParallax(pal, horiz) {
+    const { horizonY, vanishX } = horiz;
+    const progress = clamp(state.cameraZ / TOTAL_DIST, 0, 1);
+
+    // 1) Sunset-to-twilight sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 12);
+    skyGrad.addColorStop(0, rgbStr(pal.skyTop));
+    skyGrad.addColorStop(0.55, rgbStr(pal.skyMid));
+    skyGrad.addColorStop(1, rgbStr(pal.skyLow));
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, viewW, horizonY + 14);
+
+    // 2) Twinkling evening stars in Stage 2->3 twilight
+    const starAlpha = smoothstep(0.45, 0.85, progress);
+    if (starAlpha > 0.02) {
+      for (let i = 0; i < 24; i++) {
+        const sx = ((i * 197.3) % 1) * viewW;
+        const sy = ((i * 83.7) % 0.62) * horizonY;
+        const tw = 0.45 + 0.55 * Math.sin(state.time * (1.8 + (i % 4) * 0.5) + i * 2.1);
+        ctx.fillStyle = `rgba(255, 246, 214, ${starAlpha * tw * 0.85})`;
+        const r = 1.1 + (i % 3) * 0.7;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 3) Setting Sun dipping gently toward the horizon (parallax 0.03)
+    const sunX = vanishX * 0.78 + viewW * 0.14 - state.cameraX * 6;
+    const sunY = horizonY - viewH * (0.14 - progress * 0.115);
+    const sunR = Math.min(viewW, viewH) * 0.072;
+    const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.2, sunX, sunY, sunR * 3.4);
+    halo.addColorStop(0, `rgba(255, 242, 200, ${0.88 - progress * 0.35})`);
+    halo.addColorStop(0.35, `rgba(255, 192, 126, ${0.42 - progress * 0.16})`);
+    halo.addColorStop(1, 'rgba(255, 160, 110, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR * 3.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = `rgba(255, 246, 218, ${0.92 - progress * 0.35})`;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4) Drifting evening clouds (parallax 0.06)
+    const pxCloud = -state.cameraX * 10 - state.cameraZ * 0.35;
+    for (let i = 0; i < world.clouds.length; i++) {
+      const cl = world.clouds[i];
+      let cx = ((cl.x * viewW + pxCloud) % (viewW * 1.4) + viewW * 1.4) % (viewW * 1.4) - viewW * 0.2;
+      const cy = cl.y * viewH;
+      const cw = cl.w * viewW;
+      const ch = cl.h * viewH;
+      ctx.fillStyle = `rgba(255, ${Math.round(218 - progress * 48)}, ${Math.round(178 - progress * 35)}, ${0.48 - progress * 0.16})`;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, cw * 0.5, ch * 0.52, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - cw * 0.28, cy + ch * 0.12, cw * 0.32, ch * 0.38, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + cw * 0.3, cy + ch * 0.1, cw * 0.34, ch * 0.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 5) Distant hills & school-building silhouettes (parallax 0.14)
+    const farShift = -state.cameraX * 18 - roadCurveOffset(Z_FAR) * 2.4;
+    ctx.fillStyle = rgbStr(pal.hillFar);
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY + 4);
+    for (let i = 0; i < world.skylineFar.length; i++) {
+      const h = world.skylineFar[i];
+      const bx = h.x * viewW + farShift;
+      const bw = h.w * viewW;
+      const bh = h.h * viewH;
+      if (h.kind === 'roof') {
+        ctx.lineTo(bx, horizonY - bh * 0.72);
+        ctx.lineTo(bx + bw * 0.5, horizonY - bh);
+        ctx.lineTo(bx + bw, horizonY - bh * 0.72);
+      } else {
+        ctx.quadraticCurveTo(bx + bw * 0.5, horizonY - bh * 1.35, bx + bw, horizonY - bh * 0.25);
+      }
+    }
+    ctx.lineTo(viewW, horizonY + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // 6) Mid-distance town roofline silhouette (parallax 0.28)
+    const midShift = -state.cameraX * 34 - roadCurveOffset(Z_FAR * 0.7) * 4.5;
+    ctx.fillStyle = rgbStr(pal.townMid);
+    for (let i = 0; i < world.skylineMid.length; i++) {
+      const m = world.skylineMid[i];
+      const bx = ((m.x * viewW + midShift) % (viewW * 1.4) + viewW * 1.4) % (viewW * 1.4) - viewW * 0.2;
+      const bw = m.w * viewW;
+      const bh = m.h * viewH;
+      ctx.fillRect(bx, horizonY - bh, bw, bh + 4);
+      if (m.gable) {
+        ctx.beginPath();
+        ctx.moveTo(bx - 3, horizonY - bh);
+        ctx.lineTo(bx + bw * 0.5, horizonY - bh - bh * 0.35);
+        ctx.lineTo(bx + bw + 3, horizonY - bh);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Tiny warm evening windows on distant houses in Stages 2 & 3
+      if (progress > 0.35 && i % 2 === 0) {
+        ctx.fillStyle = `rgba(255, 214, 132, ${smoothstep(0.35, 0.78, progress) * 0.7})`;
+        ctx.fillRect(bx + bw * 0.3, horizonY - bh * 0.65, bw * 0.16, bh * 0.18);
+        ctx.fillRect(bx + bw * 0.56, horizonY - bh * 0.65, bw * 0.16, bh * 0.18);
+        ctx.fillStyle = rgbStr(pal.townMid);
+      }
+    }
+
+    // Distant horizon mist glow
+    const mist = ctx.createLinearGradient(0, horizonY - 26, 0, horizonY + 24);
+    mist.addColorStop(0, rgbStr(pal.fog, 0));
+    mist.addColorStop(0.5, rgbStr(pal.fog, 0.42));
+    mist.addColorStop(1, rgbStr(pal.fog, 0));
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, horizonY - 26, viewW, 50);
+  }
+
+  // ============================================================
+  // 10. PERSPECTIVE-PROJECTED ROAD & GROUND PLANE (60 slices)
+  // ============================================================
+  function drawPerspectiveRoad(pal, horiz) {
+    const { horizonY } = horiz;
+
+    // Base ground fill below horizon
+    ctx.fillStyle = rgbStr(pal.grassB);
+    ctx.fillRect(0, horizonY, viewW, viewH - horizonY);
+
+    // Non-linear Z distribution (denser near camera for crisp smoothness)
+    let prevProjL = null, prevProjR = null, prevWalkL = null, prevWalkR = null;
+    let prevCenterL = null, prevCenterR = null, prevZ = 0;
+
+    for (let i = ROAD_SLICES; i >= 0; i--) {
+      const frac = i / ROAD_SLICES;
+      const dz = Z_NEAR + Math.pow(frac, 2.05) * (Z_FAR - Z_NEAR);
+      const wz = state.cameraZ + dz;
+
+      const pRoadL = projectPoint(-ROAD_HALF_W, 0, wz);
+      const pRoadR = projectPoint(ROAD_HALF_W, 0, wz);
+      const pWalkL = projectPoint(-(ROAD_HALF_W + SIDEWALK_W), 0, wz);
+      const pWalkR = projectPoint(ROAD_HALF_W + SIDEWALK_W, 0, wz);
+      const pCtrL = projectPoint(-0.075, 0, wz);
+      const pCtrR = projectPoint(0.075, 0, wz);
+
+      if (prevProjL && pRoadL) {
+        const stripeIdx = Math.floor(wz / 1.8);
+        const odd = (stripeIdx & 1) === 1;
+        const y0 = prevProjL.y;
+        const y1 = pRoadL.y;
+
+        // Outer ground strip
+        ctx.fillStyle = odd ? rgbStr(pal.grassA) : rgbStr(pal.grassB);
+        ctx.fillRect(0, y0, viewW, Math.max(1, y1 - y0 + 1));
+
+        // Left & right sidewalks
+        ctx.fillStyle = odd ? rgbStr(pal.walkA) : rgbStr(pal.walkB);
+        fillQuad(prevWalkL.x, y0, prevProjL.x, y0, pRoadL.x, y1, pWalkL.x, y1);
+        fillQuad(prevProjR.x, y0, prevWalkR.x, y0, pWalkR.x, y1, pRoadR.x, y1);
+
+        // Main asphalt / brick street
+        ctx.fillStyle = odd ? rgbStr(pal.roadA) : rgbStr(pal.roadB);
+        fillQuad(prevProjL.x, y0, prevProjR.x, y0, pRoadR.x, y1, pRoadL.x, y1);
+
+        // Subtle warm curb highlights
+        ctx.fillStyle = 'rgba(255, 232, 200, 0.28)';
+        const curbW0 = Math.max(1, prevProjL.scale * 0.08);
+        const curbW1 = Math.max(1, pRoadL.scale * 0.08);
+        fillQuad(prevProjL.x - curbW0, y0, prevProjL.x + curbW0 * 0.4, y0, pRoadL.x + curbW1 * 0.4, y1, pRoadL.x - curbW1, y1);
+        fillQuad(prevProjR.x - curbW0 * 0.4, y0, prevProjR.x + curbW0, y0, pRoadR.x + curbW1, y1, pRoadR.x - curbW1 * 0.4, y1);
+
+        // Dashed white lane line / shotengai paving accent
+        if (stripeIdx % 2 === 0) {
+          const lineAlpha = (1 - smoothstep(18, Z_FAR, dz)) * 0.48;
+          ctx.fillStyle = wz > STAGE_1_END && wz < STAGE_2_END
+            ? `rgba(255, 214, 152, ${lineAlpha * 0.75})`
+            : `rgba(248, 240, 224, ${lineAlpha})`;
+          fillQuad(prevCenterL.x, y0, prevCenterR.x, y0, pCtrR.x, y1, pCtrL.x, y1);
+        }
+
+        // Crosswalk stripes near stage boundaries
+        if ((Math.abs(wz - STAGE_1_END + 2) < 2.2 || Math.abs(wz - STAGE_2_END + 2) < 2.2) && odd) {
+          ctx.fillStyle = 'rgba(255, 246, 230, 0.45)';
+          for (let b = -3; b <= 3; b++) {
+            const bx0 = lerp(prevProjL.x, prevProjR.x, (b + 3.6) / 7.2);
+            const bx1 = lerp(prevProjL.x, prevProjR.x, (b + 4.1) / 7.2);
+            const cx0 = lerp(pRoadL.x, pRoadR.x, (b + 3.6) / 7.2);
+            const cx1 = lerp(pRoadL.x, pRoadR.x, (b + 4.1) / 7.2);
+            fillQuad(bx0, y0, bx1, y0, cx1, y1, cx0, y1);
+          }
+        }
+      }
+
+      prevProjL = pRoadL;
+      prevProjR = pRoadR;
+      prevWalkL = pWalkL;
+      prevWalkR = pWalkR;
+      prevCenterL = pCtrL;
+      prevCenterR = pCtrR;
+      prevZ = wz;
+    }
+
+    // Warm streetlamp pools projected onto the road in Stages 2 & 3
+    for (let i = 0; i < world.poles.length; i++) {
+      const pole = world.poles[i];
+      if (!pole.lampLit) continue;
+      const dz = pole.z - state.cameraZ;
+      if (dz < Z_NEAR || dz > Z_FAR * 0.85) continue;
+      const p = projectPoint(pole.x * 0.52, 0.01, pole.z);
+      if (!p) continue;
+      const rx = p.scale * 1.35;
+      const ry = p.scale * 0.34;
+      const fade = 1 - smoothstep(14, Z_FAR * 0.85, dz);
+      const g = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, rx);
+      g.addColorStop(0, `rgba(255, 214, 128, ${0.32 * fade})`);
+      g.addColorStop(1, 'rgba(255, 196, 102, 0)');
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(1, ry / Math.max(1, rx));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function fillQuad(x0, y0, x1, y1, x2, y2, x3, y3) {
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x3, y3);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // ============================================================
+  // 11. OVERHEAD CATENARY POWER LINES & SHOTENGAI ARCH
+  // ============================================================
+  function drawCatenaryWires() {
+    ctx.save();
+    for (let side = -1; side <= 1; side += 2) {
+      const sidePoles = world.poles.filter(p => p.side === side);
+      for (let i = 0; i < sidePoles.length - 1; i++) {
+        const a = sidePoles[i];
+        const b = sidePoles[i + 1];
+        const dza = a.z - state.cameraZ;
+        const dzb = b.z - state.cameraZ;
+        if (dzb < Z_NEAR + 0.3 || dza > Z_FAR) continue;
+        if (dza < Z_NEAR + 0.3) continue;
+
+        for (let strand = 0; strand < 2; strand++) {
+          const wy = 3.25 - strand * 0.34;
+          const ox = side * (0.18 - strand * 0.28);
+          const pa = projectPoint(a.x + ox, wy, a.z);
+          const pb = projectPoint(b.x + ox, wy, b.z);
+          const mid = projectPoint(a.x + ox, wy - 0.42, (a.z + b.z) * 0.5);
+          if (!pa || !pb || !mid) continue;
+          const alpha = (1 - smoothstep(18, Z_FAR, Math.max(dza, dzb))) * 0.52;
+          ctx.strokeStyle = `rgba(48, 36, 52, ${alpha})`;
+          ctx.lineWidth = Math.max(0.8, Math.min(2.2, pa.scale * 0.015));
+          ctx.beginPath();
+          ctx.moveTo(pa.x, pa.y);
+          ctx.quadraticCurveTo(mid.x, mid.y, pb.x, pb.y);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawShotengaiArch(wz) {
+    const dz = wz - state.cameraZ;
+    if (dz < Z_NEAR + 0.2 || dz > Z_FAR) return;
+    const pL0 = projectPoint(-2.35, 0, wz);
+    const pL1 = projectPoint(-2.35, 3.65, wz);
+    const pR0 = projectPoint(2.35, 0, wz);
+    const pR1 = projectPoint(2.35, 3.65, wz);
+    const pTop = projectPoint(0, 4.35, wz);
+    if (!pL0 || !pR0 || !pL1 || !pR1 || !pTop) return;
+
+    const fade = 1 - smoothstep(22, Z_FAR, dz);
+    ctx.save();
+    ctx.globalAlpha = fade;
+    const pillarW = Math.max(4, pL0.scale * 0.26);
+
+    // Warm cream-red retro pillars
+    ctx.fillStyle = '#c85a48';
+    ctx.fillRect(pL1.x - pillarW * 0.5, pL1.y, pillarW, pL0.y - pL1.y);
+    ctx.fillRect(pR1.x - pillarW * 0.5, pR1.y, pillarW, pR0.y - pR1.y);
+
+    // Arched decorative roof beam (zero text, cute geometric sunburst emblem!)
+    ctx.strokeStyle = '#d9624b';
+    ctx.lineWidth = Math.max(6, pL0.scale * 0.42);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pL1.x, pL1.y);
+    ctx.quadraticCurveTo(pTop.x, pTop.y, pR1.x, pR1.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fce7c4';
+    ctx.lineWidth = Math.max(2, pL0.scale * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(pL1.x, pL1.y);
+    ctx.quadraticCurveTo(pTop.x, pTop.y, pR1.x, pR1.y);
+    ctx.stroke();
+
+    // Hanging warm paper lanterns along the arch
+    const lanterns = 5;
+    for (let i = 1; i <= lanterns; i++) {
+      const t = i / (lanterns + 1);
+      const u = 1 - t;
+      const lx = u * u * pL1.x + 2 * u * t * pTop.x + t * t * pR1.x;
+      const ly = u * u * pL1.y + 2 * u * t * pTop.y + t * t * pR1.y + pL0.scale * 0.22;
+      const lr = Math.max(2.5, pL0.scale * 0.14);
+      ctx.fillStyle = '#ffdf88';
+      ctx.beginPath();
+      ctx.arc(lx, ly, lr * 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i % 2 === 0 ? '#f27255' : '#ffcf6b';
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, lr * 0.78, lr, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawShotengaiBanner(b) {
+    const pBase = projectPoint(b.x, 0, b.z);
+    const pTop = projectPoint(b.x, 2.75, b.z);
+    const pTip = projectPoint(b.x - b.side * 0.72, 2.65, b.z);
+    if (!pBase || !pTop || !pTip) return;
+    const fade = 1 - smoothstep(22, Z_FAR, pBase.dz);
+    if (fade <= 0.02) return;
+
+    ctx.save();
+    ctx.globalAlpha = fade;
+    // Pole & arm
+    ctx.strokeStyle = '#573d3d';
+    ctx.lineWidth = Math.max(1.5, pBase.scale * 0.065);
+    ctx.beginPath();
+    ctx.moveTo(pBase.x, pBase.y);
+    ctx.lineTo(pTop.x, pTop.y);
+    ctx.lineTo(pTip.x, pTip.y);
+    ctx.stroke();
+
+    // Swaying cloth banner (visual icon only, zero text!)
+    const bw = Math.abs(pTip.x - pTop.x) * 0.72;
+    const bh = pBase.scale * 0.78;
+    const sway = Math.sin(state.time * 2.4 + b.z) * bw * 0.08;
+    const bx = (pTop.x + pTip.x) * 0.5;
+    const by = pTop.y + pBase.scale * 0.05;
+    const colors = ['#e86e56', '#f2b84b', '#6688b8', '#e5886e'];
+    ctx.fillStyle = colors[b.icon % colors.length];
+    ctx.beginPath();
+    ctx.moveTo(bx - bw * 0.5, by);
+    ctx.lineTo(bx + bw * 0.5, by);
+    ctx.lineTo(bx + bw * 0.5 + sway, by + bh);
+    ctx.lineTo(bx + sway, by + bh * 0.85);
+    ctx.lineTo(bx - bw * 0.5 + sway, by + bh);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cute cream circle emblem on banner
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath();
+    ctx.arc(bx + sway * 0.4, by + bh * 0.42, Math.max(2, bw * 0.24), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // ============================================================
+  // 12. SPRITE RENDERING WITH PERSPECTIVE SCALING & FALLBACKS
+  // ============================================================
+  function drawFallbackShape(key, x, y, w, h) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (key === 'house' || key === 'shop') {
+      ctx.fillStyle = key === 'shop' ? '#e6c8a2' : '#f2dfc0';
+      ctx.fillRect(-w * 0.46, -h * 0.82, w * 0.92, h * 0.82);
+      ctx.fillStyle = key === 'shop' ? '#d45a46' : '#c05e3c';
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.52, -h * 0.78);
+      ctx.lineTo(0, -h);
+      ctx.lineTo(w * 0.52, -h * 0.78);
+      ctx.closePath();
+      ctx.fill();
+    } else if (key === 'vending') {
+      ctx.fillStyle = '#f5eee0';
+      ctx.fillRect(-w * 0.45, -h, w * 0.9, h);
+      ctx.fillStyle = '#e05b46';
+      ctx.fillRect(-w * 0.45, -h * 0.35, w * 0.9, h * 0.35);
+    } else if (key === 'trash_bin') {
+      ctx.fillStyle = '#5d738a';
+      ctx.fillRect(-w * 0.46, -h * 0.85, w * 0.92, h * 0.85);
+      ctx.fillStyle = '#3c4c63';
+      ctx.fillRect(-w * 0.5, -h, w, h * 0.22);
+    } else if (key === 'utility_pole') {
+      ctx.fillStyle = '#9b968e';
+      ctx.fillRect(-w * 0.14, -h, w * 0.28, h);
+      ctx.fillRect(-w * 0.48, -h * 0.92, w * 0.96, h * 0.05);
+    } else if (key === 'home_gate') {
+      ctx.fillStyle = '#b86e52';
+      ctx.fillRect(-w * 0.48, -h * 0.72, w * 0.96, h * 0.72);
+      ctx.fillStyle = '#c45b3b';
+      ctx.fillRect(-w * 0.36, -h, w * 0.72, h * 0.28);
+    } else {
+      // Character fallback silhouette
+      const isFriend = key.indexOf('friend') === 0;
+      ctx.fillStyle = isFriend ? '#e05c4d' : '#e6ae45';
+      ctx.beginPath();
+      ctx.ellipse(0, -h * 0.55, w * 0.32, h * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = isFriend ? '#6e4934' : '#2a344c';
+      ctx.beginPath();
+      ctx.arc(0, -h * 0.84, w * 0.26, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawProjectedSprite(item) {
+    const p = projectPoint(item.wx, item.wy || 0, item.wz);
+    if (!p) return null;
+    const sp = sprites[item.sprite];
+
+    // Aspect-preserved screen sizing scaled by perspective factor
+    let drawH = item.h * p.scale * (item.extraScale || 1);
+    let drawW = item.w * p.scale * (item.extraScale || 1);
+    if (sp && sp.loaded && sp.img.naturalHeight > 0) {
+      const aspect = sp.img.naturalWidth / sp.img.naturalHeight;
+      drawW = drawH * aspect;
+    }
+
+    // Distance atmospheric fade (far silhouettes soften gently into sunset mist)
+    const fade = item.noFade ? 1 : (1 - smoothstep(23, Z_FAR, p.dz));
+    if (fade <= 0.02) return p;
+
+    ctx.save();
+    ctx.globalAlpha = fade * (item.alpha !== undefined ? item.alpha : 1);
+
+    // Contact shadow on ground plane
+    if (!item.noShadow) {
+      const shW = drawW * (item.shadowScale || 0.42);
+      const shH = Math.max(3, drawW * 0.11);
+      ctx.fillStyle = `rgba(38, 22, 42, ${0.28 * fade})`;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + shH * 0.15, shW, shH, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Glowing hiding-spot ring behind approachable foreground covers
+    if (item.coverGlow && item.coverGlow > 0.03) {
+      const pulse = 0.86 + 0.14 * Math.sin(state.time * 5.2);
+      const gx = p.x;
+      const gy = p.y - drawH * 0.04;
+      const grx = drawW * 0.62 * pulse;
+      const gry = Math.max(8, drawW * 0.18 * pulse);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 240, 178, ${item.coverGlow * 0.85})`;
+      ctx.fillStyle = `rgba(255, 226, 138, ${item.coverGlow * 0.22})`;
+      ctx.lineWidth = Math.max(2, p.scale * 0.04);
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, grx, gry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Subtle walking bob & lean transform
+    ctx.translate(p.x, p.y + (item.bobY || 0));
+    if (item.tilt) ctx.rotate(item.tilt);
+    if (item.flip) ctx.scale(-1, 1);
+
+    if (sp && sp.loaded) {
+      ctx.drawImage(sp.img, -drawW * 0.5, -drawH, drawW, drawH);
+    } else {
+      drawFallbackShape(item.sprite, 0, 0, drawW, drawH);
+    }
+    ctx.restore();
+
+    // Optional warm glow around Home Gate porch lantern
+    if (item.sprite === 'home_gate') {
+      const lanternX = p.x + drawW * 0.24;
+      const lanternY = p.y - drawH * 0.45;
+      const lgR = drawW * (0.32 + state.homeGlow * 0.4);
+      const lg = ctx.createRadialGradient(lanternX, lanternY, 2, lanternX, lanternY, lgR);
+      lg.addColorStop(0, `rgba(255, 232, 152, ${0.72 + state.homeGlow * 0.25})`);
+      lg.addColorStop(0.45, `rgba(255, 190, 96, ${0.26 + state.homeGlow * 0.2})`);
+      lg.addColorStop(1, 'rgba(255, 175, 88, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(lanternX, lanternY, lgR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle streetlamp halo on evening utility poles
+    if (item.lampLit && item.sprite === 'utility_pole') {
+      const lx = p.x + (item.flip ? -drawW * 0.25 : drawW * 0.25);
+      const ly = p.y - drawH * 0.56;
+      const lr = drawW * 0.85;
+      const lg = ctx.createRadialGradient(lx, ly, 1, lx, ly, lr);
+      lg.addColorStop(0, `rgba(255, 234, 156, ${0.65 * fade})`);
+      lg.addColorStop(1, 'rgba(255, 200, 108, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Floating wordless cue chevron over glowing cover during warn/first-hide
+    if (item.coverGlow && item.coverGlow > 0.3 && state.activeCover !== item.coverRef) {
+      const cy = p.y - drawH - 12 - Math.sin(state.time * 6.0) * 6;
+      const cs = Math.max(8, Math.min(18, drawW * 0.14));
+      ctx.save();
+      ctx.translate(p.x, cy);
+      ctx.fillStyle = `rgba(255, 245, 204, ${item.coverGlow * 0.92})`;
+      ctx.strokeStyle = `rgba(92, 56, 44, ${item.coverGlow * 0.8})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-cs, -cs * 0.55);
+      ctx.lineTo(cs, -cs * 0.55);
+      ctx.lineTo(0, cs * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    return { ...p, drawW, drawH };
+  }
+
+  // ============================================================
+  // 13. FRIEND GAZE CONE, EMOTE CUES, SWEAT DROPS & PARTICLES
+  // ============================================================
+  function drawSightCone() {
+    if (state.friendState !== 'warn' && state.friendState !== 'look') return;
+    const isLook = state.friendState === 'look';
+    const fz = state.friendZ;
+    const nearZ = state.activeCover && state.hiding
+      ? Math.max(state.activeCover.z + 0.15, state.cameraZ + 0.9)
+      : state.cameraZ + 1.0;
+
+    const pOrigin = projectPoint(state.friendX, 0.04, fz);
+    const pNearL = projectPoint(state.friendX - 1.55, 0.04, nearZ);
+    const pNearR = projectPoint(state.friendX + 1.55, 0.04, nearZ);
+    if (!pOrigin || !pNearL || !pNearR) return;
+
+    ctx.save();
+    const grad = ctx.createLinearGradient(pOrigin.x, pOrigin.y, (pNearL.x + pNearR.x) * 0.5, pNearL.y);
+    if (isLook) {
+      const col = state.spottedThisLook ? '255, 138, 130' : '255, 224, 136';
+      grad.addColorStop(0, `rgba(${col}, 0.36)`);
+      grad.addColorStop(1, `rgba(${col}, 0.06)`);
+    } else {
+      grad.addColorStop(0, 'rgba(255, 232, 168, 0.16)');
+      grad.addColorStop(1, 'rgba(255, 232, 168, 0.0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(pOrigin.x, pOrigin.y);
+    ctx.lineTo(pNearL.x, pNearL.y);
+    ctx.lineTo(pNearR.x, pNearR.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFriendEmote(fp) {
+    if (!fp) return;
+    const ex = fp.x;
+    const ey = fp.y - fp.drawH - 12;
+
+    // Intro goodbye hand-wave arcs (pure visual!)
+    if (state.phase === 'intro' || (state.friendState === 'branch_off' && fp.dz < 22)) {
+      const wave = Math.sin(state.time * 12) * 0.25;
+      ctx.save();
+      ctx.translate(fp.x + fp.drawW * 0.42, fp.y - fp.drawH * 0.72);
+      ctx.rotate(wave);
+      ctx.strokeStyle = 'rgba(255, 245, 222, 0.9)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      for (let r = 1; r <= 2; r++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 8 + r * 7, -0.9, 0.4);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Warn telegraph: pulsing ripple + cute curved question arc (no text!)
+    if (state.friendState === 'warn') {
+      const pulse = 0.75 + 0.25 * Math.sin(state.time * 18);
+      ctx.save();
+      ctx.translate(ex, ey);
+      // Warm amber attention halo
+      ctx.strokeStyle = `rgba(255, 236, 152, ${0.9 * pulse})`;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12 + (1 - pulse) * 14, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Cute exclamation-like musical spark dot + teardrop curve (pure icon)
+      ctx.fillStyle = '#fff5cc';
+      ctx.strokeStyle = '#704238';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, -4, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Little directional look-back curved arrow icon
+      ctx.strokeStyle = '#d45a46';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, -4, 4, 0.3, Math.PI * 1.45);
+      ctx.stroke();
+      ctx.restore();
+    } else if (state.friendState === 'look') {
+      // Looking back: eye-sparkle or awkward blush "..." dots
+      ctx.save();
+      ctx.translate(ex, ey - 4);
+      if (state.spottedThisLook) {
+        // 3 cute awkward dots bubble
+        ctx.fillStyle = 'rgba(255, 248, 238, 0.92)';
+        ctx.strokeStyle = '#784840';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 22, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#6c7ba8';
+        for (let d = -1; d <= 1; d++) {
+          ctx.beginPath();
+          ctx.arc(d * 8, 0, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // Scanning curious rings
+        const ring = (state.time * 1.8) % 1;
+        ctx.strokeStyle = `rgba(255, 244, 198, ${(1 - ring) * 0.85})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7 + ring * 18, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSweatDropIcon(x, y, size, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha !== undefined ? alpha : 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -size);
+    ctx.bezierCurveTo(size * 0.72, -size * 0.12, size * 0.82, size * 0.85, 0, size * 0.85);
+    ctx.bezierCurveTo(-size * 0.82, size * 0.85, -size * 0.72, -size * 0.12, 0, -size);
+    ctx.closePath();
+
+    const g = ctx.createLinearGradient(-size * 0.3, -size, size * 0.4, size * 0.8);
+    g.addColorStop(0, '#eef9ff');
+    g.addColorStop(0.45, '#8fd3ff');
+    g.addColorStop(1, '#4f9be0');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = '#2d4b73';
+    ctx.lineWidth = Math.max(1.4, size * 0.14);
+    ctx.stroke();
+
+    // Glossy specular highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.beginPath();
+    ctx.ellipse(-size * 0.22, size * 0.08, size * 0.16, size * 0.32, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawStarIcon(x, y, r, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha !== undefined ? alpha : 1;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * Math.PI) / 4 - Math.PI / 2;
+      const rad = i % 2 === 0 ? r : r * 0.42;
+      const px = Math.cos(ang) * rad;
+      const py = Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffe588';
+    ctx.strokeStyle = '#8a5230';
+    ctx.lineWidth = Math.max(1.2, r * 0.14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPlayerAuraAndSweats(pp) {
+    if (!pp) return;
+    const headX = pp.x;
+    const headY = pp.y - pp.drawH * 0.82;
+
+    // Shy blush glow when recently spotted
+    if (state.blushAmount > 0.05) {
+      const bg = ctx.createRadialGradient(headX, headY, 2, headX, headY, pp.drawW * 0.55);
+      bg.addColorStop(0, `rgba(255, 128, 128, ${state.blushAmount * 0.38})`);
+      bg.addColorStop(1, 'rgba(255, 128, 128, 0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(headX, headY, pp.drawW * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Persistent accumulated awkward sweat drops floating around player's head!
+    for (let i = 0; i < state.orbitSweats.length; i++) {
+      const sw = state.orbitSweats[i];
+      const radX = pp.drawW * (0.44 + (i % 2) * 0.16);
+      const radY = pp.drawH * 0.22;
+      const sx = headX + Math.cos(sw.angle + Math.sin(state.time * 1.4 + i) * 0.12) * radX;
+      const sy = headY + Math.sin(sw.angle) * radY + Math.sin(state.time * 3.6 + sw.bobPhase) * 5;
+      drawSweatDropIcon(sx, sy, 8.5 * sw.scale, 0.94);
+    }
+
+    // Subtle warm tailwind streaks when Stealth Chain tailwind is active
+    if (state.tailwindTimer > 0 && !state.hiding) {
+      const twA = Math.min(1, state.tailwindTimer * 0.6) * 0.55;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 240, 186, ${twA})`;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const off = ((state.time * 1.8 + i * 0.33) % 1);
+        const ly = pp.y - pp.drawH * (0.25 + i * 0.22);
+        const lx = pp.x + (i === 1 ? 1 : -1) * (pp.drawW * 0.52 + off * 22);
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.quadraticCurveTo(lx + (i === 1 ? 12 : -12), ly - 6, lx + (i === 1 ? 26 : -26), ly - 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawParticlesAndPopups() {
+    // Orbiting relief fireflies (Accumulator 2 world presence!)
+    for (let i = 0; i < state.fireflies.length; i++) {
+      const f = state.fireflies[i];
+      const p = projectPoint(f.wx, f.wy, f.wz);
+      if (!p) continue;
+      const pulse = 0.68 + 0.32 * Math.sin(state.time * 5.4 + f.phase);
+      const r = Math.max(3, Math.min(12, p.scale * 0.065 * pulse));
+      const g = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, r * 2.8);
+      g.addColorStop(0, 'rgba(255, 248, 198, 0.95)');
+      g.addColorStop(0.45, 'rgba(255, 214, 112, 0.52)');
+      g.addColorStop(1, 'rgba(255, 198, 92, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r * 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dynamic particles
+    for (let i = 0; i < state.particles.length; i++) {
+      const pt = state.particles[i];
+      const p = projectPoint(pt.wx, pt.wy, pt.wz);
+      if (!p) continue;
+      const t = pt.life / pt.maxLife;
+      const alpha = Math.sin(t * Math.PI);
+      if (pt.kind === 'mote') {
+        ctx.fillStyle = `rgba(255, 236, 188, ${alpha * 0.42})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(1.5, pt.size * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pt.kind === 'sweat') {
+        drawSweatDropIcon(p.x, p.y, pt.size * (1 - t * 0.35), alpha * 0.95);
+      } else if (pt.kind === 'star') {
+        drawStarIcon(p.x, p.y, pt.size * (1 - t * 0.25), alpha);
+      } else if (pt.kind === 'petal') {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(state.time * 3 + i);
+        ctx.fillStyle = `rgba(255, 216, 196, ${alpha * 0.85})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, pt.size * 0.75, pt.size * 0.38, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Wordless popups (giant relief star burst / giant awkward sweat pop)
+    for (let i = 0; i < state.popups.length; i++) {
+      const pop = state.popups[i];
+      const p = projectPoint(pop.wx, pop.wy, pop.wz);
+      if (!p) continue;
+      const t = pop.life / pop.maxLife;
+      const alpha = 1 - smoothstep(0.65, 1.0, t);
+      const scalePop = 0.65 + Math.sin(Math.min(1, t * 2.5) * Math.PI * 0.5) * 0.55;
+      if (pop.kind === 'sweat_big') {
+        drawSweatDropIcon(p.x + 28, p.y, 17 * scalePop, alpha);
+      } else if (pop.kind === 'relief') {
+        const count = Math.min(pop.chain || 1, 4);
+        for (let k = 0; k < count; k++) {
+          const ox = (k - (count - 1) * 0.5) * 24;
+          const oy = -Math.abs(k - (count - 1) * 0.5) * 6;
+          drawStarIcon(p.x + ox, p.y + oy, 12.5 * scalePop, alpha);
+        }
+      }
+    }
+  }
+
+  // ============================================================
+  // 14. UNIFIED PAINTER'S ALGORITHM RENDER QUEUE (Z-SORTED)
+  // ============================================================
+  function buildAndDrawWorld() {
+    const queue = [];
+
+    // Roadside buildings
+    for (let i = 0; i < world.buildings.length; i++) {
+      const b = world.buildings[i];
+      const dz = b.z - state.cameraZ;
+      if (dz < Z_NEAR || dz > Z_FAR) continue;
+      queue.push({
+        sortZ: b.z,
+        type: 'sprite',
+        sprite: b.sprite,
+        wx: b.x,
+        wz: b.z,
+        w: b.w,
+        h: b.h,
+        flip: b.flip,
+        shadowScale: 0.48
+      });
+    }
+
+    // Background roadside utility poles
+    for (let i = 0; i < world.poles.length; i++) {
+      const pl = world.poles[i];
+      const dz = pl.z - state.cameraZ;
+      if (dz < Z_NEAR || dz > Z_FAR) continue;
+      queue.push({
+        sortZ: pl.z,
+        type: 'sprite',
+        sprite: 'utility_pole',
+        wx: pl.x,
+        wz: pl.z,
+        w: pl.w,
+        h: pl.h,
+        flip: pl.side < 0,
+        lampLit: pl.lampLit,
+        shadowScale: 0.25
+      });
+    }
+
+    // Shotengai archway at Stage 2 entrance
+    if (STAGE_1_END - state.cameraZ > Z_NEAR && STAGE_1_END - state.cameraZ < Z_FAR) {
+      queue.push({ sortZ: STAGE_1_END, type: 'arch', wz: STAGE_1_END });
+    }
+
+    // Shotengai banners
+    for (let i = 0; i < world.banners.length; i++) {
+      const bn = world.banners[i];
+      const dz = bn.z - state.cameraZ;
+      if (dz < Z_NEAR || dz > Z_FAR) continue;
+      queue.push({ sortZ: bn.z, type: 'banner', ref: bn });
+    }
+
+    // Hero Home Gate at the end of Stage 3
+    if (HOME_GATE_Z - state.cameraZ > Z_NEAR && HOME_GATE_Z - state.cameraZ < Z_FAR + 6) {
+      queue.push({
+        sortZ: HOME_GATE_Z,
+        type: 'sprite',
+        sprite: 'home_gate',
+        wx: 0,
+        wz: HOME_GATE_Z,
+        w: 4.5,
+        h: 3.35,
+        noFade: true,
+        shadowScale: 0.52
+      });
+    }
+
+    // Interactive foreground hiding covers (vending machine, trash bin, utility pole)
+    for (let i = 0; i < world.covers.length; i++) {
+      const c = world.covers[i];
+      const dz = c.z - state.cameraZ;
+      if (dz < 0.35 || dz > Z_FAR) continue;
+
+      const isActive = (c === state.activeCover && state.hiding);
+      // Key visual signature: foreground hiding cover scales generously & layers cleanly
+      // IN FRONT of the crouching player so the kid visibly peeks from behind cover!
+      const fgBoost = 1 + (1 - smoothstep(1.2, 5.2, dz)) * 0.18 + (isActive ? 0.12 : 0);
+      const sortZ = isActive ? (state.playerZ - 0.18) : c.z;
+      queue.push({
+        sortZ,
+        type: 'sprite',
+        sprite: c.kind,
+        wx: c.x,
+        wz: c.z,
+        w: c.w,
+        h: c.h,
+        extraScale: fgBoost,
+        flip: c.kind === 'utility_pole' && c.side < 0,
+        lampLit: c.kind === 'utility_pole' && c.z > 62,
+        coverGlow: c.glow,
+        coverRef: c,
+        shadowScale: c.kind === 'utility_pole' ? 0.28 : 0.48
+      });
+    }
+
+    // Friend character ahead
+    const friendDz = state.friendZ - state.cameraZ;
+    if (friendDz > Z_NEAR && friendDz < Z_FAR) {
+      const fLook = state.friendLookBlend > 0.45;
+      const fBob = fLook ? 0 : -Math.abs(Math.sin(state.friendWalkPhase)) * 7;
+      const fTilt = fLook ? Math.sin(state.time * 4) * 0.03 : Math.sin(state.friendWalkPhase) * 0.035;
+      queue.push({
+        sortZ: state.friendZ,
+        type: 'friend',
+        sprite: fLook ? 'friend_lookback' : 'friend_walk',
+        wx: state.friendX,
+        wz: state.friendZ,
+        w: 0.78,
+        h: 1.48,
+        bobY: fBob,
+        tilt: fTilt,
+        shadowScale: 0.36
+      });
+    }
+
+    // Player character in foreground
+    const isCrouching = state.hideBlend > 0.4;
+    // Slight sideways peek offset when hidden behind active cover so you see our shy kid peeking!
+    const peekShift = (state.activeCover && isCrouching) ? (-state.activeCover.side * 0.24) : 0;
+    const pBob = isCrouching
+      ? Math.sin(state.time * 5.2) * 1.6
+      : (state.awkwardPauseTimer > 0 ? Math.sin(state.time * 24) * 2.5 : -Math.abs(Math.sin(state.walkPhase)) * 7.5);
+    const pTilt = isCrouching
+      ? (state.activeCover ? -state.activeCover.side * 0.05 : 0)
+      : Math.sin(state.walkPhase) * 0.035;
+
+    queue.push({
+      sortZ: state.playerZ,
+      type: 'player',
+      sprite: isCrouching ? 'player_hide' : 'player_walk',
+      wx: state.playerX + peekShift,
+      wz: state.playerZ,
+      w: isCrouching ? 0.84 : 0.74,
+      h: isCrouching ? 1.12 : 1.48,
+      bobY: pBob,
+      tilt: pTilt,
+      flip: state.activeCover && isCrouching && state.activeCover.side > 0,
+      noFade: true,
+      shadowScale: 0.38
+    });
+
+    // Strict back-to-front painter's sort
+    queue.sort((a, b) => b.sortZ - a.sortZ);
+
+    let friendProj = null;
+    let playerProj = null;
+
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      if (item.type === 'arch') {
+        drawShotengaiArch(item.wz);
+      } else if (item.type === 'banner') {
+        drawShotengaiBanner(item.ref);
+      } else if (item.type === 'friend') {
+        friendProj = drawProjectedSprite(item);
+      } else if (item.type === 'player') {
+        playerProj = drawProjectedSprite(item);
+      } else {
+        drawProjectedSprite(item);
+      }
+    }
+
+    // Overlays anchored to characters (always legible above cover edges)
+    drawFriendEmote(friendProj);
+    drawPlayerAuraAndSweats(playerProj);
+  }
+
+  // ============================================================
+  // 15. FIXED UI (STRICTLY MAX 2 ICON-ONLY ELEMENTS, ZERO TEXT!)
+  // ============================================================
+  function drawRoundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawMiniHouseIcon(x, y, s, lit) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = lit ? '#ffe79e' : '#f2d9c2';
+    ctx.fillRect(-s * 0.52, -s * 0.1, s * 1.04, s * 0.72);
+    ctx.fillStyle = lit ? '#e06246' : '#c0654a';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.72, -s * 0.06);
+    ctx.lineTo(0, -s * 0.72);
+    ctx.lineTo(s * 0.72, -s * 0.06);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = lit ? '#ffbe4d' : '#855846';
+    ctx.fillRect(-s * 0.18, s * 0.18, s * 0.36, s * 0.42);
+    ctx.restore();
+  }
+
+  function drawMiniAwningIcon(x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = '#f5e1c8';
+    ctx.fillRect(-s * 0.56, -s * 0.18, s * 1.12, s * 0.76);
+    for (let i = -2; i <= 2; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#de5e49' : '#fff0d6';
+      ctx.fillRect(i * s * 0.24 - s * 0.12, -s * 0.52, s * 0.24, s * 0.42);
+    }
+    ctx.restore();
+  }
+
+  function drawHud() {
+    const pad = Math.max(14, Math.min(viewW, viewH) * 0.025);
+
+    // --- FIXED UI #1: Minimalist Route Ribbon (Top-Left, Zero Text / Zero Digits) ---
+    const barW = Math.min(270, viewW * 0.32);
+    const barH = 42;
+    const bx = pad;
+    const by = pad;
+
+    ctx.save();
+    drawRoundRect(bx, by, barW, barH, 21);
+    ctx.fillStyle = 'rgba(42, 28, 48, 0.48)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 232, 198, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const lineX0 = bx + 26;
+    const lineX1 = bx + barW - 28;
+    const lineY = by + barH * 0.52;
+    const progPlayer = clamp(state.cameraZ / TOTAL_DIST, 0, 1);
+    const progFriend = clamp((state.friendZ - PLAYER_Z_OFFSET) / TOTAL_DIST, 0, 1);
+
+    // Track
+    ctx.strokeStyle = 'rgba(255, 234, 206, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(lineX0, lineY);
+    ctx.lineTo(lineX1, lineY);
+    ctx.stroke();
+
+    // Lit progress fill
+    ctx.strokeStyle = '#ffd384';
+    ctx.beginPath();
+    ctx.moveTo(lineX0, lineY);
+    ctx.lineTo(lerp(lineX0, lineX1, progPlayer), lineY);
+    ctx.stroke();
+
+    // Stage milestone markers (Suburb -> Shotengai -> Home)
+    const s1X = lerp(lineX0, lineX1, STAGE_1_END / TOTAL_DIST);
+    const s2X = lerp(lineX0, lineX1, STAGE_2_END / TOTAL_DIST);
+    drawMiniAwningIcon((s1X + s2X) * 0.5, lineY - 1, 9.5);
+    drawMiniHouseIcon(lineX1 + 6, lineY - 1, 12, state.phase === 'arrived' || progPlayer > 0.85);
+
+    // Stage divider dots
+    ctx.fillStyle = 'rgba(255, 234, 206, 0.65)';
+    ctx.beginPath();
+    ctx.arc(s1X, lineY, 3, 0, Math.PI * 2);
+    ctx.arc(s2X, lineY, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Friend dot (coral-red randoseru) & Player dot (mustard-yellow randoseru)
+    const fx = lerp(lineX0, lineX1, progFriend);
+    const px = lerp(lineX0, lineX1, progPlayer);
+    ctx.fillStyle = '#eb5e4f';
+    ctx.strokeStyle = '#fff5e4';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(fx, lineY, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f2be49';
+    ctx.beginPath();
+    ctx.arc(px, lineY, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // --- FIXED UI #2: Accumulator Tray (Top-Right: Relief Stars + Awkward Sweat Drops) ---
+    const maxIcons = 8;
+    const shownStars = Math.min(state.escapeCount, maxIcons);
+    const shownSweats = Math.min(state.sweatCount, maxIcons);
+    const trayCols = Math.max(3, Math.max(shownStars, shownSweats));
+    const trayW = 24 + trayCols * 20;
+    const trayH = 54;
+    const tx = viewW - pad - trayW;
+    const ty = pad;
+
+    ctx.save();
+    drawRoundRect(tx, ty, trayW, trayH, 18);
+    ctx.fillStyle = 'rgba(42, 28, 48, 0.48)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 232, 198, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Row 1: Calm-Escape Golden Stars (Accumulator 2)
+    for (let i = 0; i < Math.max(3, shownStars); i++) {
+      const ix = tx + 20 + i * 20;
+      const iy = ty + 16;
+      if (i < shownStars) {
+        const pulse = (i === shownStars - 1 && state.tailwindTimer > 2.2) ? 1.25 : 1.0;
+        drawStarIcon(ix, iy, 7.2 * pulse, 1);
+      } else {
+        drawStarIcon(ix, iy, 5.4, 0.22);
+      }
+    }
+
+    // Row 2: Awkward Sweat Drops (Accumulator 1)
+    for (let i = 0; i < Math.max(3, shownSweats); i++) {
+      const ix = tx + 20 + i * 20;
+      const iy = ty + 38;
+      if (i < shownSweats) {
+        const pop = (i === shownSweats - 1 && state.lookSpottedFeedback > 0.5) ? 1.28 : 1.0;
+        drawSweatDropIcon(ix, iy, 6.8 * pop, 1);
+      } else {
+        drawSweatDropIcon(ix, iy, 5.2, 0.2);
+      }
+    }
+    ctx.restore();
+  }
+
+  // ============================================================
+  // 16. WORDLESS FIRST-TOUCH AFFORDANCE & ARRIVAL BLOOM
+  // ============================================================
+  function drawWordlessAffordance() {
+    // Only shown briefly before the user's very first hide when the first cover is near
+    if (state.hasHiddenOnce || state.phase !== 'play') return;
+    const near = findBestCover(0);
+    if (!near || near.z - state.playerZ > 4.2) return;
+    const p = projectPoint(near.x, 0.9, near.z);
+    if (!p) return;
+
+    const ring = (state.time * 1.15) % 1;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 246, 214, ${(1 - ring) * 0.85})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 16 + ring * 34, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 248, 224, 0.85)';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawArrivalOverlay() {
+    if (state.phase !== 'arrived') return;
+    const t = smoothstep(0, 1.1, state.arrivedTimer);
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.34;
+
+    ctx.save();
+    // Warm welcoming golden vignette
+    const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(viewW, viewH) * 0.55);
+    g.addColorStop(0, `rgba(255, 232, 160, ${t * 0.34})`);
+    g.addColorStop(1, 'rgba(255, 198, 120, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Floating cozy home badge (100% visual icons, zero text!)
+    const cardW = 224;
+    const cardH = 128;
+    ctx.globalAlpha = t;
+    drawRoundRect(cx - cardW * 0.5, cy - cardH * 0.5, cardW, cardH, 28);
+    ctx.fillStyle = 'rgba(46, 30, 52, 0.68)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 232, 178, 0.72)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Glowing home icon at top of badge
+    drawMiniHouseIcon(cx, cy - 30, 22, true);
+
+    // Summary row of earned golden escape stars
+    const stars = Math.min(state.escapeCount, 7);
+    for (let i = 0; i < stars; i++) {
+      const sx = cx + (i - (stars - 1) * 0.5) * 24;
+      drawStarIcon(sx, cy + 8, 9.5, 1);
+    }
+
+    // Summary row of accumulated awkward sweat drops
+    const sweats = Math.min(state.sweatCount, 7);
+    for (let i = 0; i < sweats; i++) {
+      const sx = cx + (i - (sweats - 1) * 0.5) * 24;
+      drawSweatDropIcon(sx, cy + 36, 8.5, 1);
+    }
+
+    // Subtle pulsing replay circular arrow icon below badge (zero text!)
+    if (state.arrivedTimer > 1.35) {
+      const rp = 0.72 + 0.28 * Math.sin(state.time * 4);
+      const ry = cy + cardH * 0.5 + 34;
+      ctx.globalAlpha = rp;
+      ctx.fillStyle = 'rgba(255, 238, 198, 0.9)';
+      ctx.beginPath();
+      ctx.arc(cx, ry, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#5c3b38';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, ry, 9, -0.4, Math.PI * 1.4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx + 9, ry - 9);
+      ctx.lineTo(cx + 9, ry - 2);
+      ctx.lineTo(cx + 2, ry - 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ============================================================
+  // 17. MAIN RENDER & ANIMATION LOOP
+  // ============================================================
+  function render() {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    const pal = getBlendedPalette();
+    const horiz = computeHorizon();
+
+    // 1. Multi-layer parallax sky, sun, clouds & distant silhouettes
+    drawSkyAndParallax(pal, horiz);
+
+    // 2. Perspective-projected curved road & sidewalk slices
+    drawPerspectiveRoad(pal, horiz);
+
+    // 3. Friend look-back sight cone projected onto road plane
+    drawSightCone();
+
+    // 4. Overhead catenary power lines between projected poles
+    drawCatenaryWires();
+
+    // 5. Z-sorted buildings, poles, covers, friend & player via perspective projection
+    buildAndDrawWorld();
+
+    // 6. World particles, fireflies & wordless popups
+    drawParticlesAndPopups();
+
+    // 7. Gentle warm sunset bloom on stage transition
+    if (state.stageFlash > 0.01) {
+      ctx.fillStyle = `rgba(255, 224, 168, ${state.stageFlash * 0.24})`;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+
+    // 8. Wordless first-hide touch hint & arrival celebration
+    drawWordlessAffordance();
+    drawArrivalOverlay();
+
+    // 9. Strictly 2 fixed icon-only HUD elements
+    drawHud();
+
+    ctx.restore();
+  }
+
+  let lastTs = performance.now();
+  function loop(ts) {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
