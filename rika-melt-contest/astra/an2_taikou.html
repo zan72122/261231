@@ -1,0 +1,301 @@
+<!doctype html>
+<!-- 対抗　熱を受け取ると粒の動きが大きくなり、規則的な並びがほどけて流れる。
+虫めがねの中で、つながっていたいちご色の粒が揺れ、離れ、お皿に沿って動く。 -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title></title>
+<style>
+*{margin:0}
+html,body{height:100%;overflow:hidden;background:#FFE0B5}
+body{display:grid;place-items:center}
+svg{display:block;grid-area:1/1;width:min(100vw,177.777778vh);height:min(100vh,56.25vw);overflow:hidden}
+</style>
+</head>
+<body>
+<svg viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<defs>
+<g id="sprig"><path fill="#07866C" d="M0 0Q-68-135-14-139Q28-141 0 0M0 0Q12-112 57-94Q90-73 0 0M0 0Q-81-26-69-69Q-48-105 0 0"/>
+<path fill="#23B786" d="M0 0Q-89 2-81-36Q-73-64 0 0M0 0Q46-68 79-44Q103-15 0 0M0 0Q-22-81 7-86Q35-87 0 0"/></g><path id="cloud" d="M-82 0C-117 0-115-49-74-44C-65-69-46-78-20-71C-2-111 58-97 59-49C103-61 120 0 83 0Z"/><g id="berry"><path fill="#F03653" d="M0-27Q-54-31-40 5Q-21 46 0 48Q21 46 40 5Q54-31 0-27"/>
+<path fill="#12895A" d="M0-31Q-19-53-38-37Q-31-25-18-25Q-34-21-36-10Q-15-9-5-19Q-5-7 3-2Q15-9 12-22Q21-10 38-16Q33-30 19-30Q32-35 32-44Q10-47 0-31"/>
+<g fill="#FFCE8A"><ellipse cx="-24" cy="0" rx="3" ry="5"/><ellipse cx="24" cy="0" rx="3" ry="5"/><ellipse cy="26" rx="3" ry="5"/><ellipse cx="-11" cy="11" rx="3" ry="5"/><ellipse cx="11" cy="11" rx="3" ry="5"/></g></g><g id="sun"><g fill="#FFAE23"><ellipse cy="-60" rx="21" ry="23" transform="rotate(0.0)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(25.71)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(51.43)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(77.14)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(102.86)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(128.57)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(154.29)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(180.0)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(205.71)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(231.43)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(257.14)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(282.86)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(308.57)"/><ellipse cy="-60" rx="21" ry="23" transform="rotate(334.29)"/></g><circle r="65" fill="#FFDC4D"/></g>
+<clipPath id="round"><circle r="184"/></clipPath>
+<clipPath id="reveal"><circle id="focusCircle"/></clipPath>
+<clipPath id="window"><rect x="38" y="28" width="879" height="311" rx="65"/></clipPath>
+<path id="strawberryIce" d="M-150 3C-150-107-78-165 2-165C104-165 150-87 150 0Q178 40 128 45Q103 60 78 40Q49 65 25 41Q-12 64-39 42Q-86 63-104 38Q-170 53-150 3Z"/>
+
+</defs>
+
+<g id="counter">
+<rect width="960" height="540" fill="#FFE0B5"/>
+<rect x="18" y="9" width="919" height="351" rx="85" fill="#FFF8DB"/>
+<g clip-path="url(#window)">
+<rect width="960" height="351" fill="#AFE7F4"/>
+<g fill="#F7FFFF"><use href="#cloud" transform="translate(109 165) rotate(0) scale(0.87)"/><use href="#cloud" transform="translate(893 160) rotate(0) scale(0.9)"/></g>
+<use href="#sun" transform="translate(572 133) rotate(0) scale(0.76)"/>
+<path fill="#68CFC1" d="M0 282Q107 175 193 260Q294 172 404 281Q545 167 657 259Q791 137 960 245V369H0Z"/>
+<path fill="#2CB594" d="M0 298Q21 221 118 272Q178 220 240 301Q341 262 390 305Q472 240 555 300Q616 221 722 280Q809 203 868 283Q912 233 960 249V355H0Z"/>
+<path fill="#FFF8DB" d="M171 0H191V359H171ZM677 0H697V355H677Z"/>
+</g>
+<rect x="0" y="342" width="960" height="25" rx="12" fill="#ED9966"/>
+<path d="M0 0h96v36a48 33 0 0 1-96 0Z" fill="#FF8286"/><path d="M96 0h96v36a48 33 0 0 1-96 0Z" fill="#FFF4CF"/><path d="M192 0h96v36a48 33 0 0 1-96 0Z" fill="#FF8286"/><path d="M288 0h96v36a48 33 0 0 1-96 0Z" fill="#FFF4CF"/><path d="M384 0h96v36a48 33 0 0 1-96 0Z" fill="#FF8286"/><path d="M480 0h96v36a48 33 0 0 1-96 0Z" fill="#FFF4CF"/><path d="M576 0h96v36a48 33 0 0 1-96 0Z" fill="#FF8286"/><path d="M672 0h96v36a48 33 0 0 1-96 0Z" fill="#FFF4CF"/><path d="M768 0h96v36a48 33 0 0 1-96 0Z" fill="#FF8286"/><path d="M864 0h96v36a48 33 0 0 1-96 0Z" fill="#FFF4CF"/>
+<path fill="#FFBA92" d="M0 418H960V540H0Z"/>
+<path fill="#A98ADB" d="M0 399H677Q699 400 699 419V540H0Z"/>
+<path fill="#8762B8" d="M0 503H699V540H0Z"/>
+<path fill="#A98ADB" d="M-21 502a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0a30.0 24 0 0 0 60 0v-4h-720Z"/>
+<ellipse fill="#FFE39A" cx="303" cy="459" rx="282" ry="34"/>
+<g transform="translate(286 0)">
+<ellipse cy="458" rx="102" ry="16" fill="#F9FFEE"/>
+<path d="M-23 391H23V427Q23 447 85 454H-85Q-23 447-23 427Z" fill="#F9FFEE"/>
+<path d="M-179 318H179Q158 419 0 419Q-158 419-179 318Z" fill="#33ABAE"/>
+<path fill="#76E5D6" d="M-132 319H132Q100 418 0 419Q-100 418-132 319Z"/>
+<rect x="-187" width="374" y="307" height="37" rx="18" fill="#FAFFED"/>
+<g id="sundae">
+<use href="#strawberryIce" fill="#FF90AA"/>
+<path d="M-133-82Q-96-169 2-168Q88-168 128-91C125-68 105-71 98-83C88-99 72-95 72-77C74-35 32-34 33-71Q36-104 9-92C-16-77-32-110-50-86C-75-46-95-71-100-89Q-109-99-118-82Q-129-69-133-82" fill="#8E4337"/>
+<g fill="#EB466A"><circle cx="-85" cy="-26" r="11"/><circle cx="5" cy="-47" r="8"/><circle cx="87" cy="-23" r="11"/><circle cx="-37" cy="2" r="9"/></g>
+<g fill="#FFDF7A"><rect x="-86" y="-128" width="27" height="12" rx="6" transform="rotate(-28 -72 -120)"/><rect x="-19" y="-120" width="28" height="12" rx="6" transform="rotate(17 -5 -114)"/><rect x="54" y="-129" width="26" height="12" rx="6" transform="rotate(33 70 -123)"/></g>
+<use href="#berry" transform="translate(-25 -180) rotate(12) scale(1)"/>
+</g>
+<path id="spill" fill="#FF90AA"/>
+</g>
+</g>
+<g id="handle">
+<rect x="-35" y="-18" width="223" height="36" rx="18" fill="#135A76"/>
+<rect x="0" y="-22" width="113" height="44" rx="22" fill="#FFAD30"/>
+</g>
+<g id="princess">
+  <g id="bob">
+    <path fill="#743337" d="M-69 90 C-69 56 -37 35 0 35 S69 53 69 92 L69 122 C69 134 76 138 76 143 C76 153 62 162 48 161 Q38 174 22 170 H-22 Q-38 174 -48 161 C-62 162 -76 153 -76 143 C-76 138 -69 134 -69 122Z"/>
+    <path fill="#A34B31" d="M-47 152 C-69 161 -78 140 -77 137 C-66 137 -70 107 -69.9 89 L-52 74 Q-39 121 -47 152 M47 152 C69 161 78 140 77 137 C66 137 70 107 69.9 89 L52 74 Q39 121 47 152"/>
+  </g>
+  <g id="slippers">
+    <path fill="#FFE8CD" d="M-33 233 H-5 V261 H-33Z M5 233 H33 V261 H5Z"/>
+    <path fill="#BD214B" d="M-5 253 V265 Q-5 270 -11 270 H-37 Q-47 270 -46 262 C-45 255 -38 252 -33 252 Q-21 258 -5 253 M5 253 V265 Q5 270 11 270 H37 Q47 270 46 262 C45 255 38 252 33 252 Q21 258 5 253"/>
+  </g>
+  <g id="gown">
+    <path fill="#F5445D" d="M-30 144 Q-22 138 0 138 T30 144 L25 178 C47 189 64 215 67 233 Q69 239 61 241 C31 250 -31 250 -61 241 Q-69 239 -67 233 C-64 215 -47 189 -25 178Z"/>
+    <path fill="#FF7772" d="M-16 179 C-29 196 -37 218 -42 245 Q0 251 42 245 C37 218 29 196 16 179Z"/>
+    <path fill="#BD214B" d="M-67 232 Q0 247 67 232 C69 238 67 240 61 242 C31 251 -31 251 -61 242 C-67 240 -69 238 -67 232"/>
+    <path fill="#BD214B" d="M-26.4 169 Q0 172 26.4 169 L25 179 Q0 183 -25 179Z"/>
+    <path fill="#FFE8B1" d="M-12 138 L-10 149 Q0 160 10 149 L12 138Z"/>
+    <path fill="#FFF8DF" d="M-24 142 Q-24 164 -8 161 Q-2 160 0 152 Q2 160 8 161 Q24 164 24 142 L0 147Z"/>
+    <circle cx="0" cy="155" r="5.8" fill="#FFCA39"/>
+    <g id="hands" fill="#FFCB89">
+      <path d="M-51 162 Q-59 173 -68 179 C-77 183 -79 190 -75 196 Q-71 202 -63 198 C-62 205 -54 203 -54 197 Q-54 190 -49 186 L-36 173Z"/>
+      <path d="M51 162 Q59 173 68 179 C77 183 79 190 75 196 Q71 202 63 198 C62 205 54 203 54 197 Q54 190 49 186 L36 173Z"/>
+    </g>
+    <path fill="#BD214B" d="M-60 174 Q-55 183 -46 186 L-37 177 L-52 163Z M60 174 Q55 183 46 186 L37 177 L52 163Z"/>
+    <path fill="#FF7772" d="M-24 141 C-39 139 -53 149 -57 161 C-61 175 -43 186 -33 179 Q-23 173 -24 141 M24 141 C39 139 53 149 57 161 C61 175 43 186 33 179 Q23 173 24 141"/>
+  </g>
+  <g id="face">
+    <g fill="#FFBD80">
+      <ellipse cx="-51.5" cy="103" rx="11" ry="12"/>
+      <ellipse cx="51.5" cy="103" rx="11" ry="12"/>
+    </g>
+    <path fill="#FFD798" d="M0 43 C-37 43 -54 65 -54 100 C-54 128 -32 146 0 146 S54 128 54 100 C54 65 37 43 0 43"/>
+    <g fill="#FF9F78">
+      <ellipse cx="-39" cy="115.5" rx="8" ry="5"/>
+      <ellipse cx="39" cy="115.5" rx="8" ry="5"/>
+    </g>
+    <path fill="none" stroke="#753D32" stroke-width="3.3" stroke-linecap="round" d="M-35 81 Q-28 73 -20 78 M35 81 Q28 73 20 78"/>
+    <g fill="#251925">
+      <ellipse cx="-25" cy="100.5" rx="7.1" ry="13"/>
+      <ellipse cx="25" cy="100.5" rx="7.1" ry="13"/>
+    </g>
+    <g fill="#FFFEF6">
+      <circle cx="-26.5" cy="96" r="2.7"/>
+      <circle cx="23.5" cy="96" r="2.7"/>
+    </g>
+    <path fill="none" stroke="#632D32" stroke-width="3.5" stroke-linecap="round" d="M-15.5 122 C-8 130 8 130 15.5 122"/>
+  </g>
+  <g id="fringe">
+    <path fill="#A34B31" d="M-69.7 100 C-73 55 -45 24 0 24 C42 24 73 53 69.7 100 Q64 90 54 92 C48 76 31 75 20 50 C4 68 -22 72 -45 74 Q-51 81 -54 92 Q-64 90 -69 100"/>
+    <path fill="#B75730" d="M-69.9 90 C-69.9 52 -42 24 0 24 Q17 24 28 33 C19 56 -11 67 -44 68 Q-62 71 -69 89"/>
+  </g>
+  <g id="crown">
+    <path fill="#FFCE34" d="M-34 14 L-16.5 22 Q-14 23 -12.5 20 L0 4 L12.5 20 Q14 23 16.5 22 L34 14 L28 39 Q0 32 -28 39Z"/>
+    <path fill="#F49B21" d="M-29.5 33 Q0 26 29.5 33 L28 39 Q0 32 -28 39Z"/>
+    <g fill="#FFCE34">
+      <circle cy="5" r="5"/>
+      <circle cx="-33.5" cy="14.5" r="4.7"/>
+      <circle cx="33.5" cy="14.5" r="4.7"/>
+    </g>
+    <path fill="#BD214B" d="M0 15 Q6 19 6 23.5 Q6 27 0 31 Q-6 27 -6 23.5 Q-6 19 0 15"/>
+  </g>
+</g>
+<g id="lens">
+<circle r="204" fill="#135A76"/>
+<circle r="191" fill="#31AFAF"/>
+<g clip-path="url(#round)">
+<use href="#counter" id="through"/>
+<g clip-path="url(#reveal)">
+<rect x="-186" y="-186" width="372" height="372" fill="#FFF5DA"/>
+<path d="M-190 106H190V190H-190Z" fill="#54CECA"/>
+<rect x="-180" y="104" width="360" height="26" rx="13" fill="#FFF"/>
+<g id="breeze" fill="#FFA32D"><path id="air0"/><path id="air1"/><path id="air2"/></g>
+<path id="syrup" fill="#FFA0AD"/>
+<g id="links" fill="#F7889B"></g><g id="pearls"></g>
+</g></g></g>
+
+</svg>
+<script>
+(() => {
+"use strict";
+const duration = 30;
+const get = id => document.getElementById(id);
+const attr = (el,key,v) => (typeof el==='string'?get(el):el).setAttribute(key,v);
+const tr = (id,s) => attr(id,'transform',s);
+const move = (id,x,y,a=0,s=1,sy=s) => tr(id,`translate(${x} ${y}) rotate(${a}) scale(${s} ${sy})`);
+const path = (id,d) => attr(id,'d',d);
+const show = (id,on) => attr(id,'display',on?'inline':'none');
+const sin=Math.sin, cos=Math.cos, pi=Math.PI;
+const clamp = u => Math.min(1,Math.max(0,u));
+const mix = (x,y,u) => x+(y-x)*u;
+const ramp = (t,a,b) => clamp((t-a)/(b-a));
+const ease = u => u*u*(3-2*u);
+const step = (t,a,b) => ease(ramp(t,a,b));
+const hold = (t,a,b,c,d) => step(t,a,b)-step(t,c,d);
+const rise = (t,a,b) => sin(pi*step(t,a,b));
+function keys(t,pts){
+  let [a,x]=pts[0];
+  for(const [b,y] of pts.slice(1)){
+    if(t<=b)return mix(x,y,step(t,a,b));
+    a=b; x=y;
+  }
+  return x;
+}
+// 元の図形の座標・色・パスは固定。頭、視線、口、手をそれぞれの支点で動かす。
+const face=get('face'), eyes=face.querySelector('[fill="#251925"]'),
+      lights=face.querySelector('[fill="#FFFEF6"]'), mouth=face.lastElementChild;
+let initialPose;
+function pose(t,{x,y,s,tilt=0,dx=0,dy=0,focus=0,joy=0,left=0,right=0,nod=0,blinks}){
+  const atRest=step(t,duration-3.28,duration-1.55);
+  if(!t)initialPose=[tilt,dx,dy,focus,joy,left,right];
+  [tilt,dx,dy,focus,joy,left,right]=[tilt,dx,dy,focus,joy,left,right].map((v,k)=>mix(v,initialPose[k],atRest));
+  move('princess',x,y,0,s);
+  const breath=(1.05*sin(1.85*t)+nod*3.4)*(1-atRest);
+  for(const id of ['bob','face','fringe','crown'])
+    tr(id,`translate(0 ${breath}) rotate(${tilt} 0 142)`);
+  const open=1-.955*Math.max(...blinks.map(b=>hold(t,b-.145,b-.018,b+.025,b+.16)));
+  for (const el of [eyes,lights])
+    tr(el,`translate(${dx} ${100.5+dy}) scale(1 ${open}) translate(0 -100.5)`);
+  show(lights,open>.22);
+  tr(mouth,`translate(0 ${123+.36*dy}) scale(${1-.41*focus+.085*joy} ${1-.66*focus+.3*joy}) translate(0 -123)`);
+  tr(get('hands').children[0],`rotate(${left} -45 168)`);
+  tr(get('hands').children[1],`rotate(${-right} 45 168)`);
+}
+
+// 虫めがねの中。位置を保つ隣同士だけをつなぐ。離れた後も同一の粒を追える。
+const ns='http://www.w3.org/2000/svg';
+function part(parent,tag){
+  const el=document.createElementNS(ns,tag);get(parent).appendChild(el);return el;
+}
+const beads=[], bonds=[];
+for(let j=0;j<5;j++){
+  const end=[2,3,4,4,4][j];
+  for(let i=-1;i<=end;i++){
+    const x=-140+i*51, y=-119+j*51;
+    const endPoint=i===4?[[132,83],[90,84],[48,83]][j-2]:
+                   i===3?[[122,45],[79,46],[36,46],[5,84]][j-1]:null;
+    const warm=i===4?7.65:i===3?15.4:50;
+    const el=part('pearls','circle');
+    attr(el,'r',20);
+    attr(el,'fill',(i===4&&j===3)||(i===3&&j===1)||(i===1&&j===2)?'#C53867':'#F45076');
+    for(const b of beads)if(Math.abs(b.x-x)+Math.abs(b.y-y)===51)
+      bonds.push({el:part('links','rect'),a:b,k:beads.length});
+    beads.push({el,x,y,warm,endPoint,arrival:warm+2.65+.58*(4-j),phase:i*1.59+j*2.37});
+  }
+}
+function inside(t){
+  for(let i=0;i<3;i++){
+    const q=t-(t<12?4.9:12.65)-i*.77, u=step(q,0,2.82);
+    const X=214-u*(134+51*(t>=12)), w=8.5*hold(q,0,.7,2.34,3.2);
+    const y=t<12?-47:-76;
+    path('air'+i,`M${X-w} ${y}a${w} ${w} 0 0 1 ${w*2} 0c-29 40 30 77 0 117a${w} ${w} 0 0 1 ${-w*2} 0c30-40-29-77 0-117Z`);
+    show('air'+i,w>.05);
+  }
+  const puddle=step(t,10.6,13.8)+step(t,18.3,22.15);
+  path('syrup',`M${118-puddle*67} 109 Q${108-puddle*48} ${109-puddle*42} 201 ${109-puddle*41} V109Z`);
+  beads.forEach(b=>{
+    const u=step(t,b.arrival,b.arrival+2.18), vibrating=step(t,b.warm-.4,b.warm+2.1)*(1-u);
+    const amplitude=.78+6.6*vibrating;
+    const [ex,ey]=b.endPoint||[b.x,b.y];
+    const drift=sin(t*1.73+b.phase);
+    b.px=mix(b.x,ex,u)+amplitude*sin(t*5.23+b.phase)+u*3.8*drift+sin(u*pi)*15;
+    b.py=mix(b.y,ey,u*u)+amplitude*cos(t*4.6+b.phase)+u*3.2*cos(t*1.85+b.phase);
+    b.free=step(t,b.arrival-.68,b.arrival+.4);
+    move(b.el,b.px,b.py,0,1+.08*b.free,1-.075*b.free);
+  });
+  bonds.forEach(({el,a,k})=>{
+    const b=beads[k],dx=b.px-a.px,dy=b.py-a.py;
+    const h=20*(1-Math.max(a.free,b.free));
+    attr(el,'width',Math.hypot(dx,dy));attr(el,'y',-h/2);attr(el,'height',h);
+    move(el,a.px,a.py,Math.atan2(dy,dx)*180/pi);
+  });
+}
+function draw(t){
+  const lift=hold(t,1.35,5.35,23,26.8), inspect=hold(t,4,6,23,24.95);
+  const arm=11+35*lift, a=arm*pi/180, x=800, y=85,s=1.52;
+  const hx=x+s*(-45-21*cos(a)-23*sin(a)), hy=y+s*(168-21*sin(a)+23*cos(a));
+  const cx=mix(548,346,lift),cy=mix(337,264,lift)-23*sin(lift*pi), k=.407+.593*lift;
+  const angle=Math.atan2(hy-cy,hx-cx), length=Math.hypot(hy-cy,hx-cx);
+  move('handle',cx+201*k*cos(angle),cy+201*k*sin(angle),angle*180/pi,(length-201*k+19)/178,.6+.4*lift);
+  move('lens',cx,cy,0,k);
+  // 焦点が合うまでは、その位置に本当に見える景色を拡大する。
+  tr('through',`scale(${(1.09+.37*lift)/k}) translate(${-cx} ${-cy})`);
+  attr('focusCircle','r',185*hold(t,3.46,5.98,23.46,25.92));
+  const melted=.5*step(t,10.3,13.8)+.5*step(t,18.05,22.25);
+  move('sundae',-15*melted,291+6*melted,0,1-.09*melted,1-.23*melted);
+  path('spill',`M3 309Q82 290 138 306Q164 317 152 344C139 355 139 ${333+46*melted} 119 ${333+46*melted}
+    C93 ${333+46*melted} 115 327 91 338Q63 355 46 329L0 314Z`);
+  show('spill',melted>0);
+  inside(t);
+  const focus=hold(t,1.38,3.5,11.8,14)+hold(t,15,16.9,18.8,20.8);
+  const happy=hold(t,20.4,22,27.5,28.3);
+  pose(t,{x,y,s,tilt:-8*inspect-3*focus+3*happy,dx:-4.7,dy:3.9-2*inspect+2*melted,
+    left:arm,right:15*focus+44*happy,nod:rise(t,26.2,27.85),joy:happy,focus,
+    blinks:[.9,4.4,7.1,10.1,14.2,17.4,21.8,25.2,27]});
+}
+
+// 最後の余韻のあとは、逆再生をせず、最初の場面へ静かに重ね替える。
+draw(0);
+const stage=document.querySelector('svg'), startFrame=stage.cloneNode(true);
+for (const el of startFrame.querySelectorAll('[id]')) el.id='still-'+el.id;
+for (const el of startFrame.querySelectorAll('[href]'))
+  attr(el,'href','#still-'+el.getAttribute('href').slice(1));
+for (const el of startFrame.querySelectorAll('[clip-path]'))
+  attr(el,'clip-path',el.getAttribute('clip-path').replace('#','#still-'));
+startFrame.style.display='none';
+stage.after(startFrame);
+let base=0, epoch=performance.now(), paused=false, raf;
+const time=()=>base+(paused||document.hidden?0:(performance.now()-epoch)/1000);
+function paint(){
+  const t=time()%duration, dissolve=step(t,duration-1.55,duration);
+  if(!dissolve)draw(t); else draw(duration-1.55);
+  startFrame.style.display=dissolve?'block':'none';
+  startFrame.style.opacity=dissolve;
+}
+function play(){
+  cancelAnimationFrame(raf);
+  paint();
+  if(!document.hidden&&!paused)raf=requestAnimationFrame(play);
+}
+document.addEventListener('visibilitychange',()=>{
+  const now=performance.now();
+  if(document.hidden&&!paused)base+=(now-epoch)/1000;
+  epoch=now;
+  play();
+});
+// 一覧の外側に置いた鑑賞用ボタンからのみ呼び出す。
+window.screening = {
+  restart(){base=0;epoch=performance.now();paused=false;play()},
+  toggle(){base=time();epoch=performance.now();paused=!paused;play();return paused}
+};
+play();
+
+})();
+</script>
+</body>
+</html>
