@@ -1,0 +1,450 @@
+<!doctype html>
+<!-- 原理：固体が液体に変わるには大量の熱の蓄積（融解熱）が要るため、届く熱が1塊分の器を満たすまで少しずつしか溶けない。
+     担い手：4つの空ポケットを持つ巨大3段アイスクリームと、太陽から1粒ずつ届き満杯で初めて1段を溶かす「あたたかさ玉」。 -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title></title>
+<style>
+  * { margin:0 }
+  html,body { width:100%; height:100%; overflow:hidden; background:#9CE3F8 }
+  body { display:grid; place-items:center }
+  svg { display:block; width:min(100vw,177.777778vh); height:min(56.25vw,100vh); overflow:hidden }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <defs>
+    <path id="cloudBig" d="M-72 0 C-94 0 -92 -36 -58 -33 C-48 -72 -4 -75 16 -46 C36 -58 58 -40 58 -28 C88 -31 94 0 70 0Z"/>
+    <g id="warmOrb">
+      <circle r="15" fill="#FF8C24"/>
+      <circle r="7.5" fill="#FFE46B"/>
+    </g>
+    <g id="daisy">
+      <circle cy="-7" r="5.2" fill="#FFFDF5"/>
+      <circle cx="6.7" cy="-2.2" r="5.2" fill="#FFFDF5"/>
+      <circle cx="4.1" cy="5.7" r="5.2" fill="#FFFDF5"/>
+      <circle cx="-4.1" cy="5.7" r="5.2" fill="#FFFDF5"/>
+      <circle cx="-6.7" cy="-2.2" r="5.2" fill="#FFFDF5"/>
+      <circle r="4.5" fill="#FFD13B"/>
+    </g>
+  </defs>
+
+  <!-- 背景：おとぎの丘の上・お姫様より背の高い巨大アイスクリームの世界（輪郭線なし・単色塊のみ） -->
+  <rect width="960" height="540" fill="#9CE3F8"/>
+  <g id="bgClouds" fill="#FFFDF5">
+    <use href="#cloudBig" transform="translate(154 96) scale(1.18)"/>
+    <use href="#cloudBig" transform="translate(458 76) scale(0.92)"/>
+  </g>
+
+  <!-- 1粒ずつ「あたたかさ玉」を送り出す拍動するおひさま -->
+  <g id="sunBeat" transform="translate(862 84)">
+    <circle id="sunOuter" r="68" fill="#FFE17D"/>
+    <circle id="sunCore" r="46" fill="#FF9E1B"/>
+  </g>
+
+  <!-- 遠くのお城と丸い丘 -->
+  <path fill="#70CAEC" d="M0 326 V236 C68 236 112 268 166 280 S268 260 342 292 L696 306 C768 272 820 246 894 252 L960 262 V390 H0Z"/>
+  <g transform="translate(18 12) scale(1.08)" fill="#4CB1DB">
+    <path d="M31 248H65V315H31Z M54 215H96V309H54Z M85 240H117V315H85Z"/>
+    <path fill="#2F95C6" d="M47 221 Q48 219 49 221 L69 248H27Z M74 175 Q75 173 76 175 L98 216H52Z M100 220 Q101 218 102 220 L121 240H81Z"/>
+  </g>
+  <path fill="#6BD189" d="M0 344 Q196 288 424 334 T960 326 V540 H0Z"/>
+  <path fill="#47B86E" d="M0 382 Q264 342 542 376 T960 368 V540 H0Z"/>
+
+  <use href="#daisy" transform="translate(68 446)"/>
+  <use href="#daisy" transform="translate(114 476) scale(0.85)"/>
+  <use href="#daisy" transform="translate(888 442)"/>
+  <use href="#daisy" transform="translate(922 478) scale(0.82)"/>
+
+  <!-- 丘の上の大きな丸いピクニックステージ -->
+  <ellipse cx="478" cy="476" rx="412" ry="56" fill="#FF9AA2"/>
+  <ellipse cx="478" cy="474" rx="378" ry="44" fill="#FFF4E6"/>
+
+  <!-- 巨大3段コーンアイスタワー（身長約410px！各段に4つの「あたたかさポケット」） -->
+  <g id="giantIceTower">
+    <ellipse cx="622" cy="482" rx="206" ry="30" fill="#59436B"/>
+    <ellipse cx="622" cy="472" rx="204" ry="26" fill="#FFFDF9"/>
+    <ellipse cx="622" cy="471" rx="186" ry="20" fill="#433254"/>
+
+    <ellipse id="poolMint"  cx="622" cy="472" rx="0" ry="0" fill="#6EE2F5"/>
+    <ellipse id="poolLemon" cx="622" cy="471" rx="0" ry="0" fill="#FFE678"/>
+    <ellipse id="poolBerry" cx="622" cy="470" rx="0" ry="0" fill="#FF7A9C"/>
+
+    <path id="ribbonStream" fill="#6EE2F5" d=""/>
+
+    <g id="waffleCone">
+      <path fill="#E5984B" d="M542 332 H702 L666 472 Q622 482 578 472Z"/>
+      <rect x="532" y="322" width="180" height="22" rx="11" fill="#F0AA5E"/>
+      <g fill="#CC7E35">
+        <rect x="562" y="354" width="28" height="22" rx="7"/>
+        <rect x="608" y="354" width="28" height="22" rx="7"/>
+        <rect x="654" y="354" width="28" height="22" rx="7"/>
+        <rect x="572" y="388" width="28" height="22" rx="7"/>
+        <rect x="622" y="388" width="28" height="22" rx="7"/>
+        <rect x="586" y="422" width="24" height="20" rx="7"/>
+        <rect x="630" y="422" width="24" height="20" rx="7"/>
+      </g>
+    </g>
+
+    <g id="scoop2">
+      <path fill="#FF7A9C" d="M524 316 C524 252 566 226 622 226 S720 252 720 316 Q720 338 692 336 Q668 346 644 334 Q622 346 600 334 Q576 346 552 336 Q524 338 524 316Z"/>
+      <g id="pockets2"></g>
+    </g>
+
+    <g id="scoop1">
+      <path fill="#FFE678" d="M532 226 C532 166 570 142 622 142 S712 166 712 226 Q712 246 686 244 Q664 254 642 242 Q622 254 602 242 Q580 254 558 244 Q532 246 532 226Z"/>
+      <g id="pockets1"></g>
+    </g>
+
+    <g id="scoop0">
+      <path fill="#6EE2F5" d="M540 140 C540 84 574 60 622 60 S704 84 704 140 Q704 160 680 158 Q660 166 640 156 Q622 166 604 156 Q584 166 564 158 Q540 160 540 140Z"/>
+      <g id="pockets0"></g>
+    </g>
+
+    <path fill="#FFFDF9" d="M418 472 Q622 504 826 472 Q826 492 622 506 Q418 492 418 472Z"/>
+  </g>
+
+  <!-- 太陽の縁から1粒ずつ飛んでくる「あたたかさ玉」 -->
+  <use id="flyingOrb" href="#warmOrb" transform="translate(-100 -100) scale(0)"/>
+
+  <!-- お姫様（ref_princess_01.svg 実物ベクターそのまま・身長約351px＝画面高の65%） -->
+  <ellipse id="princessShadow" cx="226" cy="466" rx="82" ry="12" fill="#E6D5C3"/>
+  <g id="princess">
+    <g id="hair">
+      <path fill="#743337" d="M-69 90 C-69 56 -37 35 0 35 S69 53 69 92 L69 122 C69 134 76 138 76 143 C76 153 62 162 48 161 Q38 174 22 170 H-22 Q-38 174 -48 161 C-62 162 -76 153 -76 143 C-76 138 -69 134 -69 122Z"/>
+      <path fill="#A34B31" d="M-47 152 C-69 161 -78 140 -77 137 C-66 137 -70 107 -69.9 89 L-52 74 Q-39 121 -47 152 M47 152 C69 161 78 140 77 137 C66 137 70 107 69.9 89 L52 74 Q39 121 47 152"/>
+    </g>
+    <g id="shoes">
+      <path fill="#FFE8CD" d="M-33 233 H-5 V261 H-33Z M5 233 H33 V261 H5Z"/>
+      <path fill="#BD214B" d="M-5 253 V265 Q-5 270 -11 270 H-37 Q-47 270 -46 262 C-45 255 -38 252 -33 252 Q-21 258 -5 253 M5 253 V265 Q5 270 11 270 H37 Q47 270 46 262 C45 255 38 252 33 252 Q21 258 5 253"/>
+    </g>
+    <g id="dress">
+      <path fill="#F5445D" d="M-30 144 Q-22 138 0 138 T30 144 L25 178 C47 189 64 215 67 233 Q69 239 61 241 C31 250 -31 250 -61 241 Q-69 239 -67 233 C-64 215 -47 189 -25 178Z"/>
+      <path fill="#FF7772" d="M-16 179 C-29 196 -37 218 -42 245 Q0 251 42 245 C37 218 29 196 16 179Z"/>
+      <path fill="#BD214B" d="M-67 232 Q0 247 67 232 C69 238 67 240 61 242 C31 251 -31 251 -61 242 C-67 240 -69 238 -67 232"/>
+      <path fill="#BD214B" d="M-26.4 169 Q0 172 26.4 169 L25 179 Q0 183 -25 179Z"/>
+      <path fill="#FFE8B1" d="M-12 138 L-10 149 Q0 160 10 149 L12 138Z"/>
+      <path fill="#FFF8DF" d="M-24 142 Q-24 164 -8 161 Q-2 160 0 152 Q2 160 8 161 Q24 164 24 142 L0 147Z"/>
+      <circle cx="0" cy="155" r="5.8" fill="#FFCA39"/>
+    </g>
+    <g>
+      <path id="leftArm" fill="#FFCB89"/>
+      <g id="leftSleeve">
+        <path fill="#FF7772" d="M-14 -7 C-19 6 -15 21 0 22 C15 21 19 6 14 -7 Q0 -16 -14 -7Z"/>
+        <circle r="15.5" fill="#FF7772"/>
+        <path fill="#BD214B" d="M-13 13 Q0 19 13 13 L11 20 Q0 25 -11 20Z"/>
+      </g>
+      <g id="leftHand" fill="#FFCB89"><ellipse rx="11" ry="12"/><circle cx="8" cy="-2" r="4.8"/></g>
+    </g>
+    <g>
+      <path id="rightArm" fill="#FFCB89"/>
+      <g id="rightSleeve">
+        <path fill="#FF7772" d="M-14 -7 C-19 6 -15 21 0 22 C15 21 19 6 14 -7 Q0 -16 -14 -7Z"/>
+        <circle r="15.5" fill="#FF7772"/>
+        <path fill="#BD214B" d="M-13 13 Q0 19 13 13 L11 20 Q0 25 -11 20Z"/>
+      </g>
+      <g id="rightHand" fill="#FFCB89"><ellipse rx="11" ry="12"/><circle cx="8" cy="-2" r="4.8"/></g>
+    </g>
+    <g id="head">
+      <g fill="#FFBD80">
+        <ellipse cx="-51.5" cy="103" rx="11" ry="12"/>
+        <ellipse cx="51.5" cy="103" rx="11" ry="12"/>
+      </g>
+      <path fill="#FFD798" d="M0 43 C-37 43 -54 65 -54 100 C-54 128 -32 146 0 146 S54 128 54 100 C54 65 37 43 0 43"/>
+      <g id="look">
+        <g fill="#FF9F78">
+          <ellipse cx="-39" cy="115.5" rx="8" ry="5"/>
+          <ellipse cx="39" cy="115.5" rx="8" ry="5"/>
+        </g>
+        <path fill="#753D32" d="M-36.2 79.9 Q-28.2 71.1 -19.2 76.5 A1.65 1.65 0 0 1 -20.8 79.5 Q-27.8 75.1 -33.8 82.1 A1.65 1.65 0 0 1 -36.2 79.9Z M36.2 79.9 A1.65 1.65 0 0 1 33.8 82.1 Q27.8 75.1 20.8 79.5 A1.65 1.65 0 0 1 19.2 76.5 Q28.2 71.1 36.2 79.9Z"/>
+        <g id="eyes">
+          <ellipse cx="-25" cy="0" rx="7.1" ry="13" fill="#251925"/>
+          <ellipse cx="25" cy="0" rx="7.1" ry="13" fill="#251925"/>
+          <circle cx="-26.5" cy="-4.5" r="2.7" fill="#FFFEF6"/>
+          <circle cx="23.5" cy="-4.5" r="2.7" fill="#FFFEF6"/>
+        </g>
+        <path id="mouth" fill="#632D32"/>
+      </g>
+      <g id="fringe">
+        <path fill="#A34B31" d="M-69.7 100 C-73 55 -45 24 0 24 C42 24 73 53 69.7 100 Q64 90 54 92 C48 76 31 75 20 50 C4 68 -22 72 -45 74 Q-51 81 -54 92 Q-64 90 -69 100"/>
+        <path fill="#B75730" d="M-69.9 90 C-69.9 52 -42 24 0 24 Q17 24 28 33 C19 56 -11 67 -44 68 Q-62 71 -69 89"/>
+      </g>
+      <g id="crown">
+        <path fill="#FFCE34" d="M-34 14 L-16.5 22 Q-14 23 -12.5 20 L0 4 L12.5 20 Q14 23 16.5 22 L34 14 L28 39 Q0 32 -28 39Z"/>
+        <path fill="#F49B21" d="M-29.5 33 Q0 26 29.5 33 L28 39 Q0 32 -28 39Z"/>
+        <g fill="#FFCE34">
+          <circle cy="5" r="5"/>
+          <circle cx="-33.5" cy="14.5" r="4.7"/>
+          <circle cx="33.5" cy="14.5" r="4.7"/>
+        </g>
+        <path fill="#BD214B" d="M0 15 Q6 19 6 23.5 Q6 27 0 31 Q-6 27 -6 23.5 Q-6 19 0 15"/>
+      </g>
+    </g>
+  </g>
+</svg>
+<script>
+(() => {
+  "use strict";
+  const duration = 32.0;
+  const NS = document.querySelector("svg").namespaceURI;
+  const get = id => document.getElementById(id);
+  const set = (id, name, value) => get(id).setAttribute(name, value);
+  const tr = (id, value) => set(id, "transform", value);
+  const move = (id, x, y, a = 0, s = 1, sy = s) =>
+    tr(id, `translate(${x} ${y}) rotate(${a}) scale(${s} ${sy})`);
+  const mix = (a, b, u) => a + (b - a) * u;
+  const clamp = v => Math.max(0, Math.min(1, v));
+  const ramp = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = u => u * u * (3 - 2 * u);
+  const step = (t, a, b) => ease(ramp(t, a, b));
+  const hold = (t, a, b, c, d) => step(t, a, b) - step(t, c, d);
+  const arc = u => 4 * u * (1 - u);
+  const bump = (t, a, b) => arc(step(t, a, b));
+
+  function keys(t, points) {
+    let [a, v] = points[0];
+    for (let i = 1; i < points.length; i++) {
+      const [b, w] = points[i];
+      if (t <= b) return mix(v, w, step(t, a, b));
+      a = b; v = w;
+    }
+    return v;
+  }
+  function blink(t, ...at) {
+    return 1 - 0.92 * Math.max(0, ...at.map(b => hold(t, b - 0.12, b - 0.02, b + 0.02, b + 0.13)));
+  }
+
+  function arm(side, [x, y]) {
+    const id = side < 0 ? "left" : "right", ax = side * 36, ay = 158;
+    const a = Math.atan2(ax - x, y - ay) * 180 / Math.PI;
+    const len = Math.hypot(x - ax, y - ay) || 1;
+    const dx = 9 * (y - ay) / len, dy = 9 * (ax - x) / len;
+    const ex = (x + ax) / 2, ey = (ay + y) / 2 + Math.min(9, len * 0.12);
+    set(id + "Arm", "d", `M${ax + dx} ${ay + dy} Q${ex + dx} ${ey + dy} ${x + dx} ${y + dy} L${x - dx} ${y - dy} Q${ex - dx} ${ey - dy} ${ax - dx} ${ay - dy}Z`);
+    move(id + "Sleeve", ax, ay, a);
+    move(id + "Hand", x, y, a, side, 1);
+  }
+
+  function pose({x, y, s, tilt = 0, look = 0, down = 0, eyes = 1, smile = 0.55,
+                 left = [-67, 190], right = [67, 190], breath = 0}) {
+    move("princess", x, y, 0, s);
+    const nod = `translate(0 ${breath}) rotate(${tilt} 0 141)`;
+    tr("hair", nod);
+    tr("head", nod);
+    move("look", look, down);
+    move("eyes", 0, 100.5, 0, 1, eyes);
+    const w = 10 + 5.5 * smile, y0 = 123 - 1.5 * smile, depth = 1.5 + 11.5 * smile;
+    set("mouth", "d", `M${-w} ${y0} q${w} ${depth} ${2 * w} 0 a1.8 1.8 0 0 1 2.6 2.5 Q0 ${y0 + depth + 4.5} ${-w - 2.6} ${y0 + 2.5} a1.8 1.8 0 0 1 2.6 -2.5Z`);
+    arm(-1, left);
+    arm(1, right);
+  }
+
+  const scoops = [
+    {
+      id: "scoop0", color: "#6EE2F5", poolId: "poolMint", poolRx: 178, poolRy: 16,
+      cy: 114,
+      pockets: [[571, 114], [605, 124], [639, 124], [673, 114]],
+      hits: [2.5, 4.3, 6.1, 7.9],
+      meltStart: 8.25, meltEnd: 10.1
+    },
+    {
+      id: "scoop1", color: "#FFE678", poolId: "poolLemon", poolRx: 146, poolRy: 13,
+      cy: 202,
+      pockets: [[565, 200], [603, 211], [641, 211], [679, 200]],
+      hits: [11.3, 12.9, 14.5, 16.1],
+      meltStart: 16.45, meltEnd: 18.3
+    },
+    {
+      id: "scoop2", color: "#FF7A9C", poolId: "poolBerry", poolRx: 114, poolRy: 10,
+      cy: 290,
+      pockets: [[561, 288], [602, 299], [642, 299], [683, 288]],
+      hits: [19.5, 21.0, 22.5, 24.0],
+      meltStart: 24.35, meltEnd: 26.2
+    }
+  ];
+
+  scoops.forEach((sc, si) => {
+    const holder = get("pockets" + si);
+    sc.els = sc.pockets.map(([px, py]) => {
+      const g = document.createElementNS(NS, "g");
+      const well = document.createElementNS(NS, "circle");
+      well.setAttribute("cx", px);
+      well.setAttribute("cy", py);
+      well.setAttribute("r", "13.5");
+      well.setAttribute("fill", "#3F3556");
+
+      const fillOrb = document.createElementNS(NS, "g");
+      fillOrb.setAttribute("transform", `translate(${px} ${py}) scale(0)`);
+      const c1 = document.createElementNS(NS, "circle");
+      c1.setAttribute("r", "13.5");
+      c1.setAttribute("fill", "#FF8C24");
+      const c2 = document.createElementNS(NS, "circle");
+      c2.setAttribute("r", "6.8");
+      c2.setAttribute("fill", "#FFE46B");
+      fillOrb.appendChild(c1);
+      fillOrb.appendChild(c2);
+
+      g.appendChild(well);
+      g.appendChild(fillOrb);
+      holder.appendChild(g);
+      return {px, py, fillOrb};
+    });
+  });
+
+  function draw(t) {
+    move("bgClouds", 20 * Math.sin(2 * Math.PI * t / duration), 0);
+
+    const swapOut = step(t, 28.6, 30.0);
+    const swapIn  = step(t, 30.3, 31.8);
+    const fresh   = t >= 30.15;
+    const towerY  = fresh ? 220 * (1 - swapIn) : 220 * swapOut;
+    tr("giantIceTower", `translate(0 ${towerY})`);
+
+    let sunPulse = 0;
+    let flyingShown = false;
+    if (!fresh) {
+      for (let si = 0; si < 3; si++) {
+        const sc = scoops[si];
+        for (let pi = 0; pi < 4; pi++) {
+          const hit = sc.hits[pi];
+          const launch = hit - 1.15;
+          sunPulse = Math.max(sunPulse, bump(t, launch - 0.15, launch + 0.45));
+          if (t > launch + 0.04 && t <= hit + 0.05) {
+            const u = step(t, launch + 0.04, hit);
+            const [tx, ty] = sc.pockets[pi];
+            const x = mix(822, tx, u);
+            const y = mix(106, ty, u) - 42 * arc(u);
+            const s = mix(0.45, 1.0, step(t, launch + 0.04, launch + 0.24));
+            move("flyingOrb", x, y, 0, s);
+            flyingShown = true;
+          }
+        }
+      }
+    }
+    if (!flyingShown) move("flyingOrb", -100, -100, 0, 0);
+    set("sunOuter", "r", 67 + 11 * sunPulse + 3 * Math.sin(2 * Math.PI * t * 4 / duration));
+    set("sunCore",  "r", 46 + 5 * sunPulse);
+
+    let streamPath = "";
+    let streamColor = "#6EE2F5";
+
+    scoops.forEach(sc => {
+      if (fresh) {
+        sc.els.forEach(e => e.fillOrb.setAttribute("transform", `translate(${e.px} ${e.py}) scale(0)`));
+        tr(sc.id, `translate(622 ${sc.cy}) scale(1 1) translate(-622 ${-sc.cy})`);
+        set(sc.poolId, "rx", 0);
+        set(sc.poolId, "ry", 0);
+        return;
+      }
+
+      let catchBounce = 0;
+      let filledCount = 0;
+      sc.els.forEach((e, pi) => {
+        const hit = sc.hits[pi];
+        const fillS = step(t, hit - 0.05, hit + 0.22);
+        const fullGlow = 1 + 0.18 * bump(t, sc.hits[3], sc.meltStart + 0.25);
+        e.fillOrb.setAttribute("transform", `translate(${e.px} ${e.py}) scale(${fillS * fullGlow})`);
+        if (pi < 3) catchBounce += bump(t, hit, hit + 0.42);
+        if (t >= hit) filledCount++;
+      });
+
+      const preQuiver = (filledCount === 3 && t < sc.hits[3]) ? 2.2 * Math.sin(t * 28) : 0;
+      const melt = step(t, sc.meltStart, sc.meltEnd);
+      const sx = 1 + 0.22 * bump(t, sc.meltStart, sc.meltEnd) - 0.99 * step(t, sc.meltStart + 0.35, sc.meltEnd);
+      const sy = (1 - melt) * (1 - 0.03 * catchBounce);
+      const dropY = 36 * melt + 3.5 * catchBounce;
+
+      tr(sc.id, `translate(${622 + preQuiver} ${sc.cy + dropY}) scale(${Math.max(0, sx)} ${Math.max(0, sy)}) translate(-622 ${-sc.cy})`);
+
+      if (t >= sc.meltStart && t <= sc.meltEnd + 0.35) {
+        const topY = mix(sc.cy + 20, 468, step(t, sc.meltStart + 0.45, sc.meltEnd + 0.3));
+        const botY = mix(sc.cy + 30, 472, step(t, sc.meltStart, sc.meltStart + 0.75));
+        const w = 16 * hold(t, sc.meltStart, sc.meltStart + 0.3, sc.meltEnd - 0.1, sc.meltEnd + 0.35);
+        if (w > 0.4 && botY > topY) {
+          streamColor = sc.color;
+          streamPath = `M${538 - w} ${topY} Q${526 - w} ${(topY + botY) / 2} ${522 - w} ${botY} H${522 + w} Q${528 + w} ${(topY + botY) / 2} ${538 + w} ${topY}Z ` +
+                       `M${706 - w} ${topY} Q${718 - w} ${(topY + botY) / 2} ${722 - w} ${botY} H${722 + w} Q${716 + w} ${(topY + botY) / 2} ${706 + w} ${topY}Z`;
+        }
+      }
+
+      const poolP = step(t, sc.meltStart + 0.35, sc.meltEnd + 0.25);
+      set(sc.poolId, "rx", sc.poolRx * poolP);
+      set(sc.poolId, "ry", sc.poolRy * poolP);
+    });
+
+    set("ribbonStream", "fill", streamColor);
+    set("ribbonStream", "d", streamPath);
+
+    const expectFirst = hold(t, 1.6, 2.3, 2.8, 3.3);
+    const puzzled     = hold(t, 2.9, 3.5, 7.3, 7.9);
+    const firstAha    = hold(t, 8.0, 8.6, 10.6, 11.3);
+    const countRhythm = bump(t, 11.3, 12.0) + bump(t, 12.9, 13.6) + bump(t, 14.5, 15.2) + 1.4 * bump(t, 16.1, 17.0);
+    const joyFinale   = hold(t, 24.1, 24.9, 28.1, 29.0);
+
+    const px = 226 + 16 * expectFirst + 12 * firstAha;
+    const hop = 13 * bump(t, 24.6, 25.4) + 9 * bump(t, 25.5, 26.2);
+    const py = 114 - hop;
+    set("princessShadow", "cx", px);
+
+    const rx = keys(t, [
+      [0, 67], [1.6, 67], [2.4, 98], [3.4, 86], [7.6, 86],
+      [8.5, 112], [10.6, 106], [16.2, 110], [18.4, 88],
+      [23.8, 96], [24.8, 78], [28.0, 76], [29.4, 67], [32.0, 67]
+    ]);
+    const ry = keys(t, [
+      [0, 190], [1.6, 190], [2.4, 152], [3.4, 166], [7.6, 164],
+      [8.5, 132], [10.6, 138], [16.2, 142], [18.4, 168],
+      [23.8, 154], [24.8, 128], [28.0, 132], [29.4, 190], [32.0, 190]
+    ]);
+    const lx = keys(t, [
+      [0, -67], [2.8, -67], [3.6, -76], [7.6, -74],
+      [8.6, -66], [23.8, -66], [24.8, -78], [28.0, -76],
+      [29.4, -67], [32.0, -67]
+    ]);
+    const ly = keys(t, [
+      [0, 190], [2.8, 190], [3.6, 144], [7.6, 146],
+      [8.6, 182], [23.8, 182], [24.8, 128], [28.0, 132],
+      [29.4, 190], [32.0, 190]
+    ]);
+
+    pose({
+      x: px, y: py, s: 1.30,
+      tilt: 11 * puzzled - 5 * firstAha + 5 * countRhythm,
+      look: 7.5 * hold(t, 0.5, 1.4, 30.6, 31.6),
+      down: -5 * hold(t, 1.5, 2.4, 10.2, 11.2) - 2 * hold(t, 11.2, 12.0, 18.2, 19.2) + 3 * countRhythm,
+      eyes: blink(t, 1.4, 3.2, 5.4, 7.5, 10.6, 13.8, 18.4, 21.8, 26.6, 29.8) * (1 + 0.08 * firstAha),
+      smile: 0.52 - 0.36 * puzzled + 0.32 * firstAha + 0.18 * clamp(countRhythm) + 0.44 * joyFinale,
+      left: [lx, ly],
+      right: [rx, ry],
+      breath: 1.4 * Math.sin(2 * Math.PI * t * 7 / duration)
+    });
+  }
+
+  let origin = performance.now(), last = origin;
+  function tick() {
+    const now = performance.now();
+    if (!document.hidden) draw(((now - origin) / 1000) % duration);
+    last = now;
+  }
+  function frame() {
+    tick();
+    requestAnimationFrame(frame);
+  }
+  let hiddenAt = document.hidden ? origin : null;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt = performance.now();
+    else if (hiddenAt !== null) {
+      origin += performance.now() - hiddenAt;
+      hiddenAt = null;
+      tick();
+    }
+  });
+  draw(0);
+  requestAnimationFrame(frame);
+  setInterval(() => { if (!document.hidden && performance.now() - last > 90) tick(); }, 50);
+})();
+</script>
+</body>
+</html>
