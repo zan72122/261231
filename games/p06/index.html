@@ -1,0 +1,2691 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>おリコーダー</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #2b1d12;
+    touch-action: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Yu Gothic", sans-serif;
+  }
+  #game-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    touch-action: none;
+  }
+  /* Fixed UI #1: Top-left visual stage & collection pill */
+  #hud-progress {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: max(14px, env(safe-area-inset-left));
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(42, 26, 15, 0.56);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1.5px solid rgba(255, 241, 212, 0.34);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+    color: #fff8ea;
+    pointer-events: auto;
+  }
+  .stage-dots {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .stage-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 244, 218, 0.65);
+    background: rgba(255, 244, 218, 0.16);
+    cursor: pointer;
+    transition: transform 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+    padding: 0;
+  }
+  .stage-dot.cleared {
+    background: #ffd166;
+    border-color: #fff3c4;
+  }
+  .stage-dot.active {
+    background: #ff7e6b;
+    border-color: #ffffff;
+    transform: scale(1.24);
+    box-shadow: 0 0 10px rgba(255, 168, 120, 0.9);
+  }
+  .hud-sep {
+    width: 1px;
+    height: 18px;
+    background: rgba(255, 244, 218, 0.28);
+  }
+  .hud-counter {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-icon {
+    font-size: 16px;
+    line-height: 1;
+  }
+  /* Fixed UI #2: Top-right audio toggle button */
+  #hud-audio {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+    z-index: 10;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 241, 212, 0.36);
+    background: rgba(42, 26, 15, 0.56);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+    color: #fff8ea;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.16s ease, background 0.16s ease;
+  }
+  #hud-audio:active {
+    transform: scale(0.92);
+  }
+  #hud-audio svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: #fff8ea;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>
+</head>
+<body>
+<canvas id="game-canvas" aria-label="おリコーダー"></canvas>
+
+<!-- Fixed UI #1 -->
+<div id="hud-progress" role="group" aria-label="Stage and collection">
+  <div class="stage-dots" id="stage-dots">
+    <button class="stage-dot active" data-stage="0" aria-label="Stage 1"></button>
+    <button class="stage-dot" data-stage="1" aria-label="Stage 2"></button>
+    <button class="stage-dot" data-stage="2" aria-label="Stage 3"></button>
+    <button class="stage-dot" data-stage="3" aria-label="Stage 4"></button>
+  </div>
+  <div class="hud-sep"></div>
+  <span class="hud-counter"><span class="hud-icon" style="color:#ffd166;">♪</span><span id="count-notes">0</span></span>
+  <span class="hud-counter"><span class="hud-icon" style="color:#8be9c8;">☺</span><span id="count-audience">2</span></span>
+</div>
+
+<!-- Fixed UI #2 -->
+<button id="hud-audio" aria-label="Audio toggle">
+  <svg id="audio-icon-on" viewBox="0 0 24 24">
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#fff8ea" stroke="none"></polygon>
+    <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+    <path d="M18.8 5.5a9 9 0 0 1 0 13"></path>
+  </svg>
+  <svg id="audio-icon-off" viewBox="0 0 24 24" style="display:none;">
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#fff8ea" stroke="none"></polygon>
+    <line x1="22" y1="9" x2="16" y2="15"></line>
+    <line x1="16" y1="9" x2="22" y2="15"></line>
+  </svg>
+</button>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS, QUANTITIES, MUSICAL SCALES & STAGES
+  // =========================================================================
+  const HOLE_COUNT = 6;
+  const MAX_AUDIENCE = 36;
+  const MAX_BIRDS = 4;
+  const MAX_GARLAND_NOTES = 128;
+  const MAX_DUST_MOTES = 48;
+  const MAX_PARTICLES = 240;
+
+  // Perspective lane depth constants (core technique: scale = cameraDepth / z)
+  const Z_FAR = 12.2;
+  const Z_HIT = 1.18;
+  const Z_NEAR_FADE = 0.54;
+  const HIT_Z_MIN = 0.56;
+  const HIT_Z_MAX = 2.55;
+  const AUTO_HOLD_Z = 1.48;
+
+  // 6-hole baroque/school recorder mapping: covering more holes lowers pitch cleanly
+  // Index 1..6 = holes covered from mouthpiece downward
+  const NOTE_DEFS = {
+    1: { holes: 1, name: 'ラ', freq: 880.00, color: '#f472b6', glow: '#fbcfe8', laneX: -0.68 },
+    2: { holes: 2, name: 'ソ', freq: 783.99, color: '#38bdf8', glow: '#bae6fd', laneX: -0.41 },
+    3: { holes: 3, name: 'ファ', freq: 698.46, color: '#34d399', glow: '#a7f3d0', laneX: -0.14 },
+    4: { holes: 4, name: 'ミ', freq: 659.25, color: '#fbbf24', glow: '#fde68a', laneX: 0.14 },
+    5: { holes: 5, name: 'レ', freq: 587.33, color: '#fb923c', glow: '#fed7aa', laneX: 0.41 },
+    6: { holes: 6, name: 'ド', freq: 523.25, color: '#f87171', glow: '#fecaca', laneX: 0.68 }
+  };
+
+  // 4 progressive stages: Short song -> Long song -> Recital -> Starlight Encore
+  const STAGES = [
+    {
+      id: 0,
+      bpm: 84,
+      speedZ: 2.35,
+      targetAudience: 10,
+      sunTint: 'rgba(255, 232, 172, 0.22)',
+      ambientTint: 'rgba(255, 240, 200, 0.04)',
+      spotlight: false,
+      bunting: false,
+      nightSky: false,
+      // Mary Had a Little Lamb (F major: A=1, G=2, F=3 -> 12 notes, gentle 1-3 holes)
+      melody: [
+        [1, 1.0], [2, 1.0], [3, 1.0], [2, 1.0],
+        [1, 1.0], [1, 1.0], [1, 1.6],
+        [2, 1.0], [2, 1.0], [1, 1.0], [2, 1.0],
+        [3, 2.0]
+      ]
+    },
+    {
+      id: 1,
+      bpm: 92,
+      speedZ: 2.55,
+      targetAudience: 22,
+      sunTint: 'rgba(255, 198, 120, 0.26)',
+      ambientTint: 'rgba(255, 176, 92, 0.08)',
+      spotlight: false,
+      bunting: true,
+      nightSky: false,
+      // Lightly Row / Chou-chou (C major: G=2, F=3, E=4, D=5, C=6 -> 24 notes)
+      melody: [
+        [2, 1.0], [4, 1.0], [4, 1.5],
+        [3, 1.0], [5, 1.0], [5, 1.5],
+        [6, 0.9], [5, 0.9], [4, 0.9], [3, 0.9],
+        [2, 0.95], [2, 0.95], [2, 1.6],
+        [2, 1.0], [4, 1.0], [4, 1.5],
+        [3, 1.0], [5, 1.0], [5, 1.5],
+        [6, 0.95], [4, 0.95], [2, 0.95], [2, 0.95],
+        [6, 2.1]
+      ]
+    },
+    {
+      id: 2,
+      bpm: 98,
+      speedZ: 2.75,
+      targetAudience: 36,
+      sunTint: 'rgba(255, 224, 150, 0.22)',
+      ambientTint: 'rgba(130, 62, 110, 0.10)',
+      spotlight: true,
+      bunting: true,
+      nightSky: false,
+      // Ode to Joy - Full School Recital (30 notes)
+      melody: [
+        [4, 1.0], [4, 1.0], [3, 1.0], [2, 1.0],
+        [2, 1.0], [3, 1.0], [4, 1.0], [5, 1.0],
+        [6, 1.0], [6, 1.0], [5, 1.0], [4, 1.0],
+        [4, 1.25], [5, 0.85], [5, 1.75],
+        [4, 1.0], [4, 1.0], [3, 1.0], [2, 1.0],
+        [2, 1.0], [3, 1.0], [4, 1.0], [5, 1.0],
+        [6, 1.0], [6, 1.0], [5, 1.0], [4, 1.0],
+        [5, 1.25], [6, 0.85], [6, 2.2]
+      ]
+    },
+    {
+      id: 3,
+      bpm: 96,
+      speedZ: 2.7,
+      targetAudience: 36,
+      sunTint: 'rgba(150, 200, 255, 0.22)',
+      ambientTint: 'rgba(24, 34, 78, 0.28)',
+      spotlight: true,
+      bunting: true,
+      nightSky: true,
+      // Twinkle Twinkle Starlight Encore (28 notes, uses all 6 holes)
+      melody: [
+        [6, 1.0], [6, 1.0], [2, 1.0], [2, 1.0],
+        [1, 1.0], [1, 1.0], [2, 1.65],
+        [3, 1.0], [3, 1.0], [4, 1.0], [4, 1.0],
+        [5, 1.0], [5, 1.0], [6, 1.65],
+        [2, 1.0], [2, 1.0], [3, 1.0], [3, 1.0],
+        [4, 1.0], [4, 1.0], [5, 1.65],
+        [6, 1.0], [6, 1.0], [2, 1.0], [2, 1.0],
+        [1, 1.0], [2, 1.0], [6, 2.3]
+      ]
+    }
+  ];
+
+  // =========================================================================
+  // 2. GENERATED TEXTURE ASSETS (Hybrid Texture + Vector System)
+  // =========================================================================
+  const assets = {
+    roomBg: { img: new Image(), loaded: false },
+    woodDesk: { img: new Image(), loaded: false }
+  };
+  assets.roomBg.img.onload = () => { assets.roomBg.loaded = true; };
+  assets.roomBg.img.src = './assets/music_room_bg.jpg';
+  assets.woodDesk.img.onload = () => { assets.woodDesk.loaded = true; };
+  assets.woodDesk.img.src = './assets/wood_desk.jpg';
+
+  // =========================================================================
+  // 3. WEB AUDIO PROCEDURAL RECORDER SYNTHESIZER
+  // =========================================================================
+  class RecorderAudio {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.masterGain = null;
+      this.noiseBuffer = null;
+      this.activeVoice = null;
+      this.currentFreq = 0;
+    }
+
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        return;
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 0.72;
+      this.masterGain.connect(this.ctx.destination);
+
+      // Build reusable soft breath noise buffer
+      const sampleRate = this.ctx.sampleRate;
+      const len = sampleRate * 1.2;
+      const buf = this.ctx.createBuffer(1, len, sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.08 * white) / 1.08;
+        data[i] = last * 2.4;
+      }
+      this.noiseBuffer = buf;
+    }
+
+    setMuted(m) {
+      this.muted = m;
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(m ? 0 : 0.72, this.ctx.currentTime, 0.03);
+      }
+    }
+
+    startOrGlideNote(freq, quirkyOffset = 0) {
+      this.init();
+      if (!this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      const targetFreq = freq * (1 + quirkyOffset);
+
+      if (this.activeVoice) {
+        // Smooth legato pitch transition as fingers slide/change
+        this.activeVoice.osc1.frequency.setTargetAtTime(targetFreq, now, 0.022);
+        this.activeVoice.osc2.frequency.setTargetAtTime(targetFreq * 2, now, 0.022);
+        this.activeVoice.breathFilter.frequency.setTargetAtTime(Math.min(3400, targetFreq * 2.1), now, 0.03);
+        this.activeVoice.env.gain.setTargetAtTime(0.32, now, 0.03);
+        this.triggerChiff(targetFreq, 0.06);
+        this.currentFreq = targetFreq;
+        return;
+      }
+
+      // Fundamental warm wooden sine + gentle 2nd harmonic triangle
+      const osc1 = this.ctx.createOscillator();
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(targetFreq, now);
+
+      const osc2 = this.ctx.createOscillator();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(targetFreq * 2, now);
+
+      const osc2Gain = this.ctx.createGain();
+      osc2Gain.gain.value = 0.11;
+
+      // Natural subtle breath vibrato
+      const lfo = this.ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 5.1;
+      const lfoGain = this.ctx.createGain();
+      lfoGain.gain.setValueAtTime(0.4, now);
+      lfoGain.gain.linearRampToValueAtTime(3.6, now + 0.45);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc1.frequency);
+
+      // Warm wooden body lowpass filter
+      const bodyFilter = this.ctx.createBiquadFilter();
+      bodyFilter.type = 'lowpass';
+      bodyFilter.frequency.value = 1950;
+      bodyFilter.Q.value = 1.1;
+
+      // Continuous soft recorder air breath
+      const breathSrc = this.ctx.createBufferSource();
+      breathSrc.buffer = this.noiseBuffer;
+      breathSrc.loop = true;
+
+      const breathFilter = this.ctx.createBiquadFilter();
+      breathFilter.type = 'bandpass';
+      breathFilter.frequency.value = Math.min(3400, targetFreq * 2.1);
+      breathFilter.Q.value = 3.2;
+
+      const breathGain = this.ctx.createGain();
+      breathGain.gain.value = 0.055;
+
+      const env = this.ctx.createGain();
+      env.gain.setValueAtTime(0.001, now);
+      env.gain.linearRampToValueAtTime(0.34, now + 0.045);
+      env.gain.setTargetAtTime(0.28, now + 0.05, 0.12);
+
+      osc1.connect(bodyFilter);
+      osc2.connect(osc2Gain);
+      osc2Gain.connect(bodyFilter);
+      bodyFilter.connect(env);
+
+      breathSrc.connect(breathFilter);
+      breathFilter.connect(breathGain);
+      breathGain.connect(env);
+
+      env.connect(this.masterGain);
+
+      osc1.start(now);
+      osc2.start(now);
+      lfo.start(now);
+      breathSrc.start(now);
+
+      this.triggerChiff(targetFreq, 0.11);
+
+      this.activeVoice = { osc1, osc2, lfo, breathSrc, breathFilter, env };
+      this.currentFreq = targetFreq;
+    }
+
+    triggerChiff(freq, level) {
+      if (!this.ctx || !this.noiseBuffer || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = Math.min(3800, freq * 2.4);
+      filter.Q.value = 4.0;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(level, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.09);
+    }
+
+    stopNote() {
+      if (!this.activeVoice || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const v = this.activeVoice;
+      this.activeVoice = null;
+      v.env.gain.cancelScheduledValues(now);
+      v.env.gain.setTargetAtTime(0.0001, now, 0.032);
+      setTimeout(() => {
+        try {
+          v.osc1.stop();
+          v.osc2.stop();
+          v.lfo.stop();
+          v.breathSrc.stop();
+          v.env.disconnect();
+        } catch (_) {}
+      }, 160);
+    }
+
+    // Gentle sparkle chime + warm accompaniment chord when a note blooms
+    playBloomSparkle(freq, quality, chain) {
+      if (!this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      const ratios = quality === 'perfect' ? [1.0, 1.5, 2.0] : [1.0, 1.25];
+      ratios.forEach((r, idx) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * r * 0.5, now + idx * 0.025);
+        const g = this.ctx.createGain();
+        const peak = (quality === 'perfect' ? 0.09 : 0.055) / (idx + 1);
+        g.gain.setValueAtTime(0.0001, now + idx * 0.025);
+        g.gain.linearRampToValueAtTime(peak, now + idx * 0.025 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + idx * 0.025 + 0.42);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now + idx * 0.025);
+        osc.stop(now + idx * 0.025 + 0.46);
+      });
+
+      // Rhythmic soft audience clap when chain >= 3
+      if (chain >= 3 && this.noiseBuffer) {
+        const clap = this.ctx.createBufferSource();
+        clap.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1450 + Math.random() * 350;
+        bp.Q.value = 2.0;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now + 0.04);
+        g.gain.linearRampToValueAtTime(Math.min(0.11, 0.03 + chain * 0.01), now + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+        clap.connect(bp);
+        bp.connect(g);
+        g.connect(this.masterGain);
+        clap.start(now + 0.04);
+        clap.stop(now + 0.16);
+      }
+    }
+
+    // Warm audience applause & celebratory arpeggio on stage clear
+    playStageApplause() {
+      this.init();
+      if (!this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      const arp = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      arp.forEach((f, i) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + i * 0.085);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now + i * 0.085);
+        g.gain.linearRampToValueAtTime(0.11, now + i * 0.085 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0006, now + i * 0.085 + 0.72);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now + i * 0.085);
+        osc.stop(now + i * 0.085 + 0.76);
+      });
+
+      if (this.noiseBuffer) {
+        for (let k = 0; k < 14; k++) {
+          const t0 = now + 0.06 + k * 0.095 + Math.random() * 0.04;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 1100 + Math.random() * 900;
+          bp.Q.value = 1.6;
+          const g = this.ctx.createGain();
+          const envPeak = Math.sin((k / 13) * Math.PI) * 0.085 + 0.025;
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(envPeak, t0 + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.14);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(this.masterGain);
+          src.start(t0);
+          src.stop(t0 + 0.16);
+        }
+      }
+    }
+  }
+
+  const audio = new RecorderAudio();
+
+  // =========================================================================
+  // 4. CANVAS, CAMERA & PERSPECTIVE PROJECTION ENGINE (CORE TECHNIQUE)
+  // =========================================================================
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+  if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+      const rr = Math.min(typeof r === 'number' ? r : 0, w * 0.5, h * 0.5);
+      this.moveTo(x + rr, y);
+      this.arcTo(x + w, y, x + w, y + h, rr);
+      this.arcTo(x + w, y + h, x, y + h, rr);
+      this.arcTo(x, y + h, x, y, rr);
+      this.arcTo(x, y, x + w, y, rr);
+      this.closePath();
+      return this;
+    };
+  }
+
+  const view = {
+    w: window.innerWidth,
+    h: window.innerHeight,
+    dpr: Math.min(window.devicePixelRatio || 1, 2)
+  };
+
+  const camera = {
+    vanishX: 0,
+    vanishY: 0,
+    depth: 600,
+    swayX: 0,
+    swayY: 0,
+    pitchTilt: 0
+  };
+
+  // Core perspective projection: scale = cameraDepth / z
+  function projectPerspective(worldX, worldY, z) {
+    const safeZ = Math.max(0.18, z);
+    const scale = camera.depth / safeZ;
+    return {
+      x: camera.vanishX + camera.swayX + worldX * scale,
+      y: camera.vanishY + camera.swayY + worldY * scale,
+      scale
+    };
+  }
+
+  function resizeCanvas() {
+    view.w = window.innerWidth;
+    view.h = window.innerHeight;
+    view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(view.w * view.dpr);
+    canvas.height = Math.round(view.h * view.dpr);
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+
+    camera.vanishX = view.w * 0.5;
+    camera.vanishY = view.h * 0.43;
+    camera.depth = Math.min(view.w * 0.52, view.h * 0.90);
+    computeFingeringBarLayout();
+  }
+
+  // =========================================================================
+  // 5. WORLD ENTITIES & PERSISTENT ACCUMULATIONS
+  // =========================================================================
+  const state = {
+    time: 0,
+    stageIndex: 0,
+    clearedStages: new Set(),
+    melodyCursor: 0,
+    spawnTimer: 0.45,
+    songNotesHitInStage: 0,
+    stageCelebrateTimer: 0,
+    stageBannerAlpha: 0,
+
+    // Chain & accumulations
+    chain: 0,
+    bestChain: 0,
+    resonance: 0, // 0..1 smooth glow energy
+    totalNotesCollected: 0,
+    garlandNotes: [], // Accumulation #1: persistent glowing note ribbon
+    flyingComets: [], // Notes arcing from recorder up into the garland
+
+    // Active notes flowing along perspective lane
+    laneNotes: [],
+
+    // Recorder fingering state
+    directPointers: new Map(), // pointerId -> holeIndex (1..6)
+    heldKeys: new Set(),       // holeIndex (1..6)
+    holeDirect: [false, false, false, false, false, false], // 0..5
+    holeAssist: [false, false, false, false, false, false], // 0..5 (single-finger auto upper seal)
+    holePressAnim: [0, 0, 0, 0, 0, 0],
+    activeCount: 0,
+    isBlowing: false,
+    breathStrength: 0,
+    lastHitFeedback: null, // { color, textSymbol, timer, x, y, scale }
+    lastInteractionTime: -10,
+    hitFlash: 0,
+
+    // Beat clock for world pulse even when idle
+    beatPhase: 0,
+    beatPulse: 0
+  };
+
+  // Real-size recorder bar layout (bottom of screen)
+  const barLayout = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    holes: [] // { index: 1..6, x, y, r }
+  };
+
+  function computeFingeringBarLayout() {
+    const barW = Math.min(view.w * 0.84, 860);
+    const barH = Math.max(76, Math.min(112, view.h * 0.145));
+    const barX = (view.w - barW) * 0.5;
+    const barY = view.h - barH - Math.max(12, view.h * 0.022);
+
+    barLayout.x = barX;
+    barLayout.y = barY;
+    barLayout.w = barW;
+    barLayout.h = barH;
+    barLayout.holes = [];
+
+    // Left mouthpiece area + 6 evenly grouped ergonomic tone holes (3 left hand + slight gap + 3 right hand)
+    const startX = barX + barW * 0.175;
+    const endX = barX + barW * 0.865;
+    const span = endX - startX;
+    const holeR = Math.max(24, Math.min(39, barH * 0.35, span / 14.5));
+    const holeY = barY + barH * 0.50;
+
+    for (let i = 0; i < HOLE_COUNT; i++) {
+      // Natural recorder grouping: slight extra spacing between hole 3 and hole 4
+      const baseT = i / (HOLE_COUNT - 1);
+      const handGap = i >= 3 ? 0.022 : -0.022;
+      const hx = startX + (baseT + handGap) * span;
+      barLayout.holes.push({
+        index: i + 1,
+        x: hx,
+        y: holeY,
+        r: holeR
+      });
+    }
+  }
+
+  // Dust motes drifting through window sunbeams (48 particles, alive even when idle)
+  const dustMotes = [];
+  for (let i = 0; i < MAX_DUST_MOTES; i++) {
+    dustMotes.push({
+      x: Math.random(),
+      y: Math.random() * 0.78,
+      r: 1.2 + Math.random() * 2.6,
+      vx: 0.004 + Math.random() * 0.008,
+      vy: -0.002 + Math.random() * 0.006,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.18 + Math.random() * 0.42
+    });
+  }
+
+  // Twinkling night stars for Stage 4 encore
+  const nightStars = [];
+  for (let i = 0; i < 42; i++) {
+    nightStars.push({
+      x: 0.02 + Math.random() * 0.24,
+      y: 0.08 + Math.random() * 0.54,
+      r: 1.0 + Math.random() * 2.2,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  // =========================================================================
+  // 6. ACCUMULATION #2: GATHERING AUDIENCE (36 listeners across 3 depth rows + 4 birds)
+  // =========================================================================
+  const HAIR_PALETTE = ['#3a2820', '#5a3a26', '#2a2228', '#6b4528', '#44302a', '#242936'];
+  const SHIRT_PALETTE = ['#f27d72', '#5cb8b2', '#f4b956', '#729fe8', '#98c973', '#c08ae0', '#f09458', '#6ec3e8'];
+  const SKIN_PALETTE = ['#fde2cc', '#f9d6bc', '#fbe0c7', '#f5cca9'];
+
+  const audiencePool = [];
+  function buildAudiencePool() {
+    audiencePool.length = 0;
+    // 3 depth rows placed left & right of the central perspective lane so they frame the recital!
+    const rows = [
+      { z: 3.15, worldY: 0.46, slots: [-1.42, 1.42, -1.85, 1.85, -2.28, 2.28, -1.12, 1.12, -2.68, 2.68] },
+      { z: 4.35, worldY: 0.40, slots: [-1.25, 1.25, -1.72, 1.72, -2.20, 2.20, -2.70, 2.70, -0.78, 0.78, -3.15, 3.15] },
+      { z: 5.70, worldY: 0.34, slots: [-1.05, 1.05, -1.58, 1.58, -2.12, 2.12, -2.66, 2.66, -3.20, 3.20, -0.52, 0.52, -3.72, 3.72] }
+    ];
+
+    let idx = 0;
+    // Interleave rows so front curious classmates appear first, then fill deeper rows naturally
+    const maxLen = Math.max(...rows.map(r => r.slots.length));
+    for (let s = 0; s < maxLen; s++) {
+      for (let r = 0; r < rows.length; r++) {
+        if (s < rows[r].slots.length && idx < MAX_AUDIENCE) {
+          const isTeacher = idx === 7;
+          audiencePool.push({
+            id: idx,
+            worldX: rows[r].slots[s],
+            worldY: rows[r].worldY,
+            z: rows[r].z + (Math.random() - 0.5) * 0.16,
+            hairColor: isTeacher ? '#483428' : HAIR_PALETTE[idx % HAIR_PALETTE.length],
+            shirtColor: isTeacher ? '#3d6373' : SHIRT_PALETTE[(idx * 3) % SHIRT_PALETTE.length],
+            skinColor: SKIN_PALETTE[idx % SKIN_PALETTE.length],
+            hairStyle: idx % 4,
+            hasGlasses: isTeacher || idx % 9 === 4,
+            isTeacher,
+            bobPhase: Math.random() * Math.PI * 2,
+            heightScale: isTeacher ? 1.16 : 0.88 + (idx % 5) * 0.045,
+            active: idx < 1, // Start with 1 curious classmate (+1 window bird = 2 total)
+            appearAnim: idx < 1 ? 1 : 0,
+            cheerTimer: 0
+          });
+          idx++;
+        }
+      }
+    }
+  }
+  buildAudiencePool();
+
+  // Window birds perched along the left sunlit windows
+  const windowBirds = [
+    { worldX: -2.55, worldY: -0.05, z: 2.9, color: '#a87d56', belly: '#f7ead9', hopPhase: 0.2, active: true, appearAnim: 1 },
+    { worldX: -2.85, worldY: -0.18, z: 3.8, color: '#7ba7c7', belly: '#eef6fc', hopPhase: 1.9, active: false, appearAnim: 0 },
+    { worldX: -3.10, worldY: -0.08, z: 4.7, color: '#e0b354', belly: '#fff6d6', hopPhase: 3.4, active: false, appearAnim: 0 },
+    { worldX: -3.35, worldY: -0.22, z: 5.5, color: '#d97a72', belly: '#fce9e6', hopPhase: 5.1, active: false, appearAnim: 0 }
+  ];
+
+  function getActiveAudienceCount() {
+    let c = 0;
+    for (let i = 0; i < audiencePool.length; i++) if (audiencePool[i].active) c++;
+    for (let i = 0; i < windowBirds.length; i++) if (windowBirds[i].active) c++;
+    return c;
+  }
+
+  function summonAudience(count = 1) {
+    for (let k = 0; k < count; k++) {
+      // Every 6th summon brings a new window bird if available
+      const activeTotal = getActiveAudienceCount();
+      if (activeTotal % 5 === 0) {
+        const nextBird = windowBirds.find(b => !b.active);
+        if (nextBird) {
+          nextBird.active = true;
+          nextBird.appearAnim = 0.01;
+          continue;
+        }
+      }
+      const nextPerson = audiencePool.find(p => !p.active);
+      if (nextPerson) {
+        nextPerson.active = true;
+        nextPerson.appearAnim = 0.01;
+        nextPerson.cheerTimer = 1.4;
+      }
+    }
+    updateHudDom();
+  }
+
+  // =========================================================================
+  // 7. PARTICLES & ACCUMULATION #1 (MELODY GARLAND)
+  // =========================================================================
+  const particles = [];
+
+  function spawnParticle(opts) {
+    if (particles.length >= MAX_PARTICLES) {
+      particles.shift();
+    }
+    particles.push({
+      x: opts.x,
+      y: opts.y,
+      vx: opts.vx || 0,
+      vy: opts.vy || 0,
+      size: opts.size || 6,
+      color: opts.color || '#ffd166',
+      alpha: opts.alpha ?? 1,
+      life: opts.life || 0.9,
+      maxLife: opts.life || 0.9,
+      kind: opts.kind || 'dot', // 'dot' | 'note' | 'puff' | 'star' | 'confetti' | 'ring'
+      rot: opts.rot || 0,
+      vrot: opts.vrot || 0,
+      gravity: opts.gravity || 0
+    });
+  }
+
+  function spawnNoteBurst(x, y, color, quality, chain) {
+    const count = quality === 'perfect' ? 18 : 11;
+    spawnParticle({ x, y, size: 18, color, kind: 'ring', life: 0.55 });
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+      const spd = 65 + Math.random() * 145;
+      spawnParticle({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        size: i % 4 === 0 ? 15 : 4 + Math.random() * 5,
+        color: i % 3 === 0 ? '#fff6cc' : color,
+        kind: i % 4 === 0 ? (chain >= 4 ? 'star' : 'note') : 'dot',
+        life: 0.65 + Math.random() * 0.45,
+        gravity: 90
+      });
+    }
+  }
+
+  function spawnBreathPuff(color) {
+    const tip = projectPerspective(0, 0.34, 1.05);
+    spawnParticle({
+      x: tip.x + (Math.random() - 0.5) * 14,
+      y: tip.y - 6,
+      vx: (Math.random() - 0.5) * 38,
+      vy: -42 - Math.random() * 48,
+      size: 6 + Math.random() * 7,
+      color: state.chain >= 4 ? color : 'rgba(255, 252, 240, 0.78)',
+      alpha: 0.55,
+      kind: 'puff',
+      life: 0.62 + Math.random() * 0.25,
+      gravity: -16
+    });
+  }
+
+  function spawnCelebrationConfetti() {
+    const colors = ['#f472b6', '#38bdf8', '#34d399', '#fbbf24', '#fb923c', '#f87171', '#ffffff'];
+    for (let i = 0; i < 65; i++) {
+      spawnParticle({
+        x: Math.random() * view.w,
+        y: -15 - Math.random() * 120,
+        vx: (Math.random() - 0.5) * 90,
+        vy: 55 + Math.random() * 115,
+        size: 6 + Math.random() * 7,
+        color: colors[i % colors.length],
+        kind: i % 5 === 0 ? 'note' : 'confetti',
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 7,
+        life: 2.6 + Math.random() * 1.4,
+        gravity: 22
+      });
+    }
+  }
+
+  function addNoteToGarland(holesCount, startX, startY) {
+    state.totalNotesCollected++;
+    const def = NOTE_DEFS[holesCount] || NOTE_DEFS[3];
+    const slotIdx = state.garlandNotes.length < MAX_GARLAND_NOTES
+      ? state.garlandNotes.length
+      : state.totalNotesCollected % MAX_GARLAND_NOTES;
+
+    // 4 arching melody ribbons across the upper room in 3D space
+    const row = Math.floor(slotIdx / 32); // 0..3
+    const col = slotIdx % 32;
+    const t = (col + 0.5) / 32;
+    const targetWorldX = -2.15 + t * 4.30;
+    const archCurve = Math.sin(t * Math.PI) * 0.26;
+    const targetWorldY = -1.26 + row * 0.22 - archCurve;
+    const targetZ = 4.15 + row * 0.35;
+
+    const noteEntry = {
+      holes: holesCount,
+      color: def.color,
+      glow: def.glow,
+      worldX: targetWorldX,
+      worldY: targetWorldY,
+      z: targetZ,
+      phase: col * 0.35,
+      pop: 0.01,
+      row,
+      col
+    };
+
+    if (state.garlandNotes.length < MAX_GARLAND_NOTES) {
+      state.garlandNotes.push(noteEntry);
+    } else {
+      state.garlandNotes[slotIdx] = noteEntry;
+    }
+
+    // Launch visible glowing comet flying from the recorder up to the garland
+    state.flyingComets.push({
+      startX,
+      startY,
+      targetEntry: noteEntry,
+      color: def.color,
+      t: 0
+    });
+
+    updateHudDom();
+  }
+
+  // =========================================================================
+  // 8. HUD SYNC (2 Fixed UI Controls)
+  // =========================================================================
+  const elNotes = document.getElementById('count-notes');
+  const elAudience = document.getElementById('count-audience');
+  const elStageDots = Array.from(document.querySelectorAll('.stage-dot'));
+  const elAudioBtn = document.getElementById('hud-audio');
+  const elAudioOn = document.getElementById('audio-icon-on');
+  const elAudioOff = document.getElementById('audio-icon-off');
+
+  function updateHudDom() {
+    elNotes.textContent = String(state.totalNotesCollected);
+    elAudience.textContent = String(getActiveAudienceCount());
+    elStageDots.forEach((dot, idx) => {
+      dot.classList.toggle('active', idx === state.stageIndex);
+      dot.classList.toggle('cleared', state.clearedStages.has(idx));
+    });
+  }
+
+  elStageDots.forEach((dot) => {
+    dot.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      audio.init();
+      const idx = Number(dot.dataset.stage);
+      selectStage(idx, true);
+    });
+  });
+
+  elAudioBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    audio.init();
+    const nextMuted = !audio.muted;
+    audio.setMuted(nextMuted);
+    elAudioOn.style.display = nextMuted ? 'none' : 'block';
+    elAudioOff.style.display = nextMuted ? 'block' : 'none';
+  });
+
+  function selectStage(index, userTriggered = false) {
+    state.stageIndex = index % STAGES.length;
+    state.melodyCursor = 0;
+    state.songNotesHitInStage = 0;
+    state.spawnTimer = 0.35;
+    state.laneNotes = [];
+    state.stageBannerAlpha = 1.0;
+
+    // Ensure audience is at least suitable for this stage so jumping to Recital feels festive
+    const minForStage = state.stageIndex === 0 ? 2 : state.stageIndex === 1 ? 10 : 22;
+    while (getActiveAudienceCount() < minForStage) {
+      summonAudience(1);
+    }
+
+    if (userTriggered) {
+      audio.playBloomSparkle(NOTE_DEFS[2].freq, 'perfect', 3);
+    }
+    updateHudDom();
+  }
+
+  // =========================================================================
+  // 9. FINGERING INPUT SYSTEM (Multi-touch, Tap/Drag/Swipe & Keyboard Assist)
+  // =========================================================================
+  function getHoleAtPoint(px, py) {
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < barLayout.holes.length; i++) {
+      const h = barLayout.holes[i];
+      const dx = px - h.x;
+      const dy = py - h.y;
+      const dist = Math.hypot(dx, dy);
+      // Generous hit radius for joyful iPad tapping & dragging
+      if (dist <= h.r * 1.58 && dist < bestDist) {
+        bestDist = dist;
+        best = h.index;
+      }
+    }
+    // Also allow tapping anywhere inside the recorder tube bar to snap to nearest hole
+    if (best === 0 &&
+        px >= barLayout.x - 16 && px <= barLayout.x + barLayout.w + 16 &&
+        py >= barLayout.y - 24 && py <= barLayout.y + barLayout.h + 24) {
+      for (let i = 0; i < barLayout.holes.length; i++) {
+        const dx = Math.abs(px - barLayout.holes[i].x);
+        if (dx < bestDist) {
+          bestDist = dx;
+          best = barLayout.holes[i].index;
+        }
+      }
+    }
+    return best;
+  }
+
+  function recomputeFingering(triggeredFreshPress = false) {
+    for (let i = 0; i < HOLE_COUNT; i++) {
+      state.holeDirect[i] = false;
+      state.holeAssist[i] = false;
+    }
+
+    let highestDirect = 0;
+    let directCount = 0;
+
+    state.directPointers.forEach((holeIdx) => {
+      if (holeIdx >= 1 && holeIdx <= HOLE_COUNT && !state.holeDirect[holeIdx - 1]) {
+        state.holeDirect[holeIdx - 1] = true;
+        directCount++;
+        if (holeIdx > highestDirect) highestDirect = holeIdx;
+      }
+    });
+
+    state.heldKeys.forEach((holeIdx) => {
+      if (holeIdx >= 1 && holeIdx <= HOLE_COUNT && !state.holeDirect[holeIdx - 1]) {
+        state.holeDirect[holeIdx - 1] = true;
+        directCount++;
+        if (holeIdx > highestDirect) highestDirect = holeIdx;
+      }
+    });
+
+    // Ergonomic single-finger / slide assist:
+    // If touching hole k with 1 pointer/key (or touching higher holes), softly assist-seal holes 1..k-1
+    // so both single-finger tap/swipe AND full multi-touch fingerings work effortlessly!
+    let effectiveCount = 0;
+    if (directCount === 1 && highestDirect >= 1) {
+      for (let i = 0; i < highestDirect; i++) {
+        if (!state.holeDirect[i]) state.holeAssist[i] = true;
+      }
+      effectiveCount = highestDirect;
+    } else if (directCount > 1) {
+      // Multi-touch or multi-key: honor exact fingers; if contiguous or near-contiguous from hole 1, count sealed holes
+      effectiveCount = directCount;
+      // Gently assist small gaps when playing multi-finger so clumsy fingers still feel musical
+      for (let i = 0; i < highestDirect; i++) {
+        if (!state.holeDirect[i] && directCount >= highestDirect - 1) {
+          state.holeAssist[i] = true;
+          effectiveCount = highestDirect;
+        }
+      }
+    }
+
+    const prevCount = state.activeCount;
+    const wasBlowing = state.isBlowing;
+    state.activeCount = effectiveCount;
+    state.isBlowing = effectiveCount > 0;
+
+    if (state.isBlowing) {
+      state.lastInteractionTime = state.time;
+      const noteDef = NOTE_DEFS[Math.max(1, Math.min(HOLE_COUNT, effectiveCount))];
+      // Slight gentle woody pitch nuance if unusual multi-finger gap, always warm & musical
+      const quirky = (directCount > 1 && highestDirect > directCount + 1) ? 0.015 : 0;
+
+      if (!wasBlowing || prevCount !== effectiveCount || triggeredFreshPress) {
+        audio.startOrGlideNote(noteDef.freq, quirky);
+        spawnBreathPuff(noteDef.color);
+        tryEvaluateNoteHit(effectiveCount, true);
+      }
+    } else if (wasBlowing) {
+      audio.stopNote();
+    }
+  }
+
+  // Pointer events (handles iPad multi-touch, single-finger tap, drag/swipe glissando, and mouse)
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    audio.init();
+    if (canvas.setPointerCapture) {
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+
+    let holeIdx = getHoleAtPoint(e.clientX, e.clientY);
+
+    // Super welcoming forgiveness: if user taps on the approaching note or upper recorder area,
+    // helpfully map to the next approaching note's fingering so EVERY tap produces joyful music!
+    if (holeIdx === 0) {
+      const nextNote = getNearestActiveNote();
+      if (nextNote) {
+        holeIdx = nextNote.holes;
+      } else {
+        // Map horizontal screen position across the 6 holes
+        const ratio = Math.max(0, Math.min(0.999, (e.clientX - view.w * 0.15) / (view.w * 0.70)));
+        holeIdx = 1 + Math.floor(ratio * HOLE_COUNT);
+      }
+    }
+
+    state.directPointers.set(e.pointerId, holeIdx);
+    recomputeFingering(true);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!state.directPointers.has(e.pointerId)) return;
+    e.preventDefault();
+    const holeIdx = getHoleAtPoint(e.clientX, e.clientY);
+    if (holeIdx >= 1 && state.directPointers.get(e.pointerId) !== holeIdx) {
+      state.directPointers.set(e.pointerId, holeIdx);
+      recomputeFingering(true);
+    }
+  });
+
+  function releasePointer(e) {
+    if (!state.directPointers.has(e.pointerId)) return;
+    state.directPointers.delete(e.pointerId);
+    recomputeFingering(false);
+  }
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+  canvas.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse') releasePointer(e);
+  });
+
+  // Keyboard support (1-6 or A S D F G H)
+  const KEY_TO_HOLE = {
+    '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6,
+    'a': 1, 's': 2, 'd': 3, 'f': 4, 'g': 5, 'h': 6
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    const hole = KEY_TO_HOLE[e.key.toLowerCase()];
+    if (!hole) return;
+    audio.init();
+    state.heldKeys.add(hole);
+    recomputeFingering(true);
+  });
+  window.addEventListener('keyup', (e) => {
+    const hole = KEY_TO_HOLE[e.key.toLowerCase()];
+    if (!hole) return;
+    state.heldKeys.delete(hole);
+    recomputeFingering(false);
+  });
+
+  // =========================================================================
+  // 10. SONG FLOW & FORGIVING JUDGMENT ENGINE
+  // =========================================================================
+  function getNearestActiveNote() {
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < state.laneNotes.length; i++) {
+      const n = state.laneNotes[i];
+      if (n.hit || n.missed) continue;
+      const dist = Math.abs(n.z - Z_HIT);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  function tryEvaluateNoteHit(effectiveHoles, isFreshAction) {
+    // Find the front-most unhit note inside the wide forgiving hit window
+    let candidate = null;
+    let bestScore = Infinity;
+
+    for (let i = 0; i < state.laneNotes.length; i++) {
+      const n = state.laneNotes[i];
+      if (n.hit || n.missed) continue;
+      if (n.z >= HIT_Z_MIN && n.z <= HIT_Z_MAX) {
+        const zDist = Math.abs(n.z - Z_HIT);
+        // When holding steadily (not fresh tap), wait until note reaches comfortable front zone
+        if (!isFreshAction && n.z > AUTO_HOLD_Z) continue;
+        if (zDist < bestScore) {
+          bestScore = zDist;
+          candidate = n;
+        }
+      }
+    }
+
+    if (!candidate) {
+      // Free-play joy! Even between notes, blowing creates a sparkle & pleases nearby listeners
+      if (isFreshAction) {
+        const holeObj = barLayout.holes[effectiveHoles - 1];
+        if (holeObj) {
+          const def = NOTE_DEFS[effectiveHoles];
+          spawnParticle({
+            x: holeObj.x,
+            y: holeObj.y - 16,
+            vx: (Math.random() - 0.5) * 40,
+            vy: -75 - Math.random() * 40,
+            size: 14,
+            color: def.color,
+            kind: 'note',
+            life: 0.85
+          });
+        }
+      }
+      return false;
+    }
+
+    const diff = Math.abs(effectiveHoles - candidate.holes);
+    // Forgiving rule:
+    // - Exact holes -> 'perfect'
+    // - Off by 1 hole -> 'good' (still advances & builds chain!)
+    // - Off by 2+ holes when close enough -> 'gentle' (still advances song softly, never harsh!)
+    let quality = null;
+    if (diff === 0) {
+      quality = 'perfect';
+    } else if (diff === 1) {
+      quality = 'good';
+    } else if (candidate.z <= 1.62 && isFreshAction) {
+      quality = 'gentle';
+    } else {
+      return false;
+    }
+
+    // Register joyful hit!
+    candidate.hit = true;
+    candidate.hitAnim = 0.01;
+    state.songNotesHitInStage++;
+
+    if (quality === 'perfect' || quality === 'good') {
+      state.chain++;
+      if (state.chain > state.bestChain) state.bestChain = state.chain;
+    } else {
+      state.chain = Math.max(1, state.chain);
+    }
+
+    state.resonance = Math.min(1, state.resonance + (quality === 'perfect' ? 0.28 : 0.18));
+    state.hitFlash = quality === 'perfect' ? 1.0 : 0.65;
+
+    const noteDef = NOTE_DEFS[candidate.holes];
+    const proj = projectPerspective(candidate.worldX, candidate.worldY, Math.max(Z_HIT * 0.9, candidate.z));
+
+    audio.playBloomSparkle(noteDef.freq, quality, state.chain);
+    spawnNoteBurst(proj.x, proj.y, noteDef.color, quality, state.chain);
+    addNoteToGarland(candidate.holes, proj.x, proj.y);
+
+    // Visual-only feedback icon (no text reading needed!)
+    state.lastHitFeedback = {
+      symbol: quality === 'perfect' ? '★' : (quality === 'good' ? '♪' : '✿'),
+      color: quality === 'perfect' ? '#ffe066' : noteDef.color,
+      x: proj.x,
+      y: proj.y - 24,
+      timer: 0.72,
+      maxTimer: 0.72
+    };
+
+    // Cheer active audience & summon new listeners every 2 notes (or on chain milestones!)
+    for (let i = 0; i < audiencePool.length; i++) {
+      if (audiencePool[i].active) {
+        audiencePool[i].cheerTimer = Math.max(audiencePool[i].cheerTimer, quality === 'perfect' ? 0.9 : 0.55);
+      }
+    }
+    const stage = STAGES[state.stageIndex];
+    if (getActiveAudienceCount() < stage.targetAudience &&
+        (state.totalNotesCollected % 2 === 0 || state.chain % 3 === 0)) {
+      summonAudience(state.stageIndex >= 2 ? 2 : 1);
+    }
+
+    checkStageCompletion();
+    return true;
+  }
+
+  function checkStageCompletion() {
+    const stage = STAGES[state.stageIndex];
+    // Complete stage once player has played enough notes in the melody (forgiving: 75% of melody length!)
+    const needed = Math.max(6, Math.floor(stage.melody.length * 0.75));
+    if (state.songNotesHitInStage >= needed && state.stageCelebrateTimer <= 0) {
+      state.clearedStages.add(state.stageIndex);
+      state.stageCelebrateTimer = 3.2;
+      audio.playStageApplause();
+      spawnCelebrationConfetti();
+
+      // Bonus crowd cheer & arrival for the next stage!
+      summonAudience(3);
+      for (let i = 0; i < audiencePool.length; i++) {
+        if (audiencePool[i].active) audiencePool[i].cheerTimer = 2.8;
+      }
+      updateHudDom();
+    }
+  }
+
+  function spawnNextMelodyNote() {
+    const stage = STAGES[state.stageIndex];
+    const [holes, beats] = stage.melody[state.melodyCursor];
+    const def = NOTE_DEFS[holes];
+
+    state.laneNotes.push({
+      holes,
+      worldX: def.laneX,
+      worldY: 0.14,
+      z: Z_FAR,
+      color: def.color,
+      glow: def.glow,
+      hit: false,
+      hitAnim: 0,
+      missed: false,
+      pulseOffset: Math.random() * Math.PI * 2
+    });
+
+    state.melodyCursor = (state.melodyCursor + 1) % stage.melody.length;
+    const secPerBeat = 60 / stage.bpm;
+    // Slight breathing pause between loops of a song
+    const loopGap = state.melodyCursor === 0 ? 1.15 : 0;
+    state.spawnTimer = beats * secPerBeat + loopGap;
+  }
+
+  // =========================================================================
+  // 11. UPDATE LOOP (Alive even without input)
+  // =========================================================================
+  let lastTimestamp = 0;
+  let breathParticleAccum = 0;
+
+  function update(dt) {
+    state.time += dt;
+    const stage = STAGES[state.stageIndex];
+
+    // Gentle beat clock drives world sway, sunbeams, audience bobbing & guide pulses
+    const beatsPerSec = stage.bpm / 60;
+    state.beatPhase += dt * beatsPerSec;
+    const frac = state.beatPhase - Math.floor(state.beatPhase);
+    state.beatPulse = Math.pow(Math.max(0, 1 - frac * 2.4), 2);
+
+    // Subtle organic first-person camera breathing & note-pitch sway
+    const targetPitchTilt = state.isBlowing ? ((3.5 - state.activeCount) * 0.015) : 0;
+    camera.pitchTilt += (targetPitchTilt - camera.pitchTilt) * Math.min(1, dt * 7);
+    camera.swayX = Math.sin(state.time * 0.55) * 4.5 + Math.sin(state.time * 1.4) * state.resonance * 2.5;
+    camera.swayY = Math.cos(state.time * 0.42) * 3.0 - state.breathStrength * 3.5;
+
+    // Breath & resonance smoothing
+    const targetBreath = state.isBlowing ? 1 : 0;
+    state.breathStrength += (targetBreath - state.breathStrength) * Math.min(1, dt * 10);
+    state.resonance = Math.max(0, state.resonance - dt * 0.075);
+    state.hitFlash = Math.max(0, state.hitFlash - dt * 2.8);
+    state.stageBannerAlpha = Math.max(0, state.stageBannerAlpha - dt * 0.45);
+
+    // Continuous breath particles while blowing
+    if (state.isBlowing) {
+      breathParticleAccum += dt;
+      if (breathParticleAccum >= 0.095) {
+        breathParticleAccum = 0;
+        const def = NOTE_DEFS[Math.max(1, Math.min(HOLE_COUNT, state.activeCount))];
+        spawnBreathPuff(def.color);
+      }
+      // Holding fingering seamlessly catches approaching notes as they enter the sweet spot
+      tryEvaluateNoteHit(state.activeCount, false);
+    }
+
+    // Smooth hole press animations
+    for (let i = 0; i < HOLE_COUNT; i++) {
+      const target = state.holeDirect[i] ? 1.0 : (state.holeAssist[i] ? 0.65 : 0.0);
+      state.holePressAnim[i] += (target - state.holePressAnim[i]) * Math.min(1, dt * 18);
+    }
+
+    // Stage celebration countdown -> smooth advance to next stage
+    if (state.stageCelebrateTimer > 0) {
+      state.stageCelebrateTimer -= dt;
+      if (state.stageCelebrateTimer <= 0) {
+        selectStage((state.stageIndex + 1) % STAGES.length, false);
+      }
+    } else {
+      // Spawn melody notes continuously (keeps world alive even with zero input!)
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        spawnNextMelodyNote();
+      }
+    }
+
+    // Advance perspective lane notes from Z_FAR toward player
+    for (let i = state.laneNotes.length - 1; i >= 0; i--) {
+      const n = state.laneNotes[i];
+      if (n.hit) {
+        n.hitAnim += dt * 3.4;
+        n.z -= dt * stage.speedZ * 0.35;
+        if (n.hitAnim >= 1) {
+          state.laneNotes.splice(i, 1);
+        }
+        continue;
+      }
+
+      // Gentle deceleration near Z_HIT gives a comfortable visual reading beat right before arrival
+      const nearEase = n.z < 2.2 ? (0.78 + 0.22 * ((n.z - Z_NEAR_FADE) / (2.2 - Z_NEAR_FADE))) : 1.0;
+      n.z -= dt * stage.speedZ * Math.max(0.65, nearEase);
+
+      if (n.z < Z_NEAR_FADE) {
+        // Gentle non-punishing fade out if untouched
+        if (!n.missed) {
+          n.missed = true;
+          if (state.chain > 0) state.chain = Math.max(0, state.chain - 1);
+        }
+        state.laneNotes.splice(i, 1);
+      }
+    }
+
+    // Update audience pop-in & cheer timers
+    for (let i = 0; i < audiencePool.length; i++) {
+      const p = audiencePool[i];
+      if (p.active && p.appearAnim < 1) {
+        p.appearAnim = Math.min(1, p.appearAnim + dt * 2.4);
+      }
+      if (p.cheerTimer > 0) {
+        p.cheerTimer = Math.max(0, p.cheerTimer - dt);
+      }
+    }
+    for (let i = 0; i < windowBirds.length; i++) {
+      const b = windowBirds[i];
+      if (b.active && b.appearAnim < 1) {
+        b.appearAnim = Math.min(1, b.appearAnim + dt * 2.2);
+      }
+    }
+
+    // Update melody garland pop animations & flying comets
+    for (let i = 0; i < state.garlandNotes.length; i++) {
+      const g = state.garlandNotes[i];
+      if (g.pop < 1) g.pop = Math.min(1, g.pop + dt * 3.5);
+    }
+    for (let i = state.flyingComets.length - 1; i >= 0; i--) {
+      const c = state.flyingComets[i];
+      c.t += dt * 2.2;
+      if (c.t >= 1) {
+        c.targetEntry.pop = 0.25;
+        state.flyingComets.splice(i, 1);
+      }
+    }
+
+    // Update hit feedback icon
+    if (state.lastHitFeedback) {
+      state.lastHitFeedback.timer -= dt;
+      state.lastHitFeedback.y -= dt * 42;
+      if (state.lastHitFeedback.timer <= 0) state.lastHitFeedback = null;
+    }
+
+    // Update dust motes
+    for (let i = 0; i < dustMotes.length; i++) {
+      const m = dustMotes[i];
+      m.x += m.vx * dt;
+      m.y += (m.vy + Math.sin(state.time * 0.9 + m.phase) * 0.004) * dt;
+      if (m.x > 1.05) m.x = -0.05;
+      if (m.y < -0.05) m.y = 0.78;
+      if (m.y > 0.80) m.y = 0.02;
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.vy += p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vrot * dt;
+    }
+  }
+
+  // =========================================================================
+  // 12. RENDERING PIPELINE (Generated Textures + Crisp Vector Canvas 2D)
+  // =========================================================================
+
+  // Pass 1: Generated Music Room Background + Dynamic Sunbeams, Curtains, Bunting
+  function drawMusicRoomBackground() {
+    const W = view.w;
+    const H = view.h;
+    const stage = STAGES[state.stageIndex];
+
+    if (assets.roomBg.loaded) {
+      const img = assets.roomBg.img;
+      // Cover-fit with slight overscan margin for smooth camera sway
+      const pad = 18;
+      const targetW = W + pad * 2;
+      const targetH = H + pad * 2;
+      const imgAspect = img.naturalWidth / img.naturalHeight;
+      const viewAspect = targetW / targetH;
+      let dw, dh;
+      if (viewAspect > imgAspect) {
+        dw = targetW;
+        dh = targetW / imgAspect;
+      } else {
+        dh = targetH;
+        dw = targetH * imgAspect;
+      }
+      const dx = (W - dw) * 0.5 + camera.swayX * 0.55;
+      const dy = (H - dh) * 0.48 + camera.swayY * 0.55;
+      ctx.drawImage(img, dx, dy, dw, dh);
+    } else {
+      // Graceful procedural Canvas 2D fallback while image loads
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, '#c89b6e');
+      bgGrad.addColorStop(0.45, '#e8d8bc');
+      bgGrad.addColorStop(0.65, '#9d6b3f');
+      bgGrad.addColorStop(1, '#5e3b1f');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#2d5244';
+      ctx.fillRect(W * 0.28, H * 0.25, W * 0.44, H * 0.26);
+    }
+
+    // Stage lighting atmosphere overlay (Afternoon -> Golden Hour -> Recital -> Starlight Encore)
+    if (stage.ambientTint) {
+      ctx.fillStyle = stage.ambientTint;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Stage 4: Twinkling stars visible through the left music room windows
+    if (stage.nightSky) {
+      ctx.save();
+      for (let i = 0; i < nightStars.length; i++) {
+        const s = nightStars[i];
+        const tw = 0.45 + 0.55 * Math.sin(state.time * 2.8 + s.phase);
+        ctx.fillStyle = `rgba(255, 248, 200, ${tw * 0.85})`;
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Animated sunlight shafts streaming from the left windows
+    ctx.save();
+    const sway = Math.sin(state.time * 0.7) * 18;
+    const beamGrad = ctx.createLinearGradient(0, H * 0.12, W * 0.62, H * 0.72);
+    beamGrad.addColorStop(0, stage.sunTint);
+    beamGrad.addColorStop(1, 'rgba(255, 245, 210, 0)');
+    ctx.fillStyle = beamGrad;
+    for (let b = 0; b < 3; b++) {
+      const y0 = H * (0.08 + b * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(0, y0);
+      ctx.lineTo(W * 0.16, y0 + 20);
+      ctx.lineTo(W * (0.56 + b * 0.08) + sway, H * 0.76);
+      ctx.lineTo(W * (0.36 + b * 0.08) + sway, H * 0.76);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Gentle fluttering translucent curtain wave over the left window edge
+    const wave = Math.sin(state.time * 1.6) * 8;
+    ctx.fillStyle = 'rgba(255, 250, 236, 0.12)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(W * 0.09 + wave, H * 0.34, W * 0.06 - wave * 0.6, H * 0.68);
+    ctx.lineTo(0, H * 0.68);
+    ctx.closePath();
+    ctx.fill();
+
+    // Stage 3 & 4: Festive Recital Spotlight & Velvet Side Curtains
+    if (stage.spotlight) {
+      const spotGrad = ctx.createRadialGradient(
+        camera.vanishX, H * 0.44, 15,
+        camera.vanishX, H * 0.44, Math.max(W, H) * 0.56
+      );
+      spotGrad.addColorStop(0, `rgba(255, 246, 200, ${0.18 + state.resonance * 0.12})`);
+      spotGrad.addColorStop(0.55, 'rgba(255, 230, 175, 0.04)');
+      spotGrad.addColorStop(1, 'rgba(24, 12, 22, 0.32)');
+      ctx.fillStyle = spotGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Stylized vector stage velvet curtain drapes at top corners
+      drawRecitalCurtains(W, H);
+    }
+
+    // Stage 2, 3, 4: Cheerful decorative bunting pennants across upper room
+    if (stage.bunting) {
+      drawBuntingGarland(W, H);
+    }
+
+    // Floating sunlit dust motes
+    for (let i = 0; i < dustMotes.length; i++) {
+      const m = dustMotes[i];
+      const pulse = 0.6 + 0.4 * Math.sin(state.time * 1.9 + m.phase);
+      ctx.fillStyle = `rgba(255, 248, 220, ${m.alpha * pulse})`;
+      ctx.beginPath();
+      ctx.arc(m.x * W, m.y * H, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawRecitalCurtains(W, H) {
+    const sway = Math.sin(state.time * 1.1) * 5;
+    const drawSide = (dir) => {
+      const edgeX = dir < 0 ? 0 : W;
+      const innerX = dir < 0 ? W * 0.11 : W * 0.89;
+      const grad = ctx.createLinearGradient(edgeX, 0, innerX, 0);
+      grad.addColorStop(0, '#7c1d2e');
+      grad.addColorStop(0.65, '#a8283e');
+      grad.addColorStop(1, '#5e1322');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(edgeX, 0);
+      ctx.lineTo(innerX + dir * 24, 0);
+      ctx.quadraticCurveTo(innerX - dir * 16 + sway, H * 0.24, innerX - dir * 42 + sway * 0.6, H * 0.56);
+      ctx.lineTo(edgeX, H * 0.62);
+      ctx.closePath();
+      ctx.fill();
+
+      // Gold trim ribbon
+      ctx.strokeStyle = '#f5cb5c';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(innerX + dir * 24, 0);
+      ctx.quadraticCurveTo(innerX - dir * 16 + sway, H * 0.24, innerX - dir * 42 + sway * 0.6, H * 0.56);
+      ctx.stroke();
+    };
+    drawSide(-1);
+    drawSide(1);
+  }
+
+  function drawBuntingGarland(W, H) {
+    const colors = ['#f472b6', '#fbbf24', '#38bdf8', '#34d399', '#fb923c', '#f87171'];
+    const count = 14;
+    const yBase = H * 0.095;
+    ctx.strokeStyle = 'rgba(255, 244, 214, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.12, yBase - 12);
+    ctx.quadraticCurveTo(W * 0.5, yBase + 34, W * 0.88, yBase - 12);
+    ctx.stroke();
+
+    for (let i = 1; i < count; i++) {
+      const t = i / count;
+      const x = W * (0.12 + t * 0.76);
+      const sag = 4 * t * (1 - t) * 23;
+      const y = yBase - 12 + sag;
+      const flutter = Math.sin(state.time * 2.6 + i * 0.7) * 2.5;
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.beginPath();
+      ctx.moveTo(x - 10, y);
+      ctx.lineTo(x + 10, y);
+      ctx.lineTo(x + flutter, y + 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(60, 32, 18, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  // Pass 2: Accumulation #1 — Persistent Melody Garland of Played Notes in 3D Space
+  function drawMelodyGarland() {
+    if (state.garlandNotes.length === 0 && state.flyingComets.length === 0) return;
+
+    ctx.save();
+    // Draw glowing golden staff curves for each active row
+    const rowsPresent = Math.min(4, Math.ceil(state.garlandNotes.length / 32));
+    for (let r = 0; r < rowsPresent; r++) {
+      const z = 4.15 + r * 0.35;
+      ctx.strokeStyle = `rgba(255, 238, 178, ${0.34 + state.resonance * 0.25})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let step = 0; step <= 24; step++) {
+        const t = step / 24;
+        const wx = -2.18 + t * 4.36;
+        const wy = -1.26 + r * 0.22 - Math.sin(t * Math.PI) * 0.26
+          + Math.sin(state.time * 2.0 + t * 6 + r) * 0.018;
+        const p = projectPerspective(wx, wy, z);
+        if (step === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+
+    // Draw every collected note gem along the 3D garland
+    for (let i = 0; i < state.garlandNotes.length; i++) {
+      const g = state.garlandNotes[i];
+      const waveY = Math.sin(state.time * 2.4 + g.phase) * 0.022;
+      const p = projectPerspective(g.worldX, g.worldY + waveY, g.z);
+      const popEase = g.pop < 1 ? (1 + Math.sin(g.pop * Math.PI) * 0.55) : 1;
+      const rad = Math.max(4.5, 0.048 * p.scale * popEase);
+
+      // Soft warm glow
+      ctx.fillStyle = g.glow;
+      ctx.globalAlpha = 0.38 + state.beatPulse * 0.22;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad * 1.75, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp vector mini note head + stem
+      ctx.globalAlpha = 0.96;
+      ctx.fillStyle = g.color;
+      ctx.strokeStyle = '#3b2416';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, rad * 1.05, rad * 0.78, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fff9eb';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(p.x + rad * 0.75, p.y);
+      ctx.lineTo(p.x + rad * 0.75, p.y - rad * 2.1);
+      ctx.stroke();
+    }
+
+    // Draw flying comets streaking up from recorder into the garland
+    for (let i = 0; i < state.flyingComets.length; i++) {
+      const c = state.flyingComets[i];
+      const dest = projectPerspective(c.targetEntry.worldX, c.targetEntry.worldY, c.targetEntry.z);
+      const ease = 1 - Math.pow(1 - c.t, 3);
+      const cx = c.startX + (dest.x - c.startX) * ease;
+      const cy = c.startY + (dest.y - c.startY) * ease - Math.sin(c.t * Math.PI) * 70;
+      ctx.globalAlpha = 1 - c.t * 0.3;
+      ctx.fillStyle = '#fff7d6';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8 * (1 - c.t * 0.45), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = c.color;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5 * (1 - c.t * 0.45), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Pass 3: Accumulation #2 — Gathering Audience & Window Birds (Depth-sorted via projectPerspective)
+  function drawAudience() {
+    // Draw perched window sparrows first
+    for (let i = 0; i < windowBirds.length; i++) {
+      const b = windowBirds[i];
+      if (!b.active) continue;
+      const p = projectPerspective(b.worldX, b.worldY, b.z);
+      const sc = (p.scale / 140) * b.appearAnim;
+      const hop = Math.abs(Math.sin(state.time * 3.8 + b.hopPhase)) * 7 * sc;
+      drawVectorBird(p.x, p.y - hop, sc, b);
+    }
+
+    // Sort active audience back-to-front by z (largest z first)
+    const activeList = [];
+    for (let i = 0; i < audiencePool.length; i++) {
+      if (audiencePool[i].active) activeList.push(audiencePool[i]);
+    }
+    activeList.sort((a, b) => b.z - a.z);
+
+    for (let i = 0; i < activeList.length; i++) {
+      const person = activeList[i];
+      const p = projectPerspective(person.worldX, person.worldY, person.z);
+      const appearOvershoot = person.appearAnim < 1
+        ? (Math.sin(person.appearAnim * Math.PI * 0.5) * 1.08)
+        : 1.0;
+      const sc = (p.scale / 155) * person.heightScale * appearOvershoot;
+      drawVectorListener(p.x, p.y, sc, person);
+    }
+  }
+
+  function drawVectorBird(x, y, sc, b) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(sc, sc);
+    // Body
+    ctx.fillStyle = b.color;
+    ctx.strokeStyle = '#332014';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 15, 11, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Soft belly
+    ctx.fillStyle = b.belly;
+    ctx.beginPath();
+    ctx.ellipse(3, 3, 9, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Head
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.arc(10, -8, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Beak
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(17, -9);
+    ctx.lineTo(24, -6);
+    ctx.lineTo(17, -4);
+    ctx.closePath();
+    ctx.fill();
+    // Eye
+    ctx.fillStyle = '#1f1510';
+    ctx.beginPath();
+    ctx.arc(12.5, -9.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawVectorListener(x, y, sc, person) {
+    const cheerBoost = person.cheerTimer > 0 ? 1 : 0;
+    const clapActive = state.chain >= 3 || cheerBoost > 0;
+    const swaySpeed = clapActive ? 6.2 : 2.5;
+    const bob = Math.abs(Math.sin(state.time * swaySpeed + person.bobPhase)) * (clapActive ? 7.5 : 3.2);
+    const tilt = Math.sin(state.time * 2.2 + person.bobPhase) * 0.06;
+
+    ctx.save();
+    ctx.translate(x, y - bob * sc);
+    ctx.rotate(tilt);
+    ctx.scale(sc, sc);
+
+    // Subtle ground contact shadow
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(0, 38 + bob * 0.4, 24, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Torso / School uniform shirt (crisp vector silhouette)
+    ctx.fillStyle = person.shirtColor;
+    ctx.strokeStyle = '#332015';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-21, 38);
+    ctx.quadraticCurveTo(-22, 4, -12, -2);
+    ctx.lineTo(12, -2);
+    ctx.quadraticCurveTo(22, 4, 21, 38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp white collar
+    ctx.fillStyle = '#fff9f0';
+    ctx.beginPath();
+    ctx.moveTo(-9, -2);
+    ctx.lineTo(0, 9);
+    ctx.lineTo(9, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Head
+    ctx.fillStyle = person.skinColor;
+    ctx.beginPath();
+    ctx.arc(0, -18, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hair cap
+    ctx.fillStyle = person.hairColor;
+    ctx.beginPath();
+    ctx.arc(0, -21, 17.6, Math.PI * 0.92, Math.PI * 2.08);
+    if (person.hairStyle === 1) {
+      // Bob side locks
+      ctx.lineTo(18, -8);
+      ctx.quadraticCurveTo(10, -14, 0, -14);
+      ctx.quadraticCurveTo(-10, -14, -18, -8);
+    } else if (person.hairStyle === 2) {
+      // Twin buns
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-15, -31, 6.2, 0, Math.PI * 2);
+      ctx.arc(15, -31, 6.2, 0, Math.PI * 2);
+    } else {
+      ctx.quadraticCurveTo(6, -24, 0, -21);
+      ctx.quadraticCurveTo(-7, -25, -17, -18);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Eyes (happy curved arcs when cheering, bright dots normally)
+    ctx.strokeStyle = '#2d1c12';
+    ctx.fillStyle = '#2d1c12';
+    ctx.lineWidth = 2.0;
+    if (cheerBoost > 0 || state.chain >= 5) {
+      ctx.beginPath();
+      ctx.arc(-6, -16, 3.2, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(6, -16, 3.2, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(-6, -17, 2.2, 0, Math.PI * 2);
+      ctx.arc(6, -17, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Glasses (teacher & some classmates)
+    if (person.hasGlasses) {
+      ctx.strokeStyle = '#473328';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(-6, -17, 4.8, 0, Math.PI * 2);
+      ctx.arc(6, -17, 4.8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Rosy cheeks & warm smile
+    ctx.fillStyle = 'rgba(244, 114, 132, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(-10.5, -12.5, 3.2, 1.9, 0, 0, Math.PI * 2);
+    ctx.ellipse(10.5, -12.5, 3.2, 1.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#703528';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, -12.5, cheerBoost ? 4.5 : 3.2, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+
+    // Animated clapping hands / cheering arms / teacher baton
+    const clapPhase = Math.sin(state.time * 11 + person.bobPhase);
+    ctx.fillStyle = person.skinColor;
+    ctx.strokeStyle = '#332015';
+    ctx.lineWidth = 2.0;
+    if (clapActive) {
+      const handSep = 4 + Math.abs(clapPhase) * 8;
+      const handY = cheerBoost ? -3 + clapPhase * 3 : 12;
+      ctx.beginPath();
+      ctx.arc(-handSep, handY, 5.2, 0, Math.PI * 2);
+      ctx.arc(handSep, handY, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tiny glowing star / music sparkle above cheering listeners at high chain
+      if (state.chain >= 6 || cheerBoost > 0) {
+        const starFloat = Math.sin(state.time * 5 + person.bobPhase) * 4;
+        ctx.fillStyle = '#ffe066';
+        ctx.beginPath();
+        ctx.arc(15, -36 + starFloat, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (person.isTeacher) {
+      // Teacher gently conducts with a wooden baton
+      const ang = Math.sin(state.time * 3.2) * 0.45;
+      ctx.strokeStyle = '#fff5db';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(15, 6);
+      ctx.lineTo(15 + Math.cos(ang - 0.8) * 24, 6 + Math.sin(ang - 0.8) * 24);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // Pass 4: Generated Wood Desk Surface Projected in 3D Perspective Strips
+  function drawDeskSurface() {
+    const W = view.w;
+    const H = view.h;
+    const deskTopY = H * 0.675;
+    const deskBottomY = H;
+    const deskH = deskBottomY - deskTopY;
+    const strips = 28;
+
+    ctx.save();
+    // Soft ambient shadow cast onto the classroom floor just above the desk edge
+    const edgeShadow = ctx.createLinearGradient(0, deskTopY - 22, 0, deskTopY + 2);
+    edgeShadow.addColorStop(0, 'rgba(28, 16, 8, 0)');
+    edgeShadow.addColorStop(1, 'rgba(28, 16, 8, 0.34)');
+    ctx.fillStyle = edgeShadow;
+    ctx.fillRect(0, deskTopY - 22, W, 24);
+
+    if (assets.woodDesk.loaded) {
+      const img = assets.woodDesk.img;
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+
+      // Perspective-correct horizontal strip mapping using depth z from far edge to near edge
+      const zDeskFar = 2.35;
+      const zDeskNear = 0.88;
+      for (let i = 0; i < strips; i++) {
+        const t0 = i / strips;
+        const t1 = (i + 1) / strips;
+        const y0 = deskTopY + t0 * deskH;
+        const y1 = deskTopY + t1 * deskH + 1;
+
+        // Interpolate 1/z linearly across screen y for authentic foreshortening
+        const invZ = (1 / zDeskFar) + t0 * ((1 / zDeskNear) - (1 / zDeskFar));
+        const z = 1 / invZ;
+        const perspScale = zDeskNear / z; // expands smoothly toward bottom edge
+
+        const stripW = W * (0.86 + 0.34 * perspScale);
+        const stripX = (W - stripW) * 0.5 + camera.swayX * 0.35;
+
+        // Perspective-correct v texture coordinate
+        const vNorm = (zDeskFar - z) / (zDeskFar - zDeskNear);
+        const sy = Math.min(ih - 4, Math.max(0, vNorm * (ih - 6)));
+        const sh = Math.max(2, ih / strips);
+
+        ctx.drawImage(img, 0, sy, iw, sh, stripX, y0, stripW, y1 - y0);
+      }
+    } else {
+      // Fallback wood gradient
+      const g = ctx.createLinearGradient(0, deskTopY, 0, deskBottomY);
+      g.addColorStop(0, '#b57b42');
+      g.addColorStop(1, '#8c5728');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, deskTopY, W, deskH);
+    }
+
+    // Crisp sunlit top bevel edge of the school desk
+    const bevelGrad = ctx.createLinearGradient(0, deskTopY, 0, deskTopY + 10);
+    bevelGrad.addColorStop(0, 'rgba(255, 238, 198, 0.52)');
+    bevelGrad.addColorStop(0.45, 'rgba(255, 224, 170, 0.14)');
+    bevelGrad.addColorStop(1, 'rgba(60, 30, 10, 0)');
+    ctx.fillStyle = bevelGrad;
+    ctx.fillRect(0, deskTopY, W, 10);
+
+    // Warm sunlit sheen across left half of desk
+    const sheen = ctx.createRadialGradient(W * 0.25, deskTopY + deskH * 0.25, 10, W * 0.28, deskTopY + deskH * 0.3, W * 0.45);
+    sheen.addColorStop(0, 'rgba(255, 240, 196, 0.20)');
+    sheen.addColorStop(1, 'rgba(255, 240, 196, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, deskTopY, W, deskH);
+
+    // Subtle dark vignette along very bottom under the real-size recorder bar
+    const bottomShade = ctx.createLinearGradient(0, H - 140, 0, H);
+    bottomShade.addColorStop(0, 'rgba(30, 16, 8, 0)');
+    bottomShade.addColorStop(1, 'rgba(30, 16, 8, 0.38)');
+    ctx.fillStyle = bottomShade;
+    ctx.fillRect(0, H - 140, W, 140);
+    ctx.restore();
+  }
+
+  // Pass 5: CORE TECHNIQUE — Perspective Projection Music Lane (scale = cameraDepth / z)
+  function drawPerspectiveLane() {
+    const laneY = 0.22;
+    const halfWidth = 0.88;
+
+    const farL = projectPerspective(-halfWidth, laneY, Z_FAR);
+    const farR = projectPerspective(halfWidth, laneY, Z_FAR);
+    const nearL = projectPerspective(-halfWidth, laneY, 0.72);
+    const nearR = projectPerspective(halfWidth, laneY, 0.72);
+
+    ctx.save();
+    // Translucent luminous runway ribbon floating above the first-person recorder
+    const laneGrad = ctx.createLinearGradient(0, farL.y, 0, nearL.y);
+    laneGrad.addColorStop(0, 'rgba(255, 248, 224, 0.02)');
+    laneGrad.addColorStop(0.28, `rgba(255, 244, 212, ${0.14 + state.resonance * 0.12})`);
+    laneGrad.addColorStop(0.85, `rgba(255, 232, 186, ${0.24 + state.resonance * 0.15})`);
+    laneGrad.addColorStop(1, 'rgba(255, 232, 186, 0.06)');
+
+    ctx.fillStyle = laneGrad;
+    ctx.beginPath();
+    ctx.moveTo(farL.x, farL.y);
+    ctx.lineTo(farR.x, farR.y);
+    ctx.lineTo(nearR.x, nearR.y);
+    ctx.lineTo(nearL.x, nearL.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing outer perspective rails
+    ctx.strokeStyle = `rgba(255, 245, 210, ${0.42 + state.resonance * 0.32})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(farL.x, farL.y);
+    ctx.lineTo(nearL.x, nearL.y);
+    ctx.moveTo(farR.x, farR.y);
+    ctx.lineTo(nearR.x, nearR.y);
+    ctx.stroke();
+
+    // 6 slender inner finger-guide rails projected toward vanishing point
+    for (let h = 1; h <= HOLE_COUNT; h++) {
+      const def = NOTE_DEFS[h];
+      const pFar = projectPerspective(def.laneX, laneY, Z_FAR);
+      const pNear = projectPerspective(def.laneX, laneY, 0.78);
+      const isLit = state.activeCount === h;
+      ctx.strokeStyle = isLit ? def.color : 'rgba(255, 248, 228, 0.16)';
+      ctx.lineWidth = isLit ? 3.0 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(pFar.x, pFar.y);
+      ctx.lineTo(pNear.x, pNear.y);
+      ctx.stroke();
+    }
+
+    // Moving perspective depth crossbars (visually emphasize z motion & tempo)
+    const stage = STAGES[state.stageIndex];
+    const barSpacing = 1.65;
+    const scrollOffset = (state.time * stage.speedZ) % barSpacing;
+    for (let z = Z_FAR - scrollOffset; z >= 0.85; z -= barSpacing) {
+      const pL = projectPerspective(-halfWidth, laneY, z);
+      const pR = projectPerspective(halfWidth, laneY, z);
+      const alpha = Math.min(0.35, (1 - z / Z_FAR) * 0.42);
+      ctx.strokeStyle = `rgba(255, 245, 220, ${alpha})`;
+      ctx.lineWidth = Math.max(1, 1.8 / z);
+      ctx.beginPath();
+      ctx.moveTo(pL.x, pL.y);
+      ctx.lineTo(pR.x, pR.y);
+      ctx.stroke();
+    }
+
+    // Generous glowing Breath Target Zone around Z_HIT
+    const hitBackL = projectPerspective(-halfWidth, laneY, 1.55);
+    const hitBackR = projectPerspective(halfWidth, laneY, 1.55);
+    const hitFrontL = projectPerspective(-halfWidth, laneY, 0.92);
+    const hitFrontR = projectPerspective(halfWidth, laneY, 0.92);
+
+    const activeColor = state.isBlowing
+      ? NOTE_DEFS[Math.max(1, Math.min(HOLE_COUNT, state.activeCount))].color
+      : '#ffe29a';
+
+    ctx.fillStyle = state.hitFlash > 0
+      ? `rgba(255, 240, 165, ${0.22 + state.hitFlash * 0.28})`
+      : `rgba(255, 236, 175, ${0.14 + state.beatPulse * 0.08})`;
+    ctx.beginPath();
+    ctx.moveTo(hitBackL.x, hitBackL.y);
+    ctx.lineTo(hitBackR.x, hitBackR.y);
+    ctx.lineTo(hitFrontR.x, hitFrontR.y);
+    ctx.lineTo(hitFrontL.x, hitFrontL.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main Target Gate line at Z_HIT
+    const gateL = projectPerspective(-halfWidth * 1.03, laneY, Z_HIT);
+    const gateR = projectPerspective(halfWidth * 1.03, laneY, Z_HIT);
+    ctx.strokeStyle = activeColor;
+    ctx.lineWidth = 4.2 + state.hitFlash * 3.5;
+    ctx.shadowColor = activeColor;
+    ctx.shadowBlur = 14 + state.hitFlash * 14;
+    ctx.beginPath();
+    ctx.moveTo(gateL.x, gateL.y);
+    ctx.lineTo(gateR.x, gateR.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Pass 5b: Big Approaching Musical Notes Scaled by scale = cameraDepth / z
+  function drawApproachingNotes() {
+    // Draw far notes before near notes (painter's order)
+    const sorted = state.laneNotes.slice().sort((a, b) => b.z - a.z);
+    const nearest = getNearestActiveNote();
+
+    // Delicate luminous guiding threads from the next approaching note down to target holes on the real-size bar!
+    if (nearest && nearest.z < 7.2) {
+      const p = projectPerspective(nearest.worldX, nearest.worldY, nearest.z);
+      const proximity = Math.max(0, Math.min(1, 1 - (nearest.z - Z_HIT) / 6.0));
+      ctx.save();
+      for (let h = 0; h < nearest.holes; h++) {
+        const hole = barLayout.holes[h];
+        if (!hole) continue;
+        const grad = ctx.createLinearGradient(p.x, p.y, hole.x, hole.y);
+        grad.addColorStop(0, nearest.color);
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.strokeStyle = grad;
+        ctx.globalAlpha = (0.14 + proximity * 0.24) * (state.holePressAnim[h] > 0.4 ? 1.4 : 0.85);
+        ctx.lineWidth = 2.0 + proximity * 1.8;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y + 8);
+        ctx.quadraticCurveTo((p.x + hole.x) * 0.5, (p.y + hole.y) * 0.5 + 18, hole.x, hole.y - hole.r * 0.7);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    for (let i = 0; i < sorted.length; i++) {
+      const n = sorted[i];
+      const bob = Math.sin(state.time * 4.2 + n.pulseOffset) * 0.02;
+      const p = projectPerspective(n.worldX, n.worldY + bob, n.z);
+
+      // Pure perspective scaling: radius proportional to cameraDepth / z
+      const baseRadius = 0.125 * p.scale;
+      const hitGrow = n.hit ? (1 + n.hitAnim * 0.85) : 1;
+      const r = Math.max(5, baseRadius * hitGrow);
+
+      const farFade = Math.min(1, (Z_FAR - n.z) / 2.2);
+      const nearFade = n.z < 0.82 ? Math.max(0, (n.z - Z_NEAR_FADE) / (0.82 - Z_NEAR_FADE)) : 1;
+      const hitFade = n.hit ? Math.max(0, 1 - n.hitAnim) : 1;
+      const alpha = farFade * nearFade * hitFade;
+      if (alpha <= 0.02) continue;
+
+      const isNext = (nearest === n);
+      const fingeringMatches = state.isBlowing && Math.abs(state.activeCount - n.holes) <= 1;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Ground shadow projected on the lane plane directly underneath the note
+      const pShadow = projectPerspective(n.worldX, 0.22, n.z);
+      ctx.fillStyle = 'rgba(40, 22, 10, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(pShadow.x, pShadow.y, r * 0.85, r * 0.25, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Resonance outer halo when player holds matching fingering or note is next
+      if (isNext) {
+        const haloR = r * (1.36 + Math.sin(state.time * 8) * 0.08);
+        ctx.fillStyle = fingeringMatches ? 'rgba(255, 244, 150, 0.42)' : 'rgba(255, 255, 255, 0.24)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Main big expressive circular note emblem (crisp dark outline + glossy specular!)
+      const orbGrad = ctx.createRadialGradient(p.x - r * 0.3, p.y - r * 0.35, r * 0.1, p.x, p.y, r);
+      orbGrad.addColorStop(0, '#ffffff');
+      orbGrad.addColorStop(0.28, n.glow);
+      orbGrad.addColorStop(0.78, n.color);
+      orbGrad.addColorStop(1, '#5a2e24');
+
+      ctx.fillStyle = orbGrad;
+      ctx.strokeStyle = '#331d12';
+      ctx.lineWidth = Math.max(1.5, r * 0.09);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Expressive musical note stem & flag rising from the bubble
+      if (r > 10) {
+        ctx.strokeStyle = '#fff9eb';
+        ctx.lineWidth = Math.max(2, r * 0.11);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x + r * 0.34, p.y + r * 0.06);
+        ctx.lineTo(p.x + r * 0.34, p.y - r * 1.15);
+        ctx.quadraticCurveTo(p.x + r * 1.05, p.y - r * 0.92, p.x + r * 0.85, p.y - r * 0.35);
+        ctx.stroke();
+
+        // Purely visual dot-count badge inside the big note showing 1..6 holes to cover!
+        const dotR = Math.max(1.8, r * 0.13);
+        const cols = n.holes <= 3 ? n.holes : Math.ceil(n.holes / 2);
+        const rows = n.holes <= 3 ? 1 : 2;
+        const gapX = dotR * 2.55;
+        const gapY = dotR * 2.55;
+
+        for (let d = 0; d < n.holes; d++) {
+          const rowIdx = rows === 1 ? 0 : (d < cols ? 0 : 1);
+          const inRowCount = rows === 1 ? n.holes : (rowIdx === 0 ? cols : n.holes - cols);
+          const colIdx = rowIdx === 0 ? d : d - cols;
+          const dx = (colIdx - (inRowCount - 1) * 0.5) * gapX;
+          const dy = (rowIdx - (rows - 1) * 0.5) * gapY;
+
+          ctx.fillStyle = '#fffdf7';
+          ctx.strokeStyle = '#3c2114';
+          ctx.lineWidth = Math.max(1, r * 0.045);
+          ctx.beginPath();
+          ctx.arc(p.x + dx, p.y + dy, dotR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // Pass 6: First-Person 3D-Foreshortened Recorder Extending Forward from the Player
+  function drawFirstPersonRecorder() {
+    const tiltOffset = camera.pitchTilt * 1.2;
+    const breathLift = state.breathStrength * -0.025;
+
+    // Recorder runs forward in perspective from near player (z=0.76) to bell (z=2.35)
+    const pNear = projectPerspective(0, 0.54 + breathLift, 0.76);
+    const pFar = projectPerspective(0, 0.29 + tiltOffset + breathLift, 2.35);
+
+    const wNear = 0.088 * pNear.scale;
+    const wFar = 0.056 * pFar.scale;
+
+    ctx.save();
+    // Soft shadow on the wooden desk below the first-person recorder
+    ctx.fillStyle = 'rgba(34, 18, 8, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(pNear.x - wNear * 1.1, pNear.y + 16);
+    ctx.lineTo(pNear.x + wNear * 1.1, pNear.y + 16);
+    ctx.lineTo(pFar.x + wFar * 1.35, pFar.y + 22);
+    ctx.lineTo(pFar.x - wFar * 1.35, pFar.y + 22);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cylindrical ivory-cream baroque soprano recorder body
+    const bodyGrad = ctx.createLinearGradient(pNear.x - wNear, pNear.y, pNear.x + wNear, pNear.y);
+    bodyGrad.addColorStop(0, '#c8b89d');
+    bodyGrad.addColorStop(0.25, '#fbf4e4');
+    bodyGrad.addColorStop(0.50, '#ffffff');
+    bodyGrad.addColorStop(0.78, '#dfd0b4');
+    bodyGrad.addColorStop(1, '#9d896d');
+
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = '#3c291d';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(pNear.x - wNear, pNear.y);
+    ctx.lineTo(pFar.x - wFar, pFar.y);
+    // Flared bell tip at far end
+    ctx.quadraticCurveTo(pFar.x, pFar.y - wFar * 0.45, pFar.x + wFar, pFar.y);
+    ctx.lineTo(pNear.x + wNear, pNear.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Decorative dark-brown baroque rings (headjoint & footjoint)
+    const ringZs = [1.02, 1.98];
+    for (let r = 0; r < ringZs.length; r++) {
+      const rz = ringZs[r];
+      const t = (rz - 0.76) / (2.35 - 0.76);
+      const rp = projectPerspective(0, 0.54 + (0.29 + tiltOffset - 0.54) * t + breathLift, rz);
+      const rw = (0.088 + (0.056 - 0.088) * t) * rp.scale * 1.08;
+      ctx.fillStyle = '#5c3422';
+      ctx.strokeStyle = '#2e180e';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(rp.x, rp.y, rw, Math.max(3.5, rw * 0.24), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Labium (windway window) near the player's end — glows warmly when blowing!
+    const labP = projectPerspective(0, 0.48 + breathLift, 0.92);
+    const labW = 0.028 * labP.scale;
+    ctx.fillStyle = state.isBlowing ? '#ffe6a3' : '#4a3224';
+    ctx.strokeStyle = '#2d1a10';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(labP.x - labW, labP.y - labW * 0.9, labW * 2, labW * 1.5, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // 6 perspective-foreshortened tone holes along the first-person recorder ridge
+    const nearest = getNearestActiveNote();
+    for (let i = 0; i < HOLE_COUNT; i++) {
+      const t = 0.24 + (i / (HOLE_COUNT - 1)) * 0.52;
+      const hz = 0.76 + t * (2.35 - 0.76);
+      const hy = 0.54 + (0.29 + tiltOffset - 0.54) * t + breathLift;
+      const hp = projectPerspective(0, hy, hz);
+      const hr = Math.max(3.2, 0.022 * hp.scale);
+
+      const press = state.holePressAnim[i];
+      const shouldGuide = nearest && (i + 1) <= nearest.holes;
+      const guideColor = nearest ? nearest.color : '#ffd166';
+
+      if (shouldGuide && press < 0.3) {
+        ctx.fillStyle = guideColor;
+        ctx.globalAlpha = 0.55 + Math.sin(state.time * 7) * 0.25;
+        ctx.beginPath();
+        ctx.ellipse(hp.x, hp.y, hr * 1.45, hr * 0.85, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      // Hole bore
+      ctx.fillStyle = '#241811';
+      ctx.strokeStyle = '#5a4332';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(hp.x, hp.y, hr, hr * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Finger pad sealing the foreshortened hole in real time!
+      if (press > 0.05) {
+        ctx.fillStyle = state.holeDirect[i] ? '#f5c7a3' : 'rgba(245, 199, 163, 0.72)';
+        ctx.strokeStyle = '#6b422a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(hp.x, hp.y - 1.5, hr * 1.3 * press, hr * 0.82 * press, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // Pass 7: Real-Size Recorder Fingering Bar at Bottom of Screen (Interactive Tactile View)
+  function drawRealSizeFingeringBar() {
+    const { x, y, w, h, holes } = barLayout;
+    const nearest = getNearestActiveNote();
+    const targetCount = nearest ? nearest.holes : 0;
+    const targetColor = nearest ? nearest.color : '#ffd166';
+
+    ctx.save();
+
+    // Soft cast shadow on wooden desk beneath the real-size recorder tube
+    ctx.fillStyle = 'rgba(24, 12, 5, 0.36)';
+    ctx.beginPath();
+    ctx.roundRect(x + 4, y + 10, w, h, h * 0.48);
+    ctx.fill();
+
+    // Cream-ivory real-size cylindrical recorder barrel
+    const tubeGrad = ctx.createLinearGradient(x, y, x, y + h);
+    tubeGrad.addColorStop(0, '#fffdf7');
+    tubeGrad.addColorStop(0.22, '#f9f0dc');
+    tubeGrad.addColorStop(0.68, '#e3d2b3');
+    tubeGrad.addColorStop(1, '#b79e79');
+
+    ctx.fillStyle = tubeGrad;
+    ctx.strokeStyle = '#3b2416';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, h * 0.48);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glossy specular top highlight stripe along the barrel
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+    ctx.beginPath();
+    ctx.roundRect(x + 28, y + h * 0.11, w - 56, h * 0.14, h * 0.08);
+    ctx.fill();
+
+    // Mouthpiece window & decorative baroque joint bands (left = mouthpiece, center = hand divider, right = bell)
+    const bandXs = [x + w * 0.115, (holes[2].x + holes[3].x) * 0.5, x + w * 0.925];
+    for (let b = 0; b < bandXs.length; b++) {
+      const bx = bandXs[b];
+      ctx.fillStyle = b === 1 ? '#8c5a3c' : '#5e3220';
+      ctx.strokeStyle = '#2f180e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx - 5, y + 2, 10, h - 4, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Miniature labium window on left end that glows warmly with breath!
+    const winX = x + w * 0.048;
+    const winY = y + h * 0.30;
+    const winW = w * 0.046;
+    const winH = h * 0.40;
+    ctx.fillStyle = state.isBlowing ? '#ffe599' : '#4a3122';
+    ctx.strokeStyle = '#2f1a10';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(winX, winY, winW, winH, 6);
+    ctx.fill();
+    ctx.stroke();
+    if (state.isBlowing) {
+      ctx.shadowColor = '#ffd166';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = 'rgba(255, 245, 196, 0.75)';
+      ctx.beginPath();
+      ctx.roundRect(winX + 3, winY + 3, winW - 6, winH - 6, 4);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    // 6 Real-Size Tactile Tone Holes
+    for (let i = 0; i < holes.length; i++) {
+      const hole = holes[i];
+      const def = NOTE_DEFS[hole.index];
+      const press = state.holePressAnim[i];
+      const isTargetHole = targetCount > 0 && hole.index <= targetCount;
+      const isExactBottomHole = targetCount > 0 && hole.index === targetCount;
+
+      // Pulsing target guidance aura (no text needed — just press the glowing holes!)
+      if (isTargetHole) {
+        const pulse = 0.5 + 0.5 * Math.sin(state.time * 7.5 - i * 0.35);
+        ctx.save();
+        ctx.strokeStyle = targetColor;
+        ctx.lineWidth = isExactBottomHole ? 5.2 : 3.6;
+        ctx.globalAlpha = 0.55 + pulse * 0.45;
+        ctx.shadowColor = targetColor;
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.arc(hole.x, hole.y, hole.r * (1.16 + pulse * 0.14), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Carved ivory bevel rim around each tone hole
+      ctx.fillStyle = '#d1bd9c';
+      ctx.strokeStyle = '#5e4430';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(hole.x, hole.y, hole.r * 1.07, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Deep dark interior tone hole bore
+      const boreGrad = ctx.createRadialGradient(
+        hole.x - hole.r * 0.2, hole.y - hole.r * 0.2, 2,
+        hole.x, hole.y, hole.r
+      );
+      boreGrad.addColorStop(0, isTargetHole ? '#4a3525' : '#2e2017');
+      boreGrad.addColorStop(1, '#140c07');
+      ctx.fillStyle = boreGrad;
+      ctx.beginPath();
+      ctx.arc(hole.x, hole.y, hole.r * 0.92, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle color-coded inner guide ring
+      ctx.strokeStyle = isTargetHole ? targetColor : def.color;
+      ctx.globalAlpha = isTargetHole ? 0.95 : 0.45;
+      ctx.lineWidth = isTargetHole ? 3.5 : 2.0;
+      ctx.beginPath();
+      ctx.arc(hole.x, hole.y, hole.r * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Tactile fingertip seal cushion when pressed (solid for direct touch, translucent for smart single-finger assist!)
+      if (press > 0.04) {
+        const padR = hole.r * (0.94 + 0.12 * press);
+        const isDirect = state.holeDirect[i];
+        const padGrad = ctx.createRadialGradient(
+          hole.x - padR * 0.25, hole.y - padR * 0.28, 3,
+          hole.x, hole.y, padR
+        );
+        if (isDirect) {
+          padGrad.addColorStop(0, '#fff4e6');
+          padGrad.addColorStop(0.35, def.glow);
+          padGrad.addColorStop(1, def.color);
+        } else {
+          padGrad.addColorStop(0, 'rgba(255, 246, 232, 0.85)');
+          padGrad.addColorStop(1, 'rgba(255, 214, 153, 0.78)');
+        }
+        ctx.fillStyle = padGrad;
+        ctx.strokeStyle = '#3b2416';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(hole.x, hole.y, padR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp center shine dot
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.beginPath();
+        ctx.arc(hole.x - padR * 0.26, hole.y - padR * 0.26, padR * 0.19, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (isExactBottomHole && state.time - state.lastInteractionTime > 2.4) {
+        // Gentle inviting tap-ripple ring when player is idle so play is immediately obvious without text
+        const ripple = (state.time * 1.15) % 1;
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = (1 - ripple) * 0.85;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(hole.x, hole.y, hole.r * (0.4 + ripple * 1.1), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // Pass 8: Particles, Hit Feedback Icon & Visual Stage-Clear Celebration
+  function drawParticlesAndEffects() {
+    ctx.save();
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const t = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = t * p.alpha;
+
+      if (p.kind === 'ring') {
+        const rad = p.size * (1 + (1 - t) * 3.4);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 4 * t;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'puff') {
+        const rad = p.size * (1 + (1 - t) * 1.4);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'note') {
+        ctx.fillStyle = p.color;
+        ctx.font = `bold ${Math.round(p.size * 1.35)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('♪', p.x, p.y);
+      } else if (p.kind === 'star') {
+        ctx.fillStyle = p.color;
+        ctx.font = `bold ${Math.round(p.size * 1.4)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('★', p.x, p.y);
+      } else if (p.kind === 'confetti') {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size * 0.5, -p.size * 0.28, p.size, p.size * 0.56);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * t, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Floating hit symbol (★ / ♪ / ✿)
+    if (state.lastHitFeedback) {
+      const fb = state.lastHitFeedback;
+      const t = fb.timer / fb.maxTimer;
+      ctx.globalAlpha = Math.min(1, t * 1.6);
+      ctx.fillStyle = fb.color;
+      ctx.strokeStyle = '#3b2416';
+      ctx.lineWidth = 4;
+      ctx.font = 'bold 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeText(fb.symbol, fb.x, fb.y);
+      ctx.fillText(fb.symbol, fb.x, fb.y);
+    }
+
+    // Chain Resonance Star Badge (purely iconic: ★ × N when chain >= 3)
+    if (state.chain >= 3) {
+      const pulse = 1 + state.beatPulse * 0.14;
+      const bx = view.w * 0.5;
+      const by = view.h * 0.125;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.scale(pulse, pulse);
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = 'rgba(42, 26, 15, 0.52)';
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-44, -18, 88, 36, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffe066';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`★ ${state.chain}`, 0, 1);
+      ctx.restore();
+    }
+
+    // Stage Clear Visual Celebration Crest (stars & music wreath — zero text required!)
+    if (state.stageCelebrateTimer > 0) {
+      const progress = 1 - state.stageCelebrateTimer / 3.2;
+      const alpha = progress < 0.15 ? progress / 0.15 : (progress > 0.8 ? (1 - progress) / 0.2 : 1);
+      const scale = 0.82 + Math.sin(Math.min(1, progress * 3) * Math.PI * 0.5) * 0.24;
+      ctx.save();
+      ctx.translate(view.w * 0.5, view.h * 0.36);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = alpha;
+
+      const glow = ctx.createRadialGradient(0, 0, 10, 0, 0, 110);
+      glow.addColorStop(0, 'rgba(255, 240, 160, 0.88)');
+      glow.addColorStop(0.6, 'rgba(255, 198, 92, 0.32)');
+      glow.addColorStop(1, 'rgba(255, 198, 92, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 110, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Golden stars crest
+      ctx.fillStyle = '#ffe066';
+      ctx.strokeStyle = '#5c3317';
+      ctx.lineWidth = 4;
+      ctx.font = 'bold 54px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeText('★ ♫ ★', 0, 0);
+      ctx.fillText('★ ♫ ★', 0, 0);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 13. MAIN ANIMATION LOOP & BOOTSTRAP
+  // =========================================================================
+  function renderFrame(ts) {
+    if (!lastTimestamp) lastTimestamp = ts;
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTimestamp) / 1000));
+    lastTimestamp = ts;
+
+    update(dt);
+
+    ctx.clearRect(0, 0, view.w, view.h);
+    drawMusicRoomBackground();
+    drawMelodyGarland();
+    drawAudience();
+    drawDeskSurface();
+    drawPerspectiveLane();
+    drawFirstPersonRecorder();
+    drawApproachingNotes();
+    drawRealSizeFingeringBar();
+    drawParticlesAndEffects();
+
+    requestAnimationFrame(renderFrame);
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+  updateHudDom();
+  // Seed initial first note right away so the perspective lane is alive immediately on load
+  spawnNextMelodyNote();
+  requestAnimationFrame(renderFrame);
+})();
+</script>
+</body>
+</html>
