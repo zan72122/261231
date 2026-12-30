@@ -1,0 +1,3127 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Highwire Above the Clouds</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #4e9bd4;
+    touch-action: none;
+    font-family: ui-rounded, "Hiragino Maru Gothic ProN", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  #stage {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
+  }
+  /* Fixed UI Element 1: Accumulation Counter Pill (Towers + Flags) */
+  #hud-stats {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    left: max(16px, env(safe-area-inset-left));
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(255, 250, 240, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1.5px solid rgba(255, 255, 255, 0.78);
+    box-shadow: 0 6px 18px rgba(48, 72, 112, 0.16);
+    pointer-events: none;
+    z-index: 10;
+  }
+  .stat-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #4b382e;
+    font-weight: 800;
+    font-size: 18px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-divider {
+    width: 1.5px;
+    height: 18px;
+    background: rgba(110, 82, 65, 0.22);
+    border-radius: 2px;
+  }
+  .stat-pop {
+    animation: popScale 0.36s cubic-bezier(0.22, 1.4, 0.36, 1);
+  }
+  @keyframes popScale {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.32); }
+    100% { transform: scale(1); }
+  }
+  /* Fixed UI Element 2: Stage Indicator + Sound Toggle Pill */
+  #hud-control {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(255, 250, 240, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1.5px solid rgba(255, 255, 255, 0.78);
+    box-shadow: 0 6px 18px rgba(48, 72, 112, 0.16);
+    z-index: 10;
+    cursor: pointer;
+  }
+  #stage-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .stage-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: rgba(98, 78, 66, 0.26);
+    border: 1.5px solid rgba(98, 78, 66, 0.35);
+    transition: transform 0.3s ease, background 0.3s ease, box-shadow 0.3s ease;
+  }
+  .stage-dot.done {
+    background: #e3795b;
+    border-color: #b54d36;
+  }
+  .stage-dot.active {
+    background: #f5bf42;
+    border-color: #b87614;
+    transform: scale(1.28);
+    box-shadow: 0 0 8px rgba(245, 191, 66, 0.8);
+  }
+  #audio-icon {
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #4b382e;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<!-- Fixed UI #1: Conquered Towers & Flags Accumulation -->
+<div id="hud-stats" aria-hidden="true">
+  <div class="stat-item" id="stat-towers-wrap">
+    <svg width="20" height="22" viewBox="0 0 20 22" fill="none">
+      <path d="M10 1L17 8H3L10 1Z" fill="#c96e4b" stroke="#533b2e" stroke-width="1.5" stroke-linejoin="round"/>
+      <rect x="4" y="8" width="12" height="3.5" rx="0.8" fill="#a8764c" stroke="#533b2e" stroke-width="1.4"/>
+      <path d="M5.5 11.5H14.5L15.8 20.5H4.2L5.5 11.5Z" fill="#dfbe9b" stroke="#533b2e" stroke-width="1.5" stroke-linejoin="round"/>
+      <rect x="8.5" y="14" width="3" height="3.5" rx="1.2" fill="#533b2e"/>
+    </svg>
+    <span id="stat-towers">0</span>
+  </div>
+  <div class="stat-divider"></div>
+  <div class="stat-item" id="stat-flags-wrap">
+    <svg width="20" height="22" viewBox="0 0 20 22" fill="none">
+      <path d="M4.5 20.5V2.5" stroke="#533b2e" stroke-width="2" stroke-linecap="round"/>
+      <path d="M5 3.5L17.5 7.5L5 12V3.5Z" fill="#e56353" stroke="#533b2e" stroke-width="1.4" stroke-linejoin="round"/>
+      <circle cx="4.5" cy="2.5" r="1.6" fill="#f3c44f" stroke="#533b2e" stroke-width="1.2"/>
+    </svg>
+    <span id="stat-flags">0</span>
+  </div>
+</div>
+
+<!-- Fixed UI #2: Stage Progress Dots + Audio Toggle -->
+<div id="hud-control" role="button" tabindex="0" aria-label="Toggle Sound">
+  <div id="stage-dots">
+    <span class="stage-dot active"></span>
+    <span class="stage-dot"></span>
+    <span class="stage-dot"></span>
+  </div>
+  <div class="stat-divider"></div>
+  <div id="audio-icon">
+    <svg id="svg-sound-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#d9a566"/>
+      <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+      <path d="M18.8 5.8a9 9 0 0 1 0 12.4"/>
+    </svg>
+    <svg id="svg-sound-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#bfa89a"/>
+      <line x1="22" y1="9" x2="16" y2="15"/>
+      <line x1="16" y1="9" x2="22" y2="15"/>
+    </svg>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // =========================================================================
+  // 1. EXPLICIT QUANTITATIVE CONFIGURATION & STAGE DEFINITIONS
+  // =========================================================================
+  const CONFIG = {
+    FOV_RATIO: 0.92,            // Perspective focal length relative to min(W, H)
+    HORIZON_RATIO: 0.435,       // Horizon Y fraction matching target.png composition
+    EYE_HEIGHT: 4.4,            // Camera height above rope plane
+    ROPE_SEGMENTS: 56,          // Projected 3D segments along the tightrope
+    CLOUD_COUNT: 132,           // Volumetric 3D cloud-sea puffs in perspective
+    SKY_CLOUD_COUNT: 18,        // High distant horizon cumulus towers
+    WIND_RIBBON_COUNT: 10,      // Sweeping 3D calligraphic wind ribbons
+    BIRD_COUNT: 9,              // Soaring sky birds
+    MAX_SKYLINE_TOWERS: 24,     // Maximum accumulated sky towers rendered in vista
+    BALANCE_SAFE_LIMIT: 0.88,   // Wide forgiving tolerance zone before cloud catch
+    BALANCE_FALL_LIMIT: 1.04,   // Soft cloud cushion rescue trigger
+    STEP_STRIDE: 8.0,           // World Z units covered per step
+    CAMERA_NEAR_Z: 0.85,        // Near clip depth for perspective projection
+    DEFAULT_TOWER_Z: 96,        // Initial span length
+  };
+
+  // Core stages (1: Short Rope -> 2: Long Rope -> 3: Windy Rope -> 4+: Endless Festival)
+  const STAGES = [
+    {
+      id: 0,
+      steps: 12,
+      spanZ: 96,
+      windAmp: 2.35,
+      windSpeed: 1.05,
+      windGust: 0.24,
+      midBombs: 0,
+      palette: {
+        skyTop: '#3e8ed0',
+        skyMid: '#73b8e6',
+        skyLow: '#c5e2ec',
+        horizon: '#f7e5c6',
+        horizonGlow: '#fff4dc',
+        cloudTop: '#fff9ed',
+        cloudWarm: '#f6dcb0',
+        cloudShade: '#9aa8cc',
+        cloudDeep: '#7d8db8',
+        hazeRgb: [244, 229, 206],
+        windTint: 'rgba(255, 250, 236, ',
+      }
+    },
+    {
+      id: 1,
+      steps: 20,
+      spanZ: 160,
+      windAmp: 3.45,
+      windSpeed: 1.38,
+      windGust: 0.44,
+      midBombs: 2,
+      palette: {
+        skyTop: '#2e7ec9',
+        skyMid: '#68b4e3',
+        skyLow: '#cbe5ee',
+        horizon: '#fae2be',
+        horizonGlow: '#fff3d6',
+        cloudTop: '#fffaf0',
+        cloudWarm: '#f7d6a0',
+        cloudShade: '#8fa2cb',
+        cloudDeep: '#7184b4',
+        hazeRgb: [245, 225, 200],
+        windTint: 'rgba(255, 248, 228, ',
+      }
+    },
+    {
+      id: 2,
+      steps: 24,
+      spanZ: 192,
+      windAmp: 5.2,
+      windSpeed: 1.85,
+      windGust: 0.72,
+      midBombs: 3,
+      palette: {
+        skyTop: '#3a6eb5',
+        skyMid: '#8a9fd4',
+        skyLow: '#e8bfa8',
+        horizon: '#fbd29c',
+        horizonGlow: '#ffecc6',
+        cloudTop: '#fff4e4',
+        cloudWarm: '#f7be86',
+        cloudShade: '#9e8bb8',
+        cloudDeep: '#78689b',
+        hazeRgb: [248, 206, 174],
+        windTint: 'rgba(255, 241, 212, ',
+      }
+    },
+    {
+      id: 3,
+      steps: 22,
+      spanZ: 176,
+      windAmp: 4.3,
+      windSpeed: 1.55,
+      windGust: 0.56,
+      midBombs: 3,
+      palette: {
+        skyTop: '#337bc4',
+        skyMid: '#7cb8df',
+        skyLow: '#f0d0c2',
+        horizon: '#fce3bd',
+        horizonGlow: '#fff4d6',
+        cloudTop: '#fff8ec',
+        cloudWarm: '#f7cfa0',
+        cloudShade: '#979ec8',
+        cloudDeep: '#767fb0',
+        hazeRgb: [247, 222, 198],
+        windTint: 'rgba(255, 247, 224, ',
+      }
+    }
+  ];
+
+  const FLAG_COLORS = ['#e36556', '#f2c14e', '#5cb7c9', '#f7efe0', '#e88b6d', '#7cc79b'];
+  const INK_COLOR = '#543c30';
+
+  // =========================================================================
+  // 2. PROCEDURAL WEB AUDIO ENGINE (Zero external audio files)
+  // =========================================================================
+  const AudioFX = (() => {
+    let actx = null;
+    let enabled = true;
+    let windGain = null;
+
+    function unlock() {
+      if (!enabled) return;
+      if (!actx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        actx = new AC();
+        setupAmbientWind();
+      }
+      if (actx && actx.state === 'suspended') {
+        actx.resume().catch(() => {});
+      }
+    }
+
+    function setupAmbientWind() {
+      if (!actx) return;
+      try {
+        const len = actx.sampleRate * 2;
+        const buf = actx.createBuffer(1, len, actx.sampleRate);
+        const data = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          last = (last + 0.03 * white) / 1.03;
+          data[i] = last * 2.5;
+        }
+        const src = actx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+
+        const filter = actx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 340;
+        filter.Q.value = 1.4;
+
+        windGain = actx.createGain();
+        windGain.gain.value = 0.025;
+
+        src.connect(filter);
+        filter.connect(windGain);
+        windGain.connect(actx.destination);
+        src.start();
+      } catch (e) {}
+    }
+
+    function updateWind(intensity) {
+      if (!actx || !windGain) return;
+      const target = enabled ? 0.015 + Math.min(1, intensity) * 0.055 : 0.0;
+      windGain.gain.setTargetAtTime(target, actx.currentTime, 0.25);
+    }
+
+    function playStep(stepIndex) {
+      if (!enabled || !actx) return;
+      const now = actx.currentTime;
+      // Soft rope thump + marimba-like wooden note
+      const osc = actx.createOscillator();
+      const gain = actx.createGain();
+      const pentatonic = [261.6, 293.7, 329.6, 392.0, 440.0, 523.3];
+      const baseFreq = pentatonic[stepIndex % pentatonic.length];
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseFreq * 0.85, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.02, now + 0.06);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain);
+      gain.connect(actx.destination);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    }
+
+    function playCloudBounce() {
+      if (!enabled || !actx) return;
+      const now = actx.currentTime;
+      const notes = [330, 392, 494, 587];
+      notes.forEach((freq, idx) => {
+        const osc = actx.createOscillator();
+        const gain = actx.createGain();
+        osc.type = 'sine';
+        const t = now + idx * 0.065;
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t + 0.18);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.09, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        osc.connect(gain);
+        gain.connect(actx.destination);
+        osc.start(t);
+        osc.stop(t + 0.3);
+      });
+    }
+
+    function playFirework(isGrand) {
+      if (!enabled || !actx) return;
+      const now = actx.currentTime;
+      // Soft festive burst pop
+      const len = Math.floor(actx.sampleRate * (isGrand ? 0.45 : 0.28));
+      const buf = actx.createBuffer(1, len, actx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, 2.2);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const noise = actx.createBufferSource();
+      noise.buffer = buf;
+      const filter = actx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(isGrand ? 1100 : 1400, now);
+      filter.frequency.exponentialRampToValueAtTime(220, now + (isGrand ? 0.4 : 0.24));
+      const gain = actx.createGain();
+      gain.gain.setValueAtTime(isGrand ? 0.22 : 0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (isGrand ? 0.44 : 0.26));
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(actx.destination);
+      noise.start(now);
+
+      // Sparkling chime chord
+      const chord = isGrand ? [523.3, 659.3, 784.0, 1046.5] : [659.3, 880.0];
+      chord.forEach((f, i) => {
+        const osc = actx.createOscillator();
+        const g = actx.createGain();
+        osc.type = 'sine';
+        const t = now + i * 0.04;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.065, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+        osc.connect(g);
+        g.connect(actx.destination);
+        osc.start(t);
+        osc.stop(t + 0.46);
+      });
+    }
+
+    function toggle() {
+      enabled = !enabled;
+      if (enabled) unlock();
+      updateWind(enabled ? 0.4 : 0);
+      return enabled;
+    }
+
+    return { unlock, updateWind, playStep, playCloudBounce, playFirework, toggle, isEnabled: () => enabled };
+  })();
+
+  // =========================================================================
+  // 3. VIEWPORT & PERSPECTIVE PROJECTION ENGINE (CORE TECHNIQUE)
+  // =========================================================================
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+  let cachesReady = false;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (cachesReady) {
+      invalidateViewportCaches();
+    }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const camera = {
+    x: 0,
+    y: CONFIG.EYE_HEIGHT,
+    z: 0,
+    roll: 0,
+    pitchOffset: 0,
+    bobY: 0,
+    fov: 760,
+    vanishX: W * 0.54,
+    vanishY: H * CONFIG.HORIZON_RATIO,
+  };
+
+  /**
+   * CORE PERSPECTIVE PROJECTION FUNCTION: project(wx, wy, wz)
+   * Transforms 3D world coordinates into 2D canvas screen coordinates + depth scale.
+   * World axes: +X right, +Y up, +Z forward away from viewer.
+   */
+  function project(wx, wy, wz) {
+    const dz = wz - camera.z;
+    if (dz <= CONFIG.CAMERA_NEAR_Z * 0.5) {
+      return null;
+    }
+    const dx = wx - camera.x;
+    const dy = wy - (camera.y + camera.bobY);
+
+    // Apply subtle first-person roll around the forward view axis
+    const cosR = Math.cos(camera.roll);
+    const sinR = Math.sin(camera.roll);
+    const rx = dx * cosR - dy * sinR;
+    const ry = dx * sinR + dy * cosR;
+
+    const scale = camera.fov / dz;
+    const sx = camera.vanishX + rx * scale;
+    const sy = camera.vanishY - ry * scale + camera.pitchOffset;
+    return { x: sx, y: sy, scale, dz };
+  }
+
+  // =========================================================================
+  // 4. GAME STATE, WORLD ENTITIES & ACCUMULATION
+  // =========================================================================
+  const state = {
+    time: 0,
+    stageIndex: 0,
+    towersConquered: 0,
+    flagsCollected: 0,
+    chainCount: 0,
+    stepCount: 0,
+    stepsInStage: 12,
+    spanLength: CONFIG.DEFAULT_TOWER_Z,
+    playerZ: 0,
+    targetZ: 0,
+    ropeScrollZ: 0,
+    balance: -0.08,           // Slight graceful natural tilt matching target.png
+    balanceVel: 0,
+    stepImpulse: 0,
+    stepBounce: 0,
+    stridePhase: 0,
+    lastInputTime: -10,
+    windPhase: 0.4,
+    windForce: 0,
+    windDir: 1,
+    // Celebration & Rescue states
+    mode: 'walk',             // 'walk' | 'celebrate' | 'rescue' | 'transition'
+    modeTimer: 0,
+    bombDetonated: false,
+    rescueStartY: 0,
+    rescueCloudY: 0,
+    // Pointer state
+    pointerActive: false,
+    pointerId: null,
+    pointerStartX: 0,
+    pointerStartY: 0,
+    pointerLastX: 0,
+    pointerLastY: 0,
+    pointerMoved: 0,
+    dragStepAccum: 0,
+    keys: { left: false, right: false },
+  };
+
+  // Current interpolated sky/cloud palette for smooth transitions between stages
+  let currentPalette = { ...STAGES[0].palette };
+
+  // Deterministic pseudo-random helper for consistent rich layouts
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rng = mulberry32(2192026);
+
+  // Mid-rope festive mini firework-bombs for stages 2+
+  let midBombs = [];
+
+  // Scenic + accumulated sky towers across the cloud sea (left & right flanks)
+  const vistaTowers = [];
+  function initVistaTowers() {
+    vistaTowers.length = 0;
+    // Initial 6 framing towers matching target.png silhouette (3 left, 3 right)
+    const initialLayouts = [
+      // Left cluster
+      { x: -58, z: 112, h: 31, r: 4.5, unlocked: true, flags: 4, side: -1 },
+      { x: -46, z: 158, h: 27, r: 3.9, unlocked: true, flags: 3, side: -1 },
+      { x: -34, z: 215, h: 23, r: 3.4, unlocked: true, flags: 2, side: -1 },
+      // Right cluster
+      { x: 46,  z: 162, h: 25, r: 3.8, unlocked: true, flags: 3, side: 1 },
+      { x: 66,  z: 120, h: 30, r: 4.4, unlocked: true, flags: 4, side: 1 },
+      { x: 86,  z: 175, h: 24, r: 3.6, unlocked: true, flags: 3, side: 1 },
+    ];
+    for (const t of initialLayouts) {
+      vistaTowers.push({
+        ...t,
+        baseY: -12,
+        roofTint: rng() * 0.2 - 0.1,
+        lit: true,
+        popAnim: 1,
+        buntingTo: null,
+      });
+    }
+    // Pre-generate slots for newly conquered accumulated towers up to MAX_SKYLINE_TOWERS
+    for (let i = vistaTowers.length; i < CONFIG.MAX_SKYLINE_TOWERS; i++) {
+      const side = (i % 2 === 0) ? -1 : 1;
+      const tier = Math.floor((i - 6) / 2);
+      const xSpread = 24 + (tier % 5) * 16 + rng() * 14;
+      const zPos = 105 + (tier * 17 + rng() * 48) % 150;
+      vistaTowers.push({
+        x: side * xSpread,
+        z: zPos,
+        h: 22 + rng() * 13,
+        r: 3.2 + rng() * 1.6,
+        baseY: -12,
+        unlocked: false,
+        flags: 2 + Math.floor(rng() * 3),
+        side,
+        roofTint: rng() * 0.24 - 0.12,
+        lit: false,
+        popAnim: 0,
+      });
+    }
+  }
+  initVistaTowers();
+
+  // 3D Cloud-Sea puffs (132 volumetric layered puffs + flanking horizon cumulus banks)
+  const clouds = [];
+  const horizonBanks = [];
+  function initClouds() {
+    clouds.length = 0;
+    horizonBanks.length = 0;
+
+    // Towering sunlit cumulus banks flanking left & right horizon (organic multi-tuft silhouettes)
+    const flankPresets = [
+      { x: -122, y: 14, z: 175, r: 34 },
+      { x: -96,  y: 4,  z: 152, r: 28 },
+      { x: -135, y: 26, z: 205, r: 38 },
+      { x: -72,  y: -1, z: 185, r: 24 },
+      { x: 124,  y: 12, z: 175, r: 34 },
+      { x: 98,   y: 2,  z: 150, r: 28 },
+      { x: 138,  y: 24, z: 205, r: 38 },
+      { x: 74,   y: -2, z: 185, r: 24 },
+      // Soft rolling central-horizon cloud mounds hiding any hard horizon seam
+      { x: -38,  y: -6, z: 215, r: 28 },
+      { x: -6,   y: -7, z: 222, r: 30 },
+      { x: 28,   y: -6, z: 218, r: 29 },
+      { x: 56,   y: -5, z: 206, r: 26 },
+    ];
+    for (const fp of flankPresets) {
+      const lobes = [];
+      // Build cauliflower-like multi-scale cluster (large core + small bumpy crown tufts)
+      for (let k = 0; k < 11; k++) {
+        const u = k / 10;
+        const spreadX = (u - 0.5) * 1.9 + (rng() - 0.5) * 0.25;
+        const crownArch = Math.sin(u * Math.PI);
+        const oy = -crownArch * (0.45 + rng() * 0.35) + (rng() - 0.35) * 0.22;
+        const rr = 0.24 + crownArch * 0.36 + rng() * 0.22;
+        lobes.push({ ox: spreadX, oy, rr });
+      }
+      horizonBanks.push({ ...fp, lobes, phase: rng() * Math.PI * 2 });
+    }
+
+    for (let i = 0; i < CONFIG.CLOUD_COUNT; i++) {
+      // Distribute across far valley, mid sea, and rich foreground framing banks
+      const depthFrac = Math.pow(rng(), 0.78);
+      const z = 11 + depthFrac * 235;
+      const spreadX = 14 + z * 0.94;
+      let x = (rng() * 2 - 1) * spreadX;
+      // Carve an airy sunlit valley directly beneath the foreground tightrope
+      if (z < 52 && Math.abs(x) < 11) {
+        x += (x < 0 ? -1 : 1) * (9 + rng() * 12);
+      }
+      const y = -10.8 - rng() * 8.5 + (z > 125 ? (z - 125) * 0.032 : 0);
+      const lobes = [];
+      // Cauliflower cumulus bank: wide horizontal ridge with 9-12 irregular billowy puffs
+      const lobeCount = 9 + Math.floor(rng() * 4);
+      for (let k = 0; k < lobeCount; k++) {
+        const u = k / (lobeCount - 1);
+        const arch = Math.sin(u * Math.PI);
+        const ox = (u - 0.5) * 2.15 + (rng() - 0.5) * 0.22;
+        const oy = -arch * (0.30 + rng() * 0.28) + (rng() - 0.4) * 0.14;
+        const rr = 0.21 + arch * 0.30 + rng() * 0.20;
+        lobes.push({ ox, oy, rr });
+      }
+      clouds.push({
+        x, y, z,
+        radius: 5.8 + rng() * 8.8 + depthFrac * 7.8,
+        driftSpeed: 0.35 + rng() * 0.95,
+        bobPhase: rng() * Math.PI * 2,
+        lobes,
+        warmth: rng(),
+        depthBias: depthFrac,
+        spriteIdx: i % 12,
+      });
+    }
+  }
+  initClouds();
+
+  // Sweeping 3D calligraphic wind ribbons (composed gracefully like target.png)
+  const windRibbons = [];
+  function initWindRibbons() {
+    windRibbons.length = 0;
+    const curated = [
+      // Upper-left sweeping iconic S-swirl above left towers (matching target.png)
+      { baseX: -52, baseY: 25, z: 118, length: 62, ampY: 11.0, speed: 0.32, phase: 0.5, loopFactor: 1.45, thickness: 5.8, alpha: 0.48, front: false },
+      // Upper-right sweeping luminous ribbon soaring into upper-right sky
+      { baseX: 56,  baseY: 28, z: 114, length: 66, ampY: 10.0, speed: 0.36, phase: 2.2, loopFactor: 1.15, thickness: 5.4, alpha: 0.46, front: false },
+      // Mid-left ribbon curling across foreground cloud sea
+      { baseX: -34, baseY: -3, z: 62,  length: 46, ampY: 4.5, speed: 0.46, phase: 1.2, loopFactor: 0.65, thickness: 4.6, alpha: 0.40, front: true },
+      // Mid-right ribbon gliding past hero tower base
+      { baseX: 48,  baseY: 0,  z: 68,  length: 54, ampY: 5.2, speed: 0.42, phase: 3.3, loopFactor: 0.60, thickness: 4.8, alpha: 0.42, front: true },
+      // Gentle upper sky breeze wisps
+      { baseX: -18, baseY: 32, z: 145, length: 50, ampY: 5.5, speed: 0.28, phase: 4.4, loopFactor: 0.62, thickness: 3.6, alpha: 0.30, front: false },
+      { baseX: 28,  baseY: 19, z: 128, length: 46, ampY: 4.8, speed: 0.35, phase: 5.1, loopFactor: 0.78, thickness: 3.5, alpha: 0.30, front: false },
+      // Foreground dynamic air streaks (prominent in windy stages)
+      { baseX: -48, baseY: -7, z: 44,  length: 38, ampY: 3.4, speed: 0.60, phase: 0.9, loopFactor: 0.38, thickness: 3.8, alpha: 0.30, front: true },
+      { baseX: 44,  baseY: -6, z: 48,  length: 40, ampY: 3.8, speed: 0.56, phase: 2.7, loopFactor: 0.42, thickness: 4.0, alpha: 0.32, front: true },
+    ];
+    for (const c of curated) windRibbons.push(c);
+  }
+  initWindRibbons();
+
+  // Soaring distant birds
+  const birds = [];
+  function initBirds() {
+    birds.length = 0;
+    for (let i = 0; i < CONFIG.BIRD_COUNT; i++) {
+      const cluster = i < 4 ? -1 : 1;
+      birds.push({
+        x: cluster * (10 + rng() * 38),
+        y: 15 + rng() * 24,
+        z: 105 + rng() * 90,
+        vx: (0.8 + rng() * 1.1) * (cluster < 0 ? 1 : -1),
+        wingPhase: rng() * Math.PI * 2,
+        wingSpeed: 4.5 + rng() * 2.8,
+        size: 0.65 + rng() * 0.45,
+      });
+    }
+  }
+  initBirds();
+
+  // Daytime & celebration fireworks (both ambient sky blooms and bomb-triggered grand chains)
+  const fireworks = [];
+  const sparkParticles = [];
+  const fuseSparks = [];
+
+  function spawnFireworkBurst(wx, wy, wz, radiusScale, paletteSet, isGrand) {
+    const colors = paletteSet || [
+      ['#ffe58f', '#ffae73', '#fff8d6'],
+      ['#ff9eb5', '#ffd6a5', '#fff0f3'],
+      ['#8ce6f5', '#c8f7ff', '#fff7cc'],
+      ['#ffd166', '#ef6c57', '#fff4d2'],
+    ][Math.floor(Math.random() * 4)];
+
+    fireworks.push({
+      x: wx, y: wy, z: wz,
+      age: 0,
+      life: isGrand ? 2.6 : 2.1,
+      radius: (isGrand ? 16 : 11) * radiusScale,
+      rays: isGrand ? 34 : 24,
+      colors,
+      seed: Math.random() * 100,
+      isGrand: !!isGrand,
+    });
+
+    // Also emit twinkling 3D confetti/ember particles for grand bursts
+    if (isGrand) {
+      const count = 42;
+      for (let i = 0; i < count; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = (5 + Math.random() * 14) * radiusScale;
+        sparkParticles.push({
+          x: wx, y: wy, z: wz,
+          vx: Math.sin(phi) * Math.cos(theta) * spd,
+          vy: Math.cos(phi) * spd + 3.5,
+          vz: Math.sin(phi) * Math.sin(theta) * spd * 0.4,
+          age: 0,
+          life: 1.4 + Math.random() * 1.1,
+          color: colors[i % colors.length],
+          size: 0.35 + Math.random() * 0.45,
+        });
+      }
+    }
+  }
+
+  // Seed initial gentle daytime sky fireworks matching target.png vista
+  function seedAmbientFireworks() {
+    fireworks.length = 0;
+    const preset = [
+      { x: -50, y: 27, z: 145, age: 0.65, life: 5.2, r: 1.38, c: ['#f5968a', '#ffd28e', '#fff7e0'] },
+      { x: -37, y: 18, z: 155, age: 0.85, life: 4.8, r: 0.96, c: ['#7cdcf0', '#c4f4ff', '#ffffff'] },
+      { x: -46, y: 14, z: 162, age: 1.15, life: 4.6, r: 0.82, c: ['#ffe084', '#fff2bd', '#ffffff'] },
+      { x: 64,  y: 26, z: 146, age: 0.70, life: 5.4, r: 1.42, c: ['#ffdf7c', '#ffbc75', '#fff8de'] },
+      { x: 47,  y: 19, z: 156, age: 0.95, life: 4.8, r: 0.98, c: ['#7cdcf0', '#cef6ff', '#ffffff'] },
+      { x: 78,  y: 17, z: 152, age: 0.82, life: 5.0, r: 1.02, c: ['#f493b2', '#ffcce0', '#fff7fa'] },
+    ];
+    for (const p of preset) {
+      fireworks.push({
+        x: p.x, y: p.y, z: p.z,
+        age: p.age,
+        life: p.life,
+        radius: 12 * p.r,
+        rays: 28,
+        colors: p.c,
+        seed: rng() * 50,
+        isGrand: false,
+      });
+    }
+  }
+  seedAmbientFireworks();
+
+  // =========================================================================
+  // 5. STAGE SETUP & ROPE PHYSICS (SINE CONTROL-POINT WIND SWAY)
+  // =========================================================================
+  function getStageConfig(idx) {
+    if (idx < STAGES.length) return STAGES[idx];
+    const base = STAGES[idx % STAGES.length];
+    return {
+      ...base,
+      id: idx,
+      steps: Math.min(28, base.steps + Math.floor(idx / 4) * 2),
+      spanZ: Math.min(224, base.spanZ + Math.floor(idx / 4) * 16),
+      windAmp: Math.min(6.4, base.windAmp + Math.floor(idx / 4) * 0.45),
+    };
+  }
+
+  function setupStage(idx) {
+    state.stageIndex = idx;
+    const cfg = getStageConfig(idx);
+    state.stepsInStage = cfg.steps;
+    state.spanLength = cfg.spanZ;
+    state.stepCount = 0;
+    state.playerZ = 0;
+    state.targetZ = 0;
+    state.mode = 'walk';
+    state.modeTimer = 0;
+    state.bombDetonated = false;
+    state.balance = (idx === 0 ? -0.08 : 0);
+    state.balanceVel = 0;
+
+    // Create mid-rope festive spark-bombs for longer/windy stages
+    midBombs = [];
+    for (let i = 0; i < cfg.midBombs; i++) {
+      const frac = (i + 1) / (cfg.midBombs + 1);
+      midBombs.push({
+        z: state.spanLength * frac,
+        popped: false,
+        colorIdx: i % FLAG_COLORS.length,
+      });
+    }
+
+    updateStageDotsUI();
+  }
+
+  /**
+   * CORE ROPE CURVE FUNCTION: getRopePoint(t)
+   * Evaluates 3D world coordinates (x, y, z) along the tightrope for parameter t in [0, 1].
+   * Wind sway is expressed as multi-harmonic sine displacement of the rope's control points,
+   * anchored cleanly at both the player's footing (t=0) and the approaching tower pedestal (t=1).
+   */
+  function getRopePoint(t) {
+    const cfg = getStageConfig(state.stageIndex);
+    const startZ = state.playerZ;
+    const endZ = state.spanLength;
+    const wz = startZ + (endZ - startZ) * t;
+
+    // Envelope pins endpoints at 0 while allowing graceful mid-span sway
+    const env = Math.sin(t * Math.PI);
+    const remainingRatio = Math.max(0.25, (endZ - startZ) / Math.max(64, state.spanLength));
+
+    // Multi-harmonic sine displacement for natural S-curve wind sway (matching target.png)
+    const primaryWave = Math.sin(t * Math.PI * 1.45 - state.windPhase) * cfg.windAmp;
+    const secondaryS = -Math.sin(t * Math.PI * 1.85) * (1.8 + cfg.windAmp * 0.45);
+    const gustBias = state.windForce * 3.6 * Math.sin(t * Math.PI);
+    const wx = env * remainingRatio * (primaryWave * 0.78 + secondaryS + gustBias);
+
+    // Catenary sag + dynamic elastic bounce when player steps
+    const sag = 3.1 * remainingRatio * Math.sin(t * Math.PI);
+    const stepWave = state.stepBounce * Math.exp(-Math.pow((t - 0.14) / 0.18, 2));
+    const wy = -sag - stepWave;
+
+    return { x: wx, y: wy, z: wz };
+  }
+
+  // =========================================================================
+  // 6. HUD UPDATES & INPUT HANDLING (ZERO TEXT REQUIRED)
+  // =========================================================================
+  const elTowers = document.getElementById('stat-towers');
+  const elFlags = document.getElementById('stat-flags');
+  const elTowersWrap = document.getElementById('stat-towers-wrap');
+  const elFlagsWrap = document.getElementById('stat-flags-wrap');
+  const elStageDots = document.getElementById('stage-dots');
+  const elHudControl = document.getElementById('hud-control');
+  const svgSoundOn = document.getElementById('svg-sound-on');
+  const svgSoundOff = document.getElementById('svg-sound-off');
+
+  function popElement(el) {
+    el.classList.remove('stat-pop');
+    void el.offsetWidth;
+    el.classList.add('stat-pop');
+  }
+
+  function addFlags(n) {
+    state.flagsCollected += n;
+    elFlags.textContent = String(state.flagsCollected);
+    popElement(elFlagsWrap);
+  }
+
+  function addTower() {
+    state.towersConquered += 1;
+    elTowers.textContent = String(state.towersConquered);
+    popElement(elTowersWrap);
+
+    // Unlock the next permanent tower in the cloud-sea skyline!
+    const nextTower = vistaTowers.find(t => !t.unlocked);
+    if (nextTower) {
+      nextTower.unlocked = true;
+      nextTower.lit = true;
+      nextTower.popAnim = 0.01;
+      nextTower.flags = Math.min(7, 3 + (state.towersConquered % 4));
+    }
+  }
+
+  function updateStageDotsUI() {
+    const dots = elStageDots.querySelectorAll('.stage-dot');
+    const cycleIdx = state.stageIndex % 3;
+    dots.forEach((dot, i) => {
+      dot.classList.remove('active', 'done');
+      if (state.stageIndex >= 3 && i < cycleIdx) dot.classList.add('done');
+      else if (i < cycleIdx) dot.classList.add('done');
+      if (i === cycleIdx) dot.classList.add('active');
+    });
+  }
+
+  elHudControl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    const on = AudioFX.toggle();
+    svgSoundOn.style.display = on ? 'block' : 'none';
+    svgSoundOff.style.display = on ? 'none' : 'block';
+  });
+
+  // Step forward guaranteed on every tap / swipe / key press!
+  function takeStep(nudgeBalance = 0) {
+    AudioFX.unlock();
+    state.lastInputTime = state.time;
+
+    if (state.mode === 'rescue') {
+      // Gently speed up cloud bounce if player taps enthusiastically
+      state.modeTimer += 0.25;
+      return;
+    }
+    if (state.mode !== 'walk') return;
+
+    const stepDist = (state.spanLength - 17) / state.stepsInStage;
+    state.stepCount += 1;
+    state.targetZ = Math.min(state.spanLength - 16.5, state.targetZ + stepDist);
+    state.stepImpulse = 1.0;
+    state.stepBounce = 0.65;
+    state.stridePhase += Math.PI;
+    state.chainCount += 1;
+
+    // Gentle stabilizing assist toward center + directional nudge
+    state.balance *= 0.86;
+    state.balance += nudgeBalance;
+    state.balanceVel *= 0.6;
+
+    AudioFX.playStep(state.stepCount);
+
+    // Emit small celebratory golden dust at foothold
+    const p = getRopePoint(0.06);
+    for (let i = 0; i < 6; i++) {
+      sparkParticles.push({
+        x: p.x + (Math.random() - 0.5) * 1.2,
+        y: p.y + 0.4,
+        z: p.z + 2.5,
+        vx: (Math.random() - 0.5) * 3,
+        vy: 1.5 + Math.random() * 2.5,
+        vz: 1.0 + Math.random() * 2,
+        age: 0,
+        life: 0.55 + Math.random() * 0.25,
+        color: '#ffe699',
+        size: 0.22,
+      });
+    }
+  }
+
+  // Pointer controls: Tap anywhere = step forward; Drag = balance pole + continuous forward step
+  canvas.addEventListener('pointerdown', (e) => {
+    AudioFX.unlock();
+    state.pointerActive = true;
+    state.pointerId = e.pointerId;
+    state.pointerStartX = e.clientX;
+    state.pointerStartY = e.clientY;
+    state.pointerLastX = e.clientX;
+    state.pointerLastY = e.clientY;
+    state.pointerMoved = 0;
+    state.dragStepAccum = 0;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+
+    // Immediate guaranteed step on touch-down so responsiveness feels crisp and joyful!
+    const normX = (e.clientX / W) * 2 - 1;
+    const balanceAssist = Math.abs(normX) > 0.25 ? normX * 0.14 : -state.balance * 0.25;
+    takeStep(balanceAssist);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!state.pointerActive || e.pointerId !== state.pointerId) return;
+    const dx = e.clientX - state.pointerLastX;
+    const dy = e.clientY - state.pointerLastY;
+    state.pointerLastX = e.clientX;
+    state.pointerLastY = e.clientY;
+    state.pointerMoved += Math.hypot(dx, dy);
+    state.lastInputTime = state.time;
+
+    // Horizontal drag smoothly tilts the balance pole
+    state.balance += (dx / Math.max(320, W * 0.55)) * 1.45;
+    state.balance = Math.max(-1.15, Math.min(1.15, state.balance));
+    state.balanceVel *= 0.7;
+
+    // Swiping upward or sustained dragging keeps stepping forward automatically
+    const forwardEffort = Math.max(0, -dy) + Math.abs(dx) * 0.35;
+    state.dragStepAccum += forwardEffort;
+    if (state.dragStepAccum > 58) {
+      state.dragStepAccum = 0;
+      takeStep(0);
+    }
+  });
+
+  function endPointer(e) {
+    if (!state.pointerActive || e.pointerId !== state.pointerId) return;
+    state.pointerActive = false;
+    state.pointerId = null;
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  // Keyboard auxiliary controls
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')) return;
+    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+      e.preventDefault();
+      takeStep(0);
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      state.keys.left = true;
+      state.lastInputTime = state.time;
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      state.keys.right = true;
+      state.lastInputTime = state.time;
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') state.keys.left = false;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') state.keys.right = false;
+  });
+
+  // =========================================================================
+  // 7. SIMULATION UPDATE LOOP (ALWAYS ALIVE EVEN WITHOUT INPUT)
+  // =========================================================================
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function lerpColor(hexA, hexB, t) {
+    const a = parseInt(hexA.slice(1), 16);
+    const b = parseInt(hexB.slice(1), 16);
+    const r = Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, t));
+    const g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, t));
+    const bl = Math.round(lerp(a & 255, b & 255, t));
+    return `rgb(${r},${g},${bl})`;
+  }
+
+  function update(dt) {
+    state.time += dt;
+    const cfg = getStageConfig(state.stageIndex);
+
+    // Smoothly blend sky/cloud palette toward current stage
+    const palLerp = Math.min(1, dt * 1.4);
+    for (const k of ['skyTop', 'skyMid', 'skyLow', 'horizon', 'horizonGlow', 'cloudTop', 'cloudWarm', 'cloudShade', 'cloudDeep']) {
+      if (currentPalette[k].startsWith('#') && cfg.palette[k].startsWith('#')) {
+        // Keep hex strings for fast lerp only on change; store rgb via helper if needed
+      }
+    }
+    currentPalette = cfg.palette;
+
+    // Continuous living wind wave
+    state.windPhase += dt * cfg.windSpeed;
+    const gustWave = Math.sin(state.time * 0.62) * 0.6 + Math.sin(state.time * 1.47 + 1.2) * 0.4;
+    state.windForce = gustWave * cfg.windGust;
+    AudioFX.updateWind(Math.abs(state.windForce) + cfg.windGust * 0.5);
+
+    // Keyboard balance assist
+    if (state.keys.left) state.balanceVel -= 2.2 * dt;
+    if (state.keys.right) state.balanceVel += 2.2 * dt;
+
+    // Update mode-specific logic
+    if (state.mode === 'walk') {
+      // Smooth forward motion toward targetZ
+      const prevZ = state.playerZ;
+      state.playerZ += (state.targetZ - state.playerZ) * Math.min(1, dt * 7.5);
+      const dzMoved = state.playerZ - prevZ;
+      state.ropeScrollZ += dzMoved;
+
+      // Decay elastic rope bounce & step impulse
+      state.stepBounce *= Math.exp(-dt * 5.2);
+      state.stepImpulse *= Math.exp(-dt * 4.5);
+
+      // Gentle balance physics (wide forgiving zone, subtle wind push only when active)
+      const idle = (state.time - state.lastInputTime) > 5.0;
+      const windPush = idle ? 0 : state.windForce * (0.48 + state.stageIndex * 0.08);
+      // Soft restoring spring keeps idle & slight wobbles comfortable
+      const spring = idle ? -state.balance * 2.4 - 0.14 : -state.balance * 0.42;
+      state.balanceVel += (windPush + spring) * dt;
+      state.balanceVel *= Math.exp(-dt * 3.1);
+      state.balance += state.balanceVel * dt;
+
+      // Check wide fall threshold -> joyful soft cumulus cloud rescue!
+      if (Math.abs(state.balance) > CONFIG.BALANCE_FALL_LIMIT && !idle) {
+        state.mode = 'rescue';
+        state.modeTimer = 0;
+        state.rescueStartY = camera.y;
+        AudioFX.playCloudBounce();
+      }
+
+      // Check mid-rope mini firework-bombs
+      for (const mb of midBombs) {
+        if (!mb.popped && state.playerZ >= mb.z - 5.5) {
+          mb.popped = true;
+          addFlags(1);
+          AudioFX.playFirework(false);
+          const pt = getRopePoint((mb.z - state.playerZ) / Math.max(1, state.spanLength - state.playerZ));
+          spawnFireworkBurst(pt.x, pt.y + 8, mb.z + 18, 0.9, null, true);
+        }
+      }
+
+      // Check arrival at destination tower & Firework-Bomb!
+      if (state.playerZ >= state.spanLength - 18.5) {
+        state.mode = 'celebrate';
+        state.modeTimer = 0;
+        state.bombDetonated = true;
+        addTower();
+        addFlags(3);
+        AudioFX.playFirework(true);
+
+        // Immediate celebratory burst right above the tower bomb & sky!
+        const bombZ = state.spanLength + 12;
+        spawnFireworkBurst(0, 26, bombZ, 1.35, ['#ffe88a', '#ff8e72', '#fff7dc'], true);
+        spawnFireworkBurst(-18, 30, bombZ + 18, 1.25, ['#8ee6f8', '#ffd97d', '#ffffff'], true);
+        spawnFireworkBurst(19, 29, bombZ + 16, 1.25, ['#ff9ec4', '#ffe599', '#ffffff'], true);
+      }
+    } else if (state.mode === 'rescue') {
+      // Soft cumulus cloud rises underneath, bounces player gently back onto rope
+      state.modeTimer += dt;
+      const p = Math.min(1, state.modeTimer / 1.55);
+      // Smooth dip down into fluffy cloud then buoyant bounce back up
+      const dip = Math.sin(p * Math.PI);
+      camera.y = CONFIG.EYE_HEIGHT - dip * 3.8;
+      state.balance = lerp(state.balance, 0, Math.min(1, dt * 4.5));
+      state.balanceVel = 0;
+
+      if (p >= 1) {
+        camera.y = CONFIG.EYE_HEIGHT;
+        state.balance = 0;
+        // Kindly nudge progress slightly forward after rescue!
+        state.targetZ = Math.min(state.spanLength - 6, state.targetZ + 2.5);
+        state.mode = 'walk';
+      }
+    } else if (state.mode === 'celebrate') {
+      state.modeTimer += dt;
+      state.balance = lerp(state.balance, 0, Math.min(1, dt * 4));
+      state.stepBounce *= Math.exp(-dt * 4);
+
+      // Cascading firework chain scaling with accumulated towers!
+      const chainTotal = Math.min(7, 3 + Math.floor(state.towersConquered / 2));
+      const interval = 0.34;
+      const prevSlot = Math.floor((state.modeTimer - dt) / interval);
+      const currSlot = Math.floor(state.modeTimer / interval);
+      if (currSlot > prevSlot && currSlot <= chainTotal) {
+        const fx = (Math.random() * 2 - 1) * 38;
+        const fy = 24 + Math.random() * 18;
+        const fz = state.spanLength + 20 + Math.random() * 48;
+        spawnFireworkBurst(fx, fy, fz, 1.05 + Math.random() * 0.45, null, true);
+        AudioFX.playFirework(currSlot === chainTotal);
+      }
+
+      if (state.modeTimer > 2.4) {
+        state.mode = 'transition';
+        state.modeTimer = 0;
+      }
+    } else if (state.mode === 'transition') {
+      // Smooth glide over the conquered tower onto the next tightrope span
+      state.modeTimer += dt;
+      const p = Math.min(1, state.modeTimer / 0.85);
+      camera.y = CONFIG.EYE_HEIGHT + Math.sin(p * Math.PI) * 2.2;
+      if (p >= 1) {
+        camera.y = CONFIG.EYE_HEIGHT;
+        setupStage(state.stageIndex + 1);
+      }
+    }
+
+    // Update camera perspective parameters
+    const baseFov = Math.min(W, H) * CONFIG.FOV_RATIO;
+    camera.fov = baseFov;
+    // Slight right-of-center horizon offset matching target.png's balanced tower composition
+    camera.vanishX = W * 0.555 - state.balance * W * 0.035;
+    camera.vanishY = H * CONFIG.HORIZON_RATIO;
+    const targetPitch = state.mode === 'celebrate' ? H * 0.16 : 0;
+    camera.pitchOffset = lerp(camera.pitchOffset, targetPitch, Math.min(1, dt * 3.8));
+    camera.z = state.playerZ;
+    const ropeNear = getRopePoint(0.02);
+    camera.x = lerp(camera.x, ropeNear.x * 0.45 + state.balance * 0.85, Math.min(1, dt * 6));
+    camera.roll = lerp(camera.roll, state.balance * 0.075, Math.min(1, dt * 7));
+    // Gentle breathing + stepping bob
+    const breath = Math.sin(state.time * 1.9) * 0.08;
+    const walkBob = Math.sin(state.stridePhase) * state.stepImpulse * 0.24;
+    camera.bobY = breath + walkBob;
+
+    // Update 3D clouds (continuous drift + recycle behind camera as you advance)
+    for (const c of clouds) {
+      c.x += (c.driftSpeed + state.windForce * 2.4) * dt;
+      const relZ = c.z - camera.z;
+      if (relZ < 6) {
+        c.z = camera.z + 215 + Math.random() * 45;
+        c.x = (Math.random() * 2 - 1) * (25 + (c.z - camera.z) * 0.85);
+      } else if (relZ > 265) {
+        c.z = camera.z + 20 + Math.random() * 35;
+      }
+      const maxX = 45 + relZ * 1.1;
+      if (c.x > maxX) c.x = -maxX;
+      if (c.x < -maxX) c.x = maxX;
+    }
+
+    // Update unlocked vista towers rise animation
+    for (const t of vistaTowers) {
+      if (t.unlocked && t.popAnim < 1) {
+        t.popAnim = Math.min(1, t.popAnim + dt * 1.4);
+      }
+    }
+
+    // Update soaring birds
+    for (const b of birds) {
+      b.x += b.vx * dt;
+      b.wingPhase += b.wingSpeed * dt;
+      if (b.x > 95) b.x = -95;
+      if (b.x < -95) b.x = 95;
+    }
+
+    // Update fireworks + spawn ambient daytime blooms periodically
+    for (let i = fireworks.length - 1; i >= 0; i--) {
+      fireworks[i].age += dt;
+      if (fireworks[i].age >= fireworks[i].life) {
+        fireworks.splice(i, 1);
+      }
+    }
+    const ambientCount = fireworks.filter(f => !f.isGrand).length;
+    if (ambientCount < 5 && Math.random() < dt * 1.4) {
+      const side = (ambientCount % 2 === 0) ? -1 : 1;
+      const paletteList = [
+        ['#f5968a', '#ffd28e', '#fff7e0'],
+        ['#7cdcf0', '#c4f4ff', '#ffffff'],
+        ['#ffdf7c', '#ffbc75', '#fff8de'],
+        ['#f493b2', '#ffcce0', '#fff7fa'],
+      ];
+      fireworks.push({
+        x: side * (36 + Math.random() * 42),
+        y: 15 + Math.random() * 14,
+        z: camera.z + 142 + Math.random() * 30,
+        age: 0.15,
+        life: 4.5 + Math.random() * 1.4,
+        radius: 10.5 + Math.random() * 6.5,
+        rays: 26,
+        colors: paletteList[Math.floor(Math.random() * paletteList.length)],
+        seed: Math.random() * 50,
+        isGrand: false,
+      });
+    }
+
+    // Update 3D spark particles
+    for (let i = sparkParticles.length - 1; i >= 0; i--) {
+      const sp = sparkParticles[i];
+      sp.age += dt;
+      if (sp.age >= sp.life) {
+        sparkParticles.splice(i, 1);
+        continue;
+      }
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.z += sp.vz * dt;
+      sp.vy -= 7.5 * dt;
+      sp.vx *= Math.exp(-dt * 1.1);
+    }
+
+    // Continuous sparkler particles around the approaching bomb's fuse
+    if (!state.bombDetonated && Math.random() < dt * 32) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 25 + Math.random() * 55;
+      fuseSparks.push({
+        ox: 0, oy: 0,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 12,
+        age: 0,
+        life: 0.25 + Math.random() * 0.25,
+        len: 4 + Math.random() * 7,
+      });
+    }
+    for (let i = fuseSparks.length - 1; i >= 0; i--) {
+      const fs = fuseSparks[i];
+      fs.age += dt;
+      if (fs.age >= fs.life) {
+        fuseSparks.splice(i, 1);
+        continue;
+      }
+      fs.ox += fs.vx * dt;
+      fs.oy += fs.vy * dt;
+      fs.vy += 40 * dt;
+    }
+  }
+
+  // =========================================================================
+  // 8. OFFSCREEN CACHES & PRE-RENDERED SPRITES (ZERO PER-FRAME GRADIENTS)
+  // =========================================================================
+  function createOffscreen(w, h) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w));
+    c.height = Math.max(1, Math.round(h));
+    return { canvas: c, ctx: c.getContext('2d') };
+  }
+
+  // Unit-space gradients created ONCE at startup and reused via canvas transform
+  const preGrads = (() => {
+    const vistaShaft = ctx.createLinearGradient(-1, 0, 1, 0);
+    vistaShaft.addColorStop(0, '#e3c4a2');
+    vistaShaft.addColorStop(0.55, '#c8a382');
+    vistaShaft.addColorStop(1, '#987660');
+
+    const vistaRoof = ctx.createLinearGradient(-1, 0, 1, 0);
+    vistaRoof.addColorStop(0, '#d8825a');
+    vistaRoof.addColorStop(0.6, '#b86342');
+    vistaRoof.addColorStop(1, '#8c472f');
+
+    const heroFront = ctx.createLinearGradient(0, 0, 1, 0);
+    heroFront.addColorStop(0, '#e5c6a4');
+    heroFront.addColorStop(1, '#cba685');
+
+    const heroRoof = ctx.createLinearGradient(-1, 0, 1, 0);
+    heroRoof.addColorStop(0, '#dd865c');
+    heroRoof.addColorStop(0.55, '#be6844');
+    heroRoof.addColorStop(1, '#8c482e');
+
+    return { vistaShaft, vistaRoof, heroFront, heroRoof, rescueCloud: null };
+  })();
+
+  function drawStarOnCtx(c2d, cx, cy, r, rot) {
+    c2d.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 === 0 ? r : r * 0.44;
+      const a = rot - Math.PI * 0.5 + (i * Math.PI) / 5;
+      const x = cx + Math.cos(a) * rad;
+      const y = cy + Math.sin(a) * rad;
+      if (i === 0) c2d.moveTo(x, y);
+      else c2d.lineTo(x, y);
+    }
+    c2d.closePath();
+    c2d.fill();
+  }
+
+  // Static sprites pre-rendered ONCE at startup
+  const staticSprites = (() => {
+    // 1. Tower base soft cloud mist sprite (256x128)
+    const mist = createOffscreen(256, 128);
+    {
+      const g = mist.ctx;
+      g.save();
+      g.translate(128, 64);
+      g.scale(1, 0.5);
+      const rg = g.createRadialGradient(0, -10, 10, 0, 0, 124);
+      rg.addColorStop(0, 'rgba(255, 248, 234, 0.85)');
+      rg.addColorStop(0.55, 'rgba(248, 228, 200, 0.45)');
+      rg.addColorStop(1, 'rgba(248, 228, 200, 0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(0, 0, 124, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+
+    // 2. Festive Firework-Bomb body sprite (collar + fuse + navy orb + gold stars + highlight)
+    // Normalized bounds: x in [-1.25, 1.25]*r, y in [-1.95, 1.25]*r
+    const bombRefR = 80;
+    const bomb = createOffscreen(bombRefR * 2.5, bombRefR * 3.2);
+    {
+      const g = bomb.ctx;
+      const r = bombRefR;
+      g.save();
+      g.translate(r * 1.25, r * 1.95);
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+
+      // Brass fuse collar + braided fuse
+      g.save();
+      g.rotate(0.32);
+      g.fillStyle = '#d9a44a';
+      g.strokeStyle = INK_COLOR;
+      g.lineWidth = r * 0.075;
+      g.beginPath();
+      g.roundRect(-r * 0.28, -r * 1.24, r * 0.56, r * 0.34, r * 0.08);
+      g.fill();
+      g.stroke();
+
+      g.strokeStyle = '#d9b98b';
+      g.lineWidth = r * 0.14;
+      g.beginPath();
+      g.moveTo(0, -r * 1.22);
+      g.quadraticCurveTo(r * 0.08, -r * 1.65, r * 0.42, -r * 1.72);
+      g.stroke();
+      g.restore();
+
+      // Glossy indigo-navy bomb sphere
+      const orbGrad = g.createRadialGradient(-r * 0.32, -r * 0.32, r * 0.08, 0, 0, r);
+      orbGrad.addColorStop(0, '#6a7ec9');
+      orbGrad.addColorStop(0.38, '#384685');
+      orbGrad.addColorStop(0.82, '#222b57');
+      orbGrad.addColorStop(1, '#191f42');
+      g.fillStyle = orbGrad;
+      g.strokeStyle = '#1b1f3b';
+      g.lineWidth = r * 0.07;
+      g.beginPath();
+      g.arc(0, 0, r, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+
+      // Painted golden stars
+      const stars = [
+        { x: 0.16, y: 0.08, r: 0.34, rot: 0.15 },
+        { x: -0.42, y: -0.22, r: 0.22, rot: -0.3 },
+        { x: -0.35, y: 0.42, r: 0.16, rot: 0.4 },
+        { x: 0.54, y: -0.28, r: 0.15, rot: 0.2 },
+      ];
+      g.fillStyle = '#f6cf59';
+      for (const s of stars) {
+        drawStarOnCtx(g, s.x * r, s.y * r, s.r * r, s.rot);
+      }
+
+      // Specular sky highlight crescent
+      g.fillStyle = 'rgba(220, 238, 255, 0.36)';
+      g.beginPath();
+      g.ellipse(-r * 0.34, -r * 0.36, r * 0.32, r * 0.18, -0.65, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+
+    // 3. Fuse sparkler radial glow sprite (128x128)
+    const sparkGlow = createOffscreen(128, 128);
+    {
+      const g = sparkGlow.ctx;
+      const rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      rg.addColorStop(0, 'rgba(255, 255, 240, 0.98)');
+      rg.addColorStop(0.35, 'rgba(255, 224, 120, 0.78)');
+      rg.addColorStop(1, 'rgba(255, 185, 65, 0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(64, 64, 64, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // 4. Braided tightrope hemp ply sprites (large with fiber detail + small for distance)
+    function makeKnotSprite(refR, withFibers) {
+      const w = Math.ceil(refR * 2.9);
+      const h = Math.ceil(refR * 1.9);
+      const spr = createOffscreen(w, h);
+      const g = spr.ctx;
+      g.save();
+      g.translate(w * 0.5, h * 0.5);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+
+      const lg = g.createLinearGradient(-refR * 0.9, -refR * 0.6, refR * 0.9, refR * 0.6);
+      lg.addColorStop(0.0, '#f4deaa');
+      lg.addColorStop(0.38, '#d4a862');
+      lg.addColorStop(0.78, '#9b6e39');
+      lg.addColorStop(1.0, '#684724');
+      g.fillStyle = lg;
+      g.strokeStyle = '#483120';
+      g.lineWidth = Math.max(1.4, refR * 0.1);
+
+      g.beginPath();
+      g.ellipse(0, 0, refR * 1.18, refR * 0.68, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+
+      if (withFibers) {
+        g.strokeStyle = 'rgba(255, 246, 220, 0.42)';
+        g.lineWidth = Math.max(1.0, refR * 0.065);
+        g.beginPath();
+        g.moveTo(-refR * 0.68, -refR * 0.18);
+        g.quadraticCurveTo(0, -refR * 0.36, refR * 0.62, -refR * 0.14);
+        g.stroke();
+
+        g.strokeStyle = 'rgba(72, 46, 24, 0.28)';
+        g.beginPath();
+        g.moveTo(-refR * 0.55, refR * 0.16);
+        g.quadraticCurveTo(0, refR * 0.02, refR * 0.58, refR * 0.22);
+        g.stroke();
+      }
+      g.restore();
+      return spr.canvas;
+    }
+
+    const knotLarge = makeKnotSprite(42, true);
+    const knotSmall = makeKnotSprite(16, false);
+
+    // 5. Pre-rendered firework radial halo sprite cache (pre-warmed for all palettes)
+    const fwHaloMap = new Map();
+    function getFwHalo(c0, c2) {
+      const inner = c2 || '#fff8dc';
+      const key = inner + '|' + c0;
+      let spr = fwHaloMap.get(key);
+      if (!spr) {
+        const off = createOffscreen(128, 128);
+        const g = off.ctx;
+        const rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+        rg.addColorStop(0, inner);
+        rg.addColorStop(0.4, c0);
+        rg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = rg;
+        g.beginPath();
+        g.arc(64, 64, 64, 0, Math.PI * 2);
+        g.fill();
+        spr = off.canvas;
+        fwHaloMap.set(key, spr);
+      }
+      return spr;
+    }
+    // Pre-warm all known firework color palettes at startup
+    const warmPalettes = [
+      ['#f5968a', '#fff7e0'], ['#7cdcf0', '#ffffff'], ['#ffe084', '#ffffff'],
+      ['#ffdf7c', '#fff8de'], ['#f493b2', '#fff7fa'], ['#ffe58f', '#fff8d6'],
+      ['#ff9eb5', '#fff0f3'], ['#8ce6f5', '#fff7cc'], ['#ffd166', '#fff4d2'],
+      ['#ffe88a', '#fff7dc'], ['#8ee6f8', '#ffffff'], ['#ff9ec4', '#ffffff'],
+    ];
+    for (const [c0, c2] of warmPalettes) getFwHalo(c0, c2);
+
+    return {
+      towerMist: mist.canvas,
+      bombBody: bomb.canvas,
+      sparkGlow: sparkGlow.canvas,
+      knotLarge,
+      knotSmall,
+      getFwHalo,
+    };
+  })();
+
+  // Palette-dependent offscreen sprites (horizon cloud banks & 12x2 cumulus cloud variants)
+  const paletteCache = {
+    paletteRef: null,
+    horizonSprites: [],
+    cloudSprites: [[], []], // [0]=far/hazy, [1]=near/rich
+  };
+
+  function rebuildPaletteSprites(pal) {
+    paletteCache.paletteRef = pal;
+
+    // 1. Pre-render the 12 horizon cloud bank sprites (exact 2-pass painterly silhouette)
+    // Normalized bounds: x in [-2.0, 2.0]*r, y in [-1.65, 0.95]*r
+    const hbRefR = 78;
+    const hbW = Math.ceil(hbRefR * 4.0);
+    const hbH = Math.ceil(hbRefR * 2.6);
+    paletteCache.horizonSprites = horizonBanks.map((hb) => {
+      const spr = createOffscreen(hbW, hbH);
+      const g = spr.ctx;
+      const r = hbRefR;
+      g.save();
+      g.translate(r * 2.0, r * 1.65);
+
+      g.beginPath();
+      for (const lb of hb.lobes) {
+        const lx = lb.ox * r;
+        const ly = lb.oy * r;
+        const lr = lb.rr * r;
+        g.moveTo(lx + lr, ly);
+        g.arc(lx, ly, lr, 0, Math.PI * 2);
+      }
+      g.ellipse(0, r * 0.25, r * 1.28, r * 0.48, 0, 0, Math.PI * 2);
+
+      const bankGrad = g.createLinearGradient(0, -r * 0.95, 0, r * 0.75);
+      bankGrad.addColorStop(0.0, pal.cloudTop);
+      bankGrad.addColorStop(0.36, pal.cloudWarm);
+      bankGrad.addColorStop(0.70, '#cfc9dc');
+      bankGrad.addColorStop(1.0, 'rgba(154, 168, 204, 0.0)');
+      g.fillStyle = bankGrad;
+      g.globalAlpha = 0.88;
+      g.fill();
+
+      g.beginPath();
+      for (let i = 1; i < hb.lobes.length - 1; i++) {
+        const lb = hb.lobes[i];
+        const lx = lb.ox * r - r * 0.05;
+        const ly = lb.oy * r - r * 0.08;
+        const lr = lb.rr * r * 0.72;
+        g.moveTo(lx + lr, ly);
+        g.arc(lx, ly, lr, 0, Math.PI * 2);
+      }
+      const rimGrad = g.createLinearGradient(0, -r * 0.95, 0, r * 0.1);
+      rimGrad.addColorStop(0.0, 'rgba(255, 253, 245, 0.92)');
+      rimGrad.addColorStop(0.55, 'rgba(255, 244, 218, 0.35)');
+      rimGrad.addColorStop(1.0, 'rgba(255, 240, 205, 0.0)');
+      g.fillStyle = rimGrad;
+      g.fill();
+      g.restore();
+      return spr.canvas;
+    });
+
+    // 2. Pre-render 12 distinct cauliflower cloud sprites x 2 atmospheric depth tiers
+    // Normalized bounds: x in [-1.85, 1.85]*r, y in [-1.25, 0.90]*r
+    const clRefR = 68;
+    const clW = Math.ceil(clRefR * 3.7);
+    const clH = Math.ceil(clRefR * 2.15);
+    for (let tier = 0; tier < 2; tier++) {
+      const isNear = tier === 1;
+      const nearRichness = isNear ? 0.72 : 0.18;
+      const list = [];
+      for (let v = 0; v < 12; v++) {
+        const lobes = clouds[v].lobes;
+        const spr = createOffscreen(clW, clH);
+        const g = spr.ctx;
+        const r = clRefR;
+        g.save();
+        g.translate(r * 1.85, r * 1.25);
+
+        // Pass 1: Unified base shadow silhouette
+        g.beginPath();
+        for (const lb of lobes) {
+          const lx = lb.ox * r * 0.86;
+          const ly = lb.oy * r * 0.72 + r * 0.18;
+          const lr = lb.rr * r * 0.88;
+          g.moveTo(lx + lr, ly);
+          g.arc(lx, ly, lr, 0, Math.PI * 2);
+        }
+        g.ellipse(0, r * 0.28, r * 1.15, r * 0.42, 0, 0, Math.PI * 2);
+        const underGrad = g.createLinearGradient(0, -r * 0.45, 0, r * 0.82);
+        underGrad.addColorStop(0.0, pal.cloudWarm);
+        underGrad.addColorStop(0.42, isNear ? '#c6c4dc' : '#dfd4cf');
+        underGrad.addColorStop(0.76, pal.cloudShade);
+        underGrad.addColorStop(1.0, 'rgba(122, 138, 184, 0.0)');
+        g.fillStyle = underGrad;
+        g.globalAlpha = 0.74 + nearRichness * 0.22;
+        g.fill();
+
+        // Pass 2: Unified main sunlit body
+        g.beginPath();
+        for (const lb of lobes) {
+          const lx = lb.ox * r * 0.82;
+          const ly = lb.oy * r * 0.68;
+          const lr = lb.rr * r * 0.82;
+          g.moveTo(lx + lr, ly);
+          g.arc(lx, ly, lr, 0, Math.PI * 2);
+        }
+        const bodyGrad = g.createLinearGradient(-r * 0.2, -r * 0.72, r * 0.15, r * 0.56);
+        bodyGrad.addColorStop(0.0, pal.cloudTop);
+        bodyGrad.addColorStop(0.48, pal.cloudWarm);
+        bodyGrad.addColorStop(0.84, isNear ? '#d4cde0' : '#ead9ca');
+        bodyGrad.addColorStop(1.0, 'rgba(164, 174, 208, 0.0)');
+        g.fillStyle = bodyGrad;
+        g.globalAlpha = 0.88 + nearRichness * 0.1;
+        g.fill();
+
+        // Pass 3: Sculpted sunlit crown highlights
+        g.beginPath();
+        for (let i = 1; i < lobes.length - 1; i++) {
+          const lb = lobes[i];
+          const lx = lb.ox * r * 0.76 - r * 0.05;
+          const ly = lb.oy * r * 0.66 - r * 0.08;
+          const lr = lb.rr * r * 0.58;
+          g.moveTo(lx + lr, ly);
+          g.arc(lx, ly, lr, 0, Math.PI * 2);
+        }
+        const crownGrad = g.createLinearGradient(0, -r * 0.82, 0, r * 0.05);
+        crownGrad.addColorStop(0.0, '#fffef7');
+        crownGrad.addColorStop(0.55, 'rgba(255, 245, 220, 0.62)');
+        crownGrad.addColorStop(1.0, 'rgba(255, 240, 206, 0.0)');
+        g.fillStyle = crownGrad;
+        g.globalAlpha = 0.78 + nearRichness * 0.18;
+        g.fill();
+
+        g.restore();
+        list.push(spr.canvas);
+      }
+      paletteCache.cloudSprites[tier] = list;
+    }
+
+    // Mark screen-space backdrop and cloud-sea layers dirty so they refresh with new palette
+    skyOnlyCache.dirty = true;
+    bgCache.dirty = true;
+    for (const l of cloudLayerCaches) l.dirty = true;
+  }
+
+  // Static offscreen cache for pure sky gradient + sun glow (rebuilt ONLY on resize or palette change)
+  const skyOnlyCache = {
+    canvas: null,
+    ctx: null,
+    dirty: true,
+  };
+
+  // Offscreen cache for static Sky + Flanking Horizon Cloud Banks
+  const bgCache = {
+    canvas: null,
+    ctx: null,
+    w: 0,
+    h: 0,
+    padX: 0,
+    padY: 0,
+    z: 0,
+    roll: 0,
+    vanishX: 0,
+    pitchOffset: 0,
+    dirty: true,
+    rebakedThisFrame: false,
+  };
+
+  // Offscreen caches for the 3 cloud-sea depth bands (far, mid, foreground)
+  const cloudLayerMeta = { bandTop: 0, padX: 128, padBot: 80, w: 0, h: 0, lastRebakeTime: -10 };
+  const cloudLayerCaches = [
+    { name: 'far', canvas: null, ctx: null, dirty: true, z: 0, roll: 0, vanishX: 0, pitchOffset: 0, time: 0, heroRelZ: 96, avgDriftPx: 2.5, minY: 0, maxY: 0 },
+    { name: 'mid', canvas: null, ctx: null, dirty: true, z: 0, roll: 0, vanishX: 0, pitchOffset: 0, time: 0, heroRelZ: 96, avgDriftPx: 5.0, minY: 0, maxY: 0 },
+    { name: 'fg',  canvas: null, ctx: null, dirty: true, z: 0, roll: 0, vanishX: 0, pitchOffset: 0, time: 0, heroRelZ: 96, avgDriftPx: 11.0, minY: 0, maxY: 0 },
+  ];
+
+  // Offscreen cache for the rigid striped wooden balance pole
+  const poleCache = {
+    canvas: null,
+    w: 0,
+    h: 0,
+    originX: 0,
+    originY: 0,
+    halfLen: 0,
+    poleR: 0,
+    dirty: true,
+  };
+
+  function invalidateViewportCaches() {
+    // 1. Pre-create vertical gradient for rescue cloud overlay
+    const rGrad = ctx.createLinearGradient(0, -120, 0, Math.max(240, H * 0.72));
+    rGrad.addColorStop(0, '#fffaf0');
+    rGrad.addColorStop(0.55, '#fae2be');
+    rGrad.addColorStop(1, '#c3cbe3');
+    preGrads.rescueCloud = rGrad;
+
+    // 2. Resize offscreen sky-only & sky+horizon canvases (matching main backing DPR for 1:1 blits)
+    bgCache.padX = Math.ceil(W * 0.10) + 24;
+    bgCache.padY = Math.ceil(H * 0.24) + 24;
+    bgCache.w = W + bgCache.padX * 2;
+    bgCache.h = H + bgCache.padY * 2;
+    const skyOff = createOffscreen(bgCache.w * DPR, bgCache.h * DPR);
+    skyOnlyCache.canvas = skyOff.canvas;
+    skyOnlyCache.ctx = skyOff.ctx;
+    skyOnlyCache.dirty = true;
+    const bgOff = createOffscreen(bgCache.w * DPR, bgCache.h * DPR);
+    bgCache.canvas = bgOff.canvas;
+    bgCache.ctx = bgOff.ctx;
+    bgCache.dirty = true;
+
+    // 3. Resize offscreen cloud-sea band canvases (matching main backing DPR for 1:1 pixel-aligned blits)
+    cloudLayerMeta.bandTop = Math.floor(H * 0.24);
+    cloudLayerMeta.padX = 128;
+    cloudLayerMeta.padBot = 80;
+    cloudLayerMeta.w = W + cloudLayerMeta.padX * 2;
+    cloudLayerMeta.h = (H - cloudLayerMeta.bandTop) + cloudLayerMeta.padBot;
+    for (const l of cloudLayerCaches) {
+      const off = createOffscreen(cloudLayerMeta.w * DPR, cloudLayerMeta.h * DPR);
+      l.canvas = off.canvas;
+      l.ctx = off.ctx;
+      l.dirty = true;
+    }
+
+    // 4. Rebuild pre-rendered wooden balance pole sprite at full DPR sharpness
+    poleCache.dirty = true;
+    rebuildBalancePoleCache();
+  }
+
+  function rebuildBalancePoleCache() {
+    const halfLen = Math.hypot(W, H) * 0.64;
+    const poleR = Math.max(15, Math.min(28, H * 0.026));
+    const padX = 10;
+    const w = Math.ceil((halfLen + padX) * 2);
+    const h = Math.ceil(poleR * 3.1 + 16);
+    const originX = w * 0.5;
+    const originY = Math.ceil(poleR * 1.25 + 8);
+
+    const off = createOffscreen(w * DPR, h * DPR);
+    const g = off.ctx;
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.translate(originX, originY);
+
+    // Soft cast drop shadow below pole
+    g.fillStyle = 'rgba(42, 34, 48, 0.22)';
+    g.beginPath();
+    g.roundRect(-halfLen, poleR * 0.35, halfLen * 2, poleR * 1.15, poleR);
+    g.fill();
+
+    // Base warm wooden cylinder gradient
+    const woodGrad = g.createLinearGradient(0, -poleR, 0, poleR);
+    woodGrad.addColorStop(0.0, '#ebd0a2');
+    woodGrad.addColorStop(0.24, '#d39f63');
+    woodGrad.addColorStop(0.68, '#9d6839');
+    woodGrad.addColorStop(1.0, '#5a361d');
+
+    g.fillStyle = woodGrad;
+    g.beginPath();
+    g.roundRect(-halfLen, -poleR, halfLen * 2, poleR * 2, poleR);
+    g.fill();
+
+    // Clip to pole interior for painted circus stripes & wood grain
+    g.save();
+    g.clip();
+    const stripePositions = [
+      { x: -W * 0.34, w: W * 0.045, col: '#d86652' },
+      { x: -W * 0.295, w: W * 0.036, col: '#f5e7cf' },
+      { x: -W * 0.259, w: W * 0.045, col: '#d86652' },
+      { x: -W * 0.214, w: W * 0.036, col: '#f5e7cf' },
+      { x: -W * 0.178, w: W * 0.045, col: '#d86652' },
+      { x: W * 0.155, w: W * 0.045, col: '#d86652' },
+      { x: W * 0.200, w: W * 0.036, col: '#f5e7cf' },
+      { x: W * 0.236, w: W * 0.045, col: '#d86652' },
+      { x: W * 0.281, w: W * 0.036, col: '#f5e7cf' },
+      { x: W * 0.317, w: W * 0.045, col: '#d86652' },
+    ];
+    for (const st of stripePositions) {
+      g.fillStyle = st.col;
+      g.globalAlpha = 0.86;
+      g.fillRect(st.x, -poleR * 1.1, st.w, poleR * 2.2);
+    }
+
+    const shadeOverlay = g.createLinearGradient(0, -poleR, 0, poleR);
+    shadeOverlay.addColorStop(0.0, 'rgba(255, 248, 226, 0.32)');
+    shadeOverlay.addColorStop(0.32, 'rgba(255, 248, 226, 0.0)');
+    shadeOverlay.addColorStop(0.72, 'rgba(55, 28, 12, 0.26)');
+    shadeOverlay.addColorStop(1.0, 'rgba(35, 16, 8, 0.55)');
+    g.globalAlpha = 1;
+    g.fillStyle = shadeOverlay;
+    g.fillRect(-halfLen, -poleR, halfLen * 2, poleR * 2);
+
+    g.strokeStyle = 'rgba(72, 42, 20, 0.22)';
+    g.lineWidth = 1.1;
+    for (let gi = -3; gi <= 3; gi++) {
+      const gy = gi * poleR * 0.24;
+      g.beginPath();
+      g.moveTo(-halfLen, gy);
+      g.lineTo(halfLen, gy + Math.sin(gi) * 3);
+      g.stroke();
+    }
+    g.restore();
+
+    // Crisp outer dark wood outline
+    g.strokeStyle = '#3f2818';
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.roundRect(-halfLen, -poleR, halfLen * 2, poleR * 2, poleR);
+    g.stroke();
+
+    poleCache.canvas = off.canvas;
+    poleCache.w = w;
+    poleCache.h = h;
+    poleCache.originX = originX;
+    poleCache.originY = originY;
+    poleCache.halfLen = halfLen;
+    poleCache.poleR = poleR;
+    poleCache.dirty = false;
+  }
+
+  // Bake pure sky gradient + horizon sun glow (ONLY on resize or stage palette change)
+  function bakeSkyOnlyCache() {
+    const pal = currentPalette;
+    const g = skyOnlyCache.ctx;
+    const horizonY = H * CONFIG.HORIZON_RATIO;
+
+    g.save();
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.translate(bgCache.padX, bgCache.padY);
+
+    const skyGrad = g.createLinearGradient(0, 0, 0, H);
+    skyGrad.addColorStop(0.0, pal.skyTop);
+    skyGrad.addColorStop(0.24, pal.skyMid);
+    skyGrad.addColorStop(0.39, pal.skyLow);
+    skyGrad.addColorStop(0.47, pal.horizon);
+    skyGrad.addColorStop(0.62, '#e0d3cc');
+    skyGrad.addColorStop(0.82, '#a7b2d1');
+    skyGrad.addColorStop(1.0, '#7888b2');
+    g.fillStyle = skyGrad;
+    g.fillRect(-bgCache.padX, -bgCache.padY, bgCache.w, bgCache.h);
+
+    // Warm sunlit horizon glow (extends smoothly with zero vertical clip seam)
+    const glowR = Math.max(W, H) * 0.56;
+    const sunGrad = g.createRadialGradient(
+      W * 0.42, horizonY * 1.04, glowR * 0.03,
+      W * 0.42, horizonY * 1.04, glowR
+    );
+    sunGrad.addColorStop(0, pal.horizonGlow);
+    sunGrad.addColorStop(0.28, 'rgba(255, 232, 186, 0.72)');
+    sunGrad.addColorStop(0.62, 'rgba(250, 224, 186, 0.25)');
+    sunGrad.addColorStop(1, 'rgba(250, 224, 186, 0)');
+    g.fillStyle = sunGrad;
+    g.fillRect(-bgCache.padX, -bgCache.padY, bgCache.w, bgCache.h);
+
+    g.restore();
+    skyOnlyCache.dirty = false;
+  }
+
+  // Composite pre-baked sky + flanking horizon cumulus sprites into bgCache (ZERO gradients!)
+  function bakeSkyAndHorizonCache() {
+    if (skyOnlyCache.dirty) bakeSkyOnlyCache();
+    const g = bgCache.ctx;
+
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(skyOnlyCache.canvas, 0, 0);
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.translate(bgCache.padX, bgCache.padY);
+
+    // Composite pre-rendered flanking & horizon cumulus banks
+    for (let i = 0; i < horizonBanks.length; i++) {
+      const hb = horizonBanks[i];
+      const p = project(hb.x, hb.y, camera.z * 0.08 + hb.z);
+      if (!p) continue;
+      const r = hb.r * p.scale;
+      if (r < 6) continue;
+      const spr = paletteCache.horizonSprites[i];
+      if (spr) {
+        g.drawImage(spr, p.x - r * 2.0, p.y - r * 1.65, r * 4.0, r * 2.6);
+      }
+    }
+
+    g.restore();
+    bgCache.z = camera.z;
+    bgCache.roll = camera.roll;
+    bgCache.vanishX = camera.vanishX;
+    bgCache.pitchOffset = camera.pitchOffset;
+    bgCache.dirty = false;
+    bgCache.rebakedThisFrame = true;
+  }
+
+  function drawSky() {
+    bgCache.rebakedThisFrame = false;
+    const dx = camera.vanishX - bgCache.vanishX;
+    const dy = camera.pitchOffset - bgCache.pitchOffset;
+    if (
+      bgCache.dirty ||
+      Math.abs(camera.z - bgCache.z) > 8.0 ||
+      Math.abs(camera.roll - bgCache.roll) > 0.028 ||
+      Math.abs(dx) > bgCache.padX - 10 ||
+      Math.abs(dy) > bgCache.padY - 10
+    ) {
+      bakeSkyAndHorizonCache();
+    }
+    const drawDx = camera.vanishX - bgCache.vanishX;
+    const drawDy = camera.pitchOffset - bgCache.pitchOffset;
+    // 1:1 device-pixel-aligned 9-arg viewport crop avoids bilinear resampling at both DPR=1 and DPR=2
+    const bw = canvas.width;
+    const bh = canvas.height;
+    const sx = Math.max(0, Math.min(bgCache.canvas.width - bw, Math.round((bgCache.padX - drawDx) * DPR)));
+    const sy = Math.max(0, Math.min(bgCache.canvas.height - bh, Math.round((bgCache.padY - drawDy) * DPR)));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(bgCache.canvas, sx, sy, bw, bh, 0, 0, bw, bh);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  // Horizon cloud banks are pre-composited into bgCache; helper kept for clear pipeline structure
+  function drawHorizonCloudBanks() {
+    // Composited inside drawSky() via bgCache offscreen canvas
+  }
+
+  // Draw one pre-rendered cloud puff sprite onto target 2D context (zero gradients per call)
+  function drawCloudPuffOn(targetCtx, c, p, offsetX, offsetY) {
+    const r = c.radius * p.scale;
+    if (r < 3.5) return null;
+    const drawX = p.x + offsetX;
+    const drawY = p.y + offsetY + Math.sin(state.time * 0.65 + c.bobPhase) * r * 0.032;
+    const halfW = r * 1.85;
+    const topY = drawY - r * 1.25;
+    const botY = drawY + r * 0.90;
+    if (drawX < -halfW || drawX > cloudLayerMeta.w + halfW || botY < 0 || topY > cloudLayerMeta.h) {
+      return null;
+    }
+    const fog = Math.max(0, Math.min(0.78, (p.dz - 30) / 195));
+    const tier = (1 - fog) > 0.35 ? 1 : 0;
+    const spr = paletteCache.cloudSprites[tier][c.spriteIdx];
+    if (spr) {
+      targetCtx.drawImage(spr, drawX - halfW, topY, r * 3.7, r * 2.15);
+      return { topY, botY };
+    }
+    return null;
+  }
+
+  // Bake one cloud-sea depth band (0=far, 1=mid, 2=fg) onto its offscreen canvas
+  function bakeCloudLayer(layerIdx, projectedClouds, heroRelZ) {
+    const layer = cloudLayerCaches[layerIdx];
+    const g = layer.ctx;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    const offsetX = cloudLayerMeta.padX;
+    const offsetY = -cloudLayerMeta.bandTop;
+    let driftSum = 0;
+    let driftCount = 0;
+    let minY = cloudLayerMeta.h;
+    let maxY = 0;
+
+    for (let i = 0; i < projectedClouds.length; i++) {
+      const item = projectedClouds[i];
+      const dz = item.p.dz;
+      const inBand =
+        layerIdx === 0 ? dz > 160 :
+        layerIdx === 1 ? (dz <= 160 && dz > heroRelZ) :
+        dz <= heroRelZ;
+      if (!inBand) continue;
+      const bounds = drawCloudPuffOn(g, item.c, item.p, offsetX, offsetY);
+      if (bounds) {
+        if (bounds.topY < minY) minY = bounds.topY;
+        if (bounds.botY > maxY) maxY = bounds.botY;
+      }
+      driftSum += (item.c.driftSpeed + state.windForce * 2.4) * item.p.scale;
+      driftCount++;
+    }
+
+    layer.z = camera.z;
+    layer.roll = camera.roll;
+    layer.vanishX = camera.vanishX;
+    layer.pitchOffset = camera.pitchOffset;
+    layer.time = state.time;
+    layer.heroRelZ = heroRelZ;
+    layer.avgDriftPx = driftCount > 0 ? Math.max(-40, Math.min(40, driftSum / driftCount)) : 0;
+    layer.minY = Math.max(0, Math.floor(minY));
+    layer.maxY = Math.min(cloudLayerMeta.h, Math.ceil(maxY));
+    layer.dirty = false;
+  }
+
+  function updateCloudLayerCaches(heroRelZ) {
+    // Check which layers are dirty (must bake now) vs stale (budget max 1 rebake per frame)
+    const mustBake = [];
+    let staleBest = -1;
+    let staleScore = 0;
+
+    // Smooth per-frame horizontal drift comes from overscan shift; rebake only on camera move or overscan wrap
+    const maxAge = [8.0, 5.5, 3.5];
+    const maxDz = [6.5, 3.5, 2.2];
+    const maxRoll = [0.026, 0.022, 0.018];
+
+    for (let i = 0; i < 3; i++) {
+      const l = cloudLayerCaches[i];
+      if (l.dirty) {
+        mustBake.push(i);
+        continue;
+      }
+      const age = state.time - l.time;
+      const dzDiff = Math.abs(camera.z - l.z);
+      const rollDiff = Math.abs(camera.roll - l.roll);
+      const heroDiff = i > 0 ? Math.abs(heroRelZ - l.heroRelZ) : 0;
+      const driftDx = (camera.vanishX - l.vanishX) + age * l.avgDriftPx;
+      const dy = camera.pitchOffset - l.pitchOffset;
+
+      const score = Math.max(
+        age / maxAge[i],
+        dzDiff / maxDz[i],
+        rollDiff / maxRoll[i],
+        heroDiff / 6.0,
+        Math.abs(driftDx) / (cloudLayerMeta.padX - 12),
+        Math.abs(dy) / 56
+      );
+      if (score >= 1.0 && score > staleScore) {
+        staleScore = score;
+        staleBest = i;
+      }
+    }
+
+    if (mustBake.length === 0) {
+      if (staleBest === -1) return;
+      // Pace non-urgent rebakes so walking/celebrate frames never stall
+      if (bgCache.rebakedThisFrame || (state.time - cloudLayerMeta.lastRebakeTime) < 0.095) return;
+    }
+
+    // Project and sort all clouds ONLY on frames that actually rebake a layer
+    const projectedClouds = [];
+    for (const c of clouds) {
+      const p = project(c.x, c.y, c.z);
+      if (p) projectedClouds.push({ c, p });
+    }
+    projectedClouds.sort((a, b) => b.p.dz - a.p.dz);
+
+    if (mustBake.length > 0) {
+      for (const idx of mustBake) bakeCloudLayer(idx, projectedClouds, heroRelZ);
+      cloudLayerMeta.lastRebakeTime = state.time;
+    } else if (staleBest !== -1) {
+      bakeCloudLayer(staleBest, projectedClouds, heroRelZ);
+      cloudLayerMeta.lastRebakeTime = state.time;
+    }
+  }
+
+  function blitCloudLayer(layerIdx) {
+    const l = cloudLayerCaches[layerIdx];
+    if (l.maxY <= l.minY) return;
+    const elapsed = state.time - l.time;
+    const dx = (camera.vanishX - l.vanishX) + elapsed * l.avgDriftPx;
+    const dy = Math.round(camera.pitchOffset - l.pitchOffset);
+    // Tight vertical bounding crop + 1:1 device-pixel-aligned blitting (zero bilinear resampling)
+    const bw = canvas.width;
+    const sx = Math.max(0, Math.min(l.canvas.width - bw, Math.round((cloudLayerMeta.padX - dx) * DPR)));
+    const destTop = cloudLayerMeta.bandTop + l.minY + dy;
+    const clipTop = Math.max(0, destTop);
+    const clipBot = Math.min(H, cloudLayerMeta.bandTop + l.maxY + dy);
+    const visH = clipBot - clipTop;
+    if (visH <= 0) return;
+    const syPx = Math.max(0, Math.round((l.minY + (clipTop - destTop)) * DPR));
+    const dyPx = Math.round(clipTop * DPR);
+    const shPx = Math.min(l.canvas.height - syPx, canvas.height - dyPx, Math.round(visH * DPR));
+    if (shPx <= 0) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(l.canvas, sx, syPx, bw, shPx, 0, dyPx, bw, shPx);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  // Initialize viewport and palette caches now that helpers are declared
+  invalidateViewportCaches();
+  rebuildPaletteSprites(currentPalette);
+  cachesReady = true;
+
+  function drawFireworksLayer(grandOnly) {
+    for (const fw of fireworks) {
+      if (!!fw.isGrand !== grandOnly) continue;
+      const p = project(fw.x, fw.y, fw.z);
+      if (!p) continue;
+      const prog = fw.age / fw.life;
+      const easeOut = 1 - Math.pow(1 - Math.min(1, prog * 1.9), 3);
+      const fade = prog < 0.68 ? Math.min(1, prog * 5) : Math.max(0, 1 - (prog - 0.68) / 0.32);
+      const alpha = fade * (fw.isGrand ? 0.96 : 0.86);
+      if (alpha <= 0.01) continue;
+
+      const radPx = fw.radius * p.scale * easeOut;
+      if (radPx < 3) continue;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+
+      // Soft luminous glow behind chrysanthemum burst (pre-rendered radial halo sprite)
+      const haloR = radPx * 1.25;
+      const haloSpr = staticSprites.getFwHalo(fw.colors[0], fw.colors[2]);
+      ctx.globalAlpha = alpha * 0.36;
+      ctx.drawImage(haloSpr, -haloR, -haloR, haloR * 2, haloR * 2);
+
+      // Delicate multi-ring chrysanthemum burst rays with subtle gravity droop
+      ctx.globalAlpha = alpha;
+      const droop = prog * prog * radPx * 0.24;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < fw.rays; i++) {
+        const a = (i / fw.rays) * Math.PI * 2 + fw.seed;
+        const lenMul = (i % 2 === 0 ? 1.0 : 0.68) + 0.14 * Math.sin(i * 3.7 + fw.seed);
+        const rInner = radPx * 0.12 * easeOut;
+        const rOuter = radPx * lenMul;
+        const x1 = Math.cos(a) * rInner;
+        const y1 = Math.sin(a) * rInner;
+        const x2 = Math.cos(a) * rOuter;
+        const y2 = Math.sin(a) * rOuter + droop;
+
+        ctx.strokeStyle = fw.colors[i % fw.colors.length];
+        ctx.lineWidth = Math.max(1.2, (fw.isGrand ? 2.5 : 1.85) * (1 - prog * 0.35));
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo(x2 * 0.56, y2 * 0.44, x2, y2);
+        ctx.stroke();
+
+        // Bright sparkling tip
+        ctx.fillStyle = '#fffef4';
+        ctx.beginPath();
+        ctx.arc(x2, y2, Math.max(1.1, (fw.isGrand ? 2.3 : 1.6) * fade), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawBirds() {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 252, 244, 0.92)';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const b of birds) {
+      const p = project(b.x, b.y, b.z + camera.z * 0.15);
+      if (!p) continue;
+      const sz = Math.max(3.5, b.size * p.scale * 1.15);
+      const flap = Math.sin(b.wingPhase) * sz * 0.42;
+      ctx.lineWidth = Math.max(1.2, sz * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(p.x - sz, p.y - flap);
+      ctx.quadraticCurveTo(p.x - sz * 0.42, p.y - sz * 0.35 - flap * 0.3, p.x, p.y);
+      ctx.quadraticCurveTo(p.x + sz * 0.42, p.y - sz * 0.35 - flap * 0.3, p.x + sz, p.y - flap);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Sweeping silky tapered painterly wind ribbons projected in 3D
+  function drawWindRibbons(layerFront) {
+    const pal = currentPalette;
+    const cfg = getStageConfig(state.stageIndex);
+    const windBoost = 0.8 + cfg.windGust * 0.72;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < windRibbons.length; i++) {
+      const r = windRibbons[i];
+      if (!!r.front !== layerFront) continue;
+
+      const pts = [];
+      const steps = 32;
+      const sway = Math.sin(state.time * r.speed * 0.75 + r.phase);
+      const driftX = Math.sin(state.time * r.speed * 0.45 + r.phase) * 14;
+      for (let s = 0; s <= steps; s++) {
+        const u = s / steps;
+        const env = Math.sin(u * Math.PI);
+        const loopAng = (u - 0.5) * Math.PI * 2.2 + r.phase * 0.6 + sway * 0.4;
+        const wx = r.baseX + (u - 0.5) * r.length * 1.95 + Math.sin(loopAng) * r.loopFactor * 12 * env + driftX;
+        const wy = r.baseY + Math.sin(u * Math.PI * 2.0 + r.phase + state.time * r.speed * 0.6) * r.ampY + Math.cos(loopAng) * r.loopFactor * 4.5 * env;
+        const wz = camera.z + r.z + Math.cos(u * Math.PI) * 8;
+        const p = project(wx, wy, wz);
+        if (p) pts.push({ x: p.x, y: p.y, scale: p.scale, u });
+      }
+      if (pts.length < 6) continue;
+
+      // Render tapered feathered ribbon polygon (wide soft middle, delicate pointed tips)
+      for (let layer = 0; layer < 2; layer++) {
+        const widthMul = layer === 0 ? 1.85 : 0.72;
+        const alphaMul = layer === 0 ? 0.34 : 0.72;
+        const leftEdge = [];
+        const rightEdge = [];
+
+        for (let k = 0; k < pts.length; k++) {
+          const prev = pts[Math.max(0, k - 1)];
+          const next = pts[Math.min(pts.length - 1, k + 1)];
+          const tx = next.x - prev.x;
+          const ty = next.y - prev.y;
+          const len = Math.hypot(tx, ty) || 1;
+          const nx = -ty / len;
+          const ny = tx / len;
+
+          const taper = Math.pow(Math.sin(pts[k].u * Math.PI), 1.35);
+          const halfW = r.thickness * widthMul * taper * (0.45 + pts[k].scale * 0.085);
+          const offset = layer === 1 ? halfW * 0.25 : 0;
+          leftEdge.push({ x: pts[k].x + nx * (halfW + offset), y: pts[k].y + ny * (halfW + offset) });
+          rightEdge.push({ x: pts[k].x - nx * (halfW - offset), y: pts[k].y - ny * (halfW - offset) });
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
+        for (let k = 1; k < leftEdge.length; k++) ctx.lineTo(leftEdge[k].x, leftEdge[k].y);
+        for (let k = rightEdge.length - 1; k >= 0; k--) ctx.lineTo(rightEdge[k].x, rightEdge[k].y);
+        ctx.closePath();
+
+        const a = Math.min(0.65, r.alpha * alphaMul * windBoost);
+        ctx.fillStyle = `${pal.windTint}${a.toFixed(3)})`;
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Legacy single-puff wrapper delegating to pre-rendered cloud sprite
+  function drawCloudPuff(c, p) {
+    drawCloudPuffOn(ctx, c, p, 0, 0);
+  }
+
+  // Draw festive catenary bunting string with colorful triangular flags between two 2D points
+  function drawBuntingString(x1, y1, x2, y2, sagPx, flagSize, alpha = 1) {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    if (dist < 14 || alpha <= 0.04) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Curved string
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5 + sagPx;
+    ctx.strokeStyle = '#6b4f3d';
+    ctx.lineWidth = Math.max(0.9, flagSize * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(mx, my, x2, y2);
+    ctx.stroke();
+
+    // Triangular pennants hanging along the quadratic bezier
+    const count = Math.max(4, Math.min(18, Math.floor(dist / Math.max(8, flagSize * 1.45))));
+    for (let i = 1; i < count; i++) {
+      const u = i / count;
+      const inv = 1 - u;
+      const px = inv * inv * x1 + 2 * inv * u * mx + u * u * x2;
+      const py = inv * inv * y1 + 2 * inv * u * my + u * u * y2;
+      // Tangent
+      const tx = 2 * inv * (mx - x1) + 2 * u * (x2 - mx);
+      const ty = 2 * inv * (my - y1) + 2 * u * (y2 - my);
+      const ang = Math.atan2(ty, tx);
+      const flutter = Math.sin(state.time * 4.5 + i * 1.1 + state.windPhase) * 0.18;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(ang + flutter);
+      ctx.fillStyle = FLAG_COLORS[i % FLAG_COLORS.length];
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = Math.max(0.6, flagSize * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(-flagSize * 0.48, 0);
+      ctx.lineTo(flagSize * 0.48, 0);
+      ctx.lineTo(0, flagSize * 1.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Draw a distant/conquered sky tower in painterly sandstone & timber style
+  function drawVistaTower(t) {
+    if (!t.unlocked) return;
+    const rise = 1 - Math.pow(1 - t.popAnim, 3);
+    const wz = camera.z * 0.25 + t.z; // Subtle parallax approach
+    const baseP = project(t.x, t.baseY - (1 - rise) * 20, wz);
+    const topP = project(t.x, t.baseY + t.h - (1 - rise) * 20, wz);
+    if (!baseP || !topP) return null;
+
+    const towerH = Math.max(10, baseP.y - topP.y);
+    const halfW = Math.max(3, t.r * topP.scale);
+    const fog = Math.max(0, Math.min(0.68, (topP.dz - 65) / 190));
+
+    ctx.save();
+    ctx.globalAlpha = 1 - fog * 0.55;
+
+    // Stone shaft (tapered warm sandstone using pre-created unit gradient)
+    const shaftTopY = topP.y + towerH * 0.26;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = Math.max(0.8, halfW * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(topP.x - halfW * 0.84, shaftTopY);
+    ctx.lineTo(topP.x + halfW * 0.84, shaftTopY);
+    ctx.lineTo(baseP.x + halfW * 1.05, baseP.y);
+    ctx.lineTo(baseP.x - halfW * 1.05, baseP.y);
+    ctx.closePath();
+    ctx.save();
+    ctx.translate(topP.x, 0);
+    ctx.scale(halfW, 1);
+    ctx.fillStyle = preGrads.vistaShaft;
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+
+    // Wooden lookout deck
+    const deckW = halfW * 1.15;
+    const deckH = Math.max(4, towerH * 0.11);
+    ctx.fillStyle = '#a97952';
+    ctx.fillRect(topP.x - deckW, shaftTopY - deckH * 0.6, deckW * 2, deckH);
+    ctx.strokeRect(topP.x - deckW, shaftTopY - deckH * 0.6, deckW * 2, deckH);
+
+    // Terracotta conical/pyramidal roof (pre-created unit gradient)
+    const roofBaseY = shaftTopY - deckH * 0.6;
+    const roofPeakY = topP.y - towerH * 0.06;
+    ctx.beginPath();
+    ctx.moveTo(topP.x, roofPeakY);
+    ctx.lineTo(topP.x + deckW * 1.15, roofBaseY);
+    ctx.lineTo(topP.x - deckW * 1.15, roofBaseY);
+    ctx.closePath();
+    ctx.save();
+    ctx.translate(topP.x, 0);
+    ctx.scale(deckW, 1);
+    ctx.fillStyle = preGrads.vistaRoof;
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+
+    // Top flagpole + fluttering pennant
+    const poleH = Math.max(6, towerH * 0.16);
+    const wave = Math.sin(state.time * 4.2 + t.x * 0.2) * poleH * 0.22;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = Math.max(1, halfW * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(topP.x, roofPeakY);
+    ctx.lineTo(topP.x, roofPeakY - poleH);
+    ctx.stroke();
+
+    ctx.fillStyle = FLAG_COLORS[Math.abs(Math.round(t.x)) % FLAG_COLORS.length];
+    ctx.beginPath();
+    ctx.moveTo(topP.x, roofPeakY - poleH);
+    ctx.quadraticCurveTo(topP.x + poleH * 0.7 * t.side, roofPeakY - poleH * 0.85 + wave, topP.x + poleH * 1.35 * t.side, roofPeakY - poleH * 0.72 + wave);
+    ctx.lineTo(topP.x, roofPeakY - poleH * 0.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Warm glowing window on conquered towers
+    if (t.lit && halfW > 5) {
+      ctx.fillStyle = '#ffe59c';
+      ctx.beginPath();
+      ctx.arc(topP.x, shaftTopY + towerH * 0.24, Math.max(1.8, halfW * 0.16), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+    return {
+      x: topP.x,
+      y: shaftTopY,
+      halfW,
+      alpha: 1 - fog * 0.55,
+      side: t.side,
+      dz: topP.dz,
+    };
+  }
+
+  // Draw the hero destination Sky Tower + Pedestal + Festive Firework-Bomb!
+  function drawHeroTower() {
+    const towerZ = state.spanLength;
+    const baseP = project(0, -14, towerZ);
+    const anchorP = project(0, 0, towerZ);
+    const topP = project(0, 26, towerZ);
+    if (!anchorP || !topP || !baseP) return null;
+
+    const sc = anchorP.scale;
+    const towerW = Math.max(22, 13.5 * sc);
+    const halfW = towerW * 0.5;
+    const shaftBotY = baseP.y;
+    const deckY = anchorP.y - 16.5 * sc;
+    const roofBaseY = deckY - 6.8 * sc;
+    const roofPeakY = roofBaseY - 8.2 * sc;
+    const inkW = Math.max(1.1, Math.min(2.6, sc * 0.22));
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // --- 1. Side wooden annex / charming porch on left & right (matching target.png) ---
+    const sideAnnexW = halfW * 0.56;
+    const sideAnnexY = anchorP.y - 5.2 * sc;
+    const sideAnnexH = 12.5 * sc;
+    // Left gable annex
+    ctx.fillStyle = '#cfa987';
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = inkW;
+    ctx.beginPath();
+    ctx.rect(anchorP.x - halfW - sideAnnexW * 0.85, sideAnnexY, sideAnnexW, sideAnnexH);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#b96946';
+    ctx.beginPath();
+    ctx.moveTo(anchorP.x - halfW - sideAnnexW * 0.98, sideAnnexY);
+    ctx.lineTo(anchorP.x - halfW, sideAnnexY - 4.2 * sc);
+    ctx.lineTo(anchorP.x - halfW, sideAnnexY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Right stilted annex with cozy arched window
+    ctx.fillStyle = '#a8846a';
+    ctx.beginPath();
+    ctx.rect(anchorP.x + halfW - sideAnnexW * 0.15, sideAnnexY + 1.5 * sc, sideAnnexW * 0.92, sideAnnexH * 0.68);
+    ctx.fill();
+    ctx.stroke();
+    // Wooden stilt posts
+    ctx.beginPath();
+    ctx.moveTo(anchorP.x + halfW + sideAnnexW * 0.12, sideAnnexY + 1.5 * sc + sideAnnexH * 0.68);
+    ctx.lineTo(anchorP.x + halfW + sideAnnexW * 0.12, shaftBotY);
+    ctx.moveTo(anchorP.x + halfW + sideAnnexW * 0.62, sideAnnexY + 1.5 * sc + sideAnnexH * 0.68);
+    ctx.lineTo(anchorP.x + halfW + sideAnnexW * 0.62, shaftBotY);
+    ctx.stroke();
+    // Tiny warm annex window
+    ctx.fillStyle = '#533b2e';
+    ctx.beginPath();
+    ctx.roundRect(anchorP.x + halfW + sideAnnexW * 0.22, sideAnnexY + 4.2 * sc, sideAnnexW * 0.28, 2.4 * sc, [sideAnnexW * 0.14, sideAnnexW * 0.14, 0, 0]);
+    ctx.fill();
+    ctx.fillStyle = '#9c563a';
+    ctx.beginPath();
+    ctx.moveTo(anchorP.x + halfW - sideAnnexW * 0.15, sideAnnexY - 1.2 * sc);
+    ctx.lineTo(anchorP.x + halfW + sideAnnexW * 0.95, sideAnnexY + 2.0 * sc);
+    ctx.lineTo(anchorP.x + halfW - sideAnnexW * 0.15, sideAnnexY + 2.0 * sc);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // --- 2. Main Sandstone Tower Shaft (2-face 3D shaded masonry) ---
+    const splitX = anchorP.x + halfW * 0.28; // Sunlit front-left face vs shaded right face
+    // Front sunlit face (pre-created unit gradient)
+    ctx.beginPath();
+    ctx.moveTo(anchorP.x - halfW * 0.88, deckY);
+    ctx.lineTo(splitX, deckY);
+    ctx.lineTo(splitX + halfW * 0.08, shaftBotY);
+    ctx.lineTo(anchorP.x - halfW * 1.02, shaftBotY);
+    ctx.closePath();
+    ctx.save();
+    ctx.translate(anchorP.x - halfW, 0);
+    ctx.scale(Math.max(1, splitX - (anchorP.x - halfW)), 1);
+    ctx.fillStyle = preGrads.heroFront;
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+
+    // Right shaded face
+    ctx.fillStyle = '#9d7c65';
+    ctx.beginPath();
+    ctx.moveTo(splitX, deckY);
+    ctx.lineTo(anchorP.x + halfW * 0.92, deckY);
+    ctx.lineTo(anchorP.x + halfW * 1.08, shaftBotY);
+    ctx.lineTo(splitX + halfW * 0.08, shaftBotY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Handcrafted varied sandstone masonry blocks (matching target.png's rich stonework)
+    const rows = 10;
+    const rowH = (shaftBotY - deckY) / rows;
+    const stoneTones = ['#d5a983', '#b88868', '#e8ccb0', '#c49674', '#9a735b'];
+    for (let r = 0; r < rows; r++) {
+      const ry = deckY + r * rowH;
+      const tFrac = r / rows;
+      const lx = anchorP.x - halfW * (0.88 + 0.14 * tFrac);
+      const rx = anchorP.x + halfW * (0.92 + 0.16 * tFrac);
+
+      // Individual accent sandstone stones on sunlit face
+      const cols = 4;
+      for (let cIdx = 0; cIdx < cols; cIdx++) {
+        if ((r * 5 + cIdx * 3) % 3 !== 0) continue;
+        const offset = (r % 2 === 0 ? 0.06 : 0.18);
+        const bx = lerp(lx, splitX, Math.min(0.76, offset + cIdx * 0.22));
+        const bw = (splitX - lx) * 0.22;
+        ctx.fillStyle = stoneTones[(r + cIdx * 2) % stoneTones.length];
+        ctx.globalAlpha = 0.52;
+        ctx.fillRect(bx, ry + 0.5, bw, rowH - 1);
+        ctx.strokeStyle = 'rgba(84, 60, 48, 0.36)';
+        ctx.lineWidth = Math.max(0.6, inkW * 0.45);
+        ctx.strokeRect(bx, ry + 0.5, bw, rowH - 1);
+      }
+      // Subtle stones on shaded right face
+      if (r % 2 === 1) {
+        ctx.fillStyle = 'rgba(72, 50, 40, 0.26)';
+        ctx.globalAlpha = 1;
+        ctx.fillRect(splitX + (rx - splitX) * 0.15, ry + 0.5, (rx - splitX) * 0.55, rowH - 1);
+      }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(84, 60, 48, 0.24)';
+      ctx.lineWidth = Math.max(0.6, inkW * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(lx, ry);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+    }
+
+    // Wooden diagonal support brackets under the cantilevered balcony
+    ctx.strokeStyle = INK_COLOR;
+    ctx.fillStyle = '#8b5e3c';
+    ctx.lineWidth = inkW * 0.85;
+    for (const sideSign of [-1, 1]) {
+      const bxWall = anchorP.x + sideSign * halfW * 0.88;
+      const bxOuter = anchorP.x + sideSign * halfW * 1.28;
+      ctx.beginPath();
+      ctx.moveTo(bxWall, deckY + 2.8 * sc);
+      ctx.lineTo(bxOuter, deckY + 0.2 * sc);
+      ctx.lineTo(bxWall, deckY + 0.2 * sc);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // --- 3. Upper Cantilevered Wooden Lookout Gallery ---
+    const deckW = halfW * 1.38;
+    const railH = 3.2 * sc;
+    // Open interior shadow under roof
+    ctx.fillStyle = '#5c4135';
+    ctx.fillRect(anchorP.x - halfW * 0.85, roofBaseY, halfW * 1.7, deckY - roofBaseY);
+    // Warm inner arch glow when celebrating or lit
+    ctx.fillStyle = state.mode === 'celebrate' ? '#ffe79e' : '#85a9c9';
+    ctx.globalAlpha = state.mode === 'celebrate' ? 0.85 : 0.55;
+    ctx.fillRect(anchorP.x - halfW * 0.42, roofBaseY + 1.4 * sc, halfW * 0.84, (deckY - roofBaseY) * 0.58);
+    ctx.globalAlpha = 1;
+
+    // Corner timber pillars
+    ctx.fillStyle = '#9c6c47';
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = inkW;
+    const postW = Math.max(2.5, 1.35 * sc);
+    for (const px of [-halfW * 0.88, -halfW * 0.35, halfW * 0.35, halfW * 0.88]) {
+      ctx.fillRect(anchorP.x + px - postW * 0.5, roofBaseY, postW, deckY - roofBaseY);
+      ctx.strokeRect(anchorP.x + px - postW * 0.5, roofBaseY, postW, deckY - roofBaseY);
+    }
+
+    // Gallery floor beam & wooden railing
+    ctx.fillStyle = '#b98559';
+    ctx.fillRect(anchorP.x - deckW, deckY - railH, deckW * 2, railH);
+    ctx.strokeRect(anchorP.x - deckW, deckY - railH, deckW * 2, railH);
+    ctx.fillStyle = '#8b5e3c';
+    ctx.fillRect(anchorP.x - deckW * 1.04, deckY - 1.1 * sc, deckW * 2.08, 1.6 * sc);
+    ctx.strokeRect(anchorP.x - deckW * 1.04, deckY - 1.1 * sc, deckW * 2.08, 1.6 * sc);
+
+    // Railing vertical balusters
+    const balCount = 9;
+    for (let i = 1; i < balCount; i++) {
+      const bx = lerp(anchorP.x - deckW, anchorP.x + deckW, i / balCount);
+      ctx.beginPath();
+      ctx.moveTo(bx, deckY - railH);
+      ctx.lineTo(bx, deckY - 1.1 * sc);
+      ctx.stroke();
+    }
+
+    // --- 4. Pitched Terracotta Shingle Roof ---
+    const roofW = deckW * 1.06;
+    ctx.beginPath();
+    ctx.moveTo(anchorP.x, roofPeakY);
+    ctx.lineTo(anchorP.x + roofW, roofBaseY + 0.8 * sc);
+    ctx.lineTo(anchorP.x - roofW, roofBaseY + 0.8 * sc);
+    ctx.closePath();
+    ctx.save();
+    ctx.translate(anchorP.x, 0);
+    ctx.scale(roofW, 1);
+    ctx.fillStyle = preGrads.heroRoof;
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+
+    // Roof shingle course lines
+    ctx.strokeStyle = 'rgba(84, 52, 38, 0.35)';
+    ctx.lineWidth = Math.max(0.7, inkW * 0.55);
+    for (let r = 1; r <= 4; r++) {
+      const u = r / 5;
+      const ry = lerp(roofPeakY, roofBaseY + 0.8 * sc, u);
+      ctx.beginPath();
+      ctx.moveTo(anchorP.x - roofW * u, ry);
+      ctx.lineTo(anchorP.x + roofW * u, ry);
+      ctx.stroke();
+    }
+
+    // Top flagpole + fluttering coral festival banner
+    const poleH = 6.2 * sc;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = inkW;
+    ctx.beginPath();
+    ctx.moveTo(anchorP.x, roofPeakY);
+    ctx.lineTo(anchorP.x, roofPeakY - poleH);
+    ctx.stroke();
+
+    const flagWave = Math.sin(state.time * 5.2) * 1.1 * sc;
+    ctx.fillStyle = '#e36352';
+    ctx.beginPath();
+    ctx.moveTo(anchorP.x, roofPeakY - poleH);
+    ctx.quadraticCurveTo(anchorP.x + 3.8 * sc, roofPeakY - poleH + flagWave * 0.5, anchorP.x + 7.2 * sc, roofPeakY - poleH * 0.82 + flagWave);
+    ctx.lineTo(anchorP.x + 5.8 * sc, roofPeakY - poleH * 0.68 + flagWave);
+    ctx.lineTo(anchorP.x + 7.0 * sc, roofPeakY - poleH * 0.55 + flagWave);
+    ctx.lineTo(anchorP.x, roofPeakY - poleH * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Roof-corner celebratory mini garlands (matching target.png!)
+    const poleLeftX = anchorP.x - roofW * 1.38;
+    const poleLeftY = roofBaseY - 3.5 * sc;
+    const poleRightX = anchorP.x + roofW * 1.38;
+    const poleRightY = roofBaseY - 3.2 * sc;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = Math.max(1, inkW * 0.75);
+    ctx.beginPath();
+    ctx.moveTo(anchorP.x - deckW, deckY - railH);
+    ctx.lineTo(poleLeftX, poleLeftY);
+    ctx.moveTo(anchorP.x + deckW, deckY - railH);
+    ctx.lineTo(poleRightX, poleRightY);
+    ctx.stroke();
+
+    drawBuntingString(poleLeftX, poleLeftY, anchorP.x, roofPeakY - poleH * 0.25, 2.2 * sc, Math.max(4, 1.45 * sc), 0.95);
+    drawBuntingString(anchorP.x, roofPeakY - poleH * 0.25, poleRightX, poleRightY, 2.2 * sc, Math.max(4, 1.45 * sc), 0.95);
+
+    // --- 5. Front Stone Pedestal Buttress (Tightrope Anchor) ---
+    const pedW = halfW * 1.18;
+    const pedTopY = anchorP.y - 0.6 * sc;
+    const pedBotY = shaftBotY;
+    // Pedestal sunlit front
+    ctx.fillStyle = '#e6c8a8';
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = inkW;
+    ctx.beginPath();
+    ctx.rect(anchorP.x - pedW * 0.62, pedTopY, pedW * 0.92, pedBotY - pedTopY);
+    ctx.fill();
+    ctx.stroke();
+    // Pedestal shaded right side
+    ctx.fillStyle = '#ab876d';
+    ctx.beginPath();
+    ctx.rect(anchorP.x + pedW * 0.30, pedTopY, pedW * 0.38, pedBotY - pedTopY);
+    ctx.fill();
+    ctx.stroke();
+    // Pedestal stone masonry accent blocks
+    ctx.strokeStyle = 'rgba(84, 60, 48, 0.28)';
+    ctx.lineWidth = Math.max(0.6, inkW * 0.5);
+    for (let pr = 1; pr <= 5; pr++) {
+      const pry = pedTopY + (pedBotY - pedTopY) * (pr / 6);
+      ctx.beginPath();
+      ctx.moveTo(anchorP.x - pedW * 0.62, pry);
+      ctx.lineTo(anchorP.x + pedW * 0.68, pry);
+      ctx.stroke();
+    }
+    // Pedestal stone cap slab
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = inkW;
+    ctx.fillStyle = '#f0d8bc';
+    ctx.beginPath();
+    ctx.rect(anchorP.x - pedW * 0.72, pedTopY - 1.5 * sc, pedW * 1.48, 1.9 * sc);
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft cloud mist hugging the lower base of the tower (pre-rendered mist sprite)
+    ctx.drawImage(
+      staticSprites.towerMist,
+      anchorP.x - halfW * 2.4,
+      shaftBotY - 6.5 * sc,
+      halfW * 4.8,
+      11.0 * sc
+    );
+
+    // --- 6. Iconic Festive Firework-Bomb Ornament Perched on Pedestal! ---
+    if (!state.bombDetonated) {
+      drawFestiveBomb(anchorP.x - pedW * 0.04, pedTopY - 5.2 * sc, 4.15 * sc, true);
+    }
+
+    ctx.restore();
+    return {
+      leftHookX: anchorP.x - deckW,
+      leftHookY: deckY,
+      rightHookX: anchorP.x + deckW,
+      rightHookY: deckY,
+      sc,
+    };
+  }
+
+  // Cute navy-and-gold star Firework-Bomb with pre-rendered body + live sparkling fuse!
+  function drawFestiveBomb(cx, cy, radius, isMain) {
+    if (radius < 2) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    const pulse = 1 + Math.sin(state.time * 6.5) * 0.025;
+    ctx.scale(pulse, pulse);
+
+    // Subtle ground contact shadow on pedestal
+    if (isMain) {
+      ctx.fillStyle = 'rgba(65, 45, 36, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, radius * 0.92, radius * 0.78, radius * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pre-rendered bomb orb, brass collar, braided fuse, golden stars & highlight
+    ctx.drawImage(
+      staticSprites.bombBody,
+      -radius * 1.25,
+      -radius * 1.95,
+      radius * 2.5,
+      radius * 3.2
+    );
+
+    // Lively golden sparkler burst at the fuse tip (pre-rendered radial glow sprite)
+    const tipX = Math.sin(0.32) * radius * 1.65 + Math.cos(0.32) * radius * 0.42;
+    const tipY = -Math.cos(0.32) * radius * 1.65 + Math.sin(0.32) * radius * 0.42;
+    const glowR = radius * (0.95 + Math.sin(state.time * 18) * 0.18);
+    ctx.drawImage(staticSprites.sparkGlow, tipX - glowR, tipY - glowR, glowR * 2, glowR * 2);
+
+    // Crisp radial starburst needles at fuse tip
+    ctx.strokeStyle = '#fff9d2';
+    ctx.lineWidth = Math.max(1, radius * 0.055);
+    const rays = 10;
+    for (let i = 0; i < rays; i++) {
+      const a = (i / rays) * Math.PI * 2 + state.time * 3.5;
+      const len = radius * (0.45 + 0.38 * ((i % 2 === 0) ? 1 : 0.6));
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX + Math.cos(a) * len, tipY + Math.sin(a) * len);
+      ctx.stroke();
+    }
+
+    // Live flying spark streaks
+    if (isMain) {
+      const spScale = Math.max(0.35, radius / 34);
+      ctx.strokeStyle = '#ffe585';
+      ctx.lineWidth = Math.max(1, 1.8 * spScale);
+      for (const fs of fuseSparks) {
+        const a = 1 - fs.age / fs.life;
+        ctx.globalAlpha = a;
+        const sx = tipX + fs.ox * spScale;
+        const sy = tipY + fs.oy * spScale;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx - fs.vx * 0.035 * spScale, sy - fs.vy * 0.035 * spScale);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawFivePointStar(cx, cy, r, rot) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 === 0 ? r : r * 0.44;
+      const a = rot - Math.PI * 0.5 + (i * Math.PI) / 5;
+      const x = cx + Math.cos(a) * rad;
+      const y = cy + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // =========================================================================
+  // 9. BRAIDED 3D PROJECTED TIGHTROPE RENDERER (CORE VISUAL SIGNATURE)
+  // =========================================================================
+  function drawTightrope() {
+    const N = CONFIG.ROPE_SEGMENTS;
+    const projected = [];
+
+    // Sample from close foreground below balance pole all the way to tower pedestal (t=1)
+    for (let i = -10; i <= N; i++) {
+      const t = i / N;
+      let worldPt;
+      if (t < 0) {
+        // Exponentially denser near-camera samples so foreground curve sweeps boldly to bottom edge
+        const nearFrac = -t / (10 / N); // 0 -> 1
+        const wz = state.playerZ + lerp(3.5, 0.82, Math.pow(nearFrac, 0.85));
+        const baseNear = getRopePoint(0);
+        worldPt = {
+          x: baseNear.x + nearFrac * 0.42,
+          y: baseNear.y - nearFrac * 0.28,
+          z: wz,
+        };
+      } else {
+        worldPt = getRopePoint(t);
+        worldPt.z = Math.max(state.playerZ + 3.5, worldPt.z);
+      }
+      const p = project(worldPt.x, worldPt.y, worldPt.z);
+      if (p) {
+        projected.push({
+          x: p.x,
+          y: p.y,
+          scale: p.scale,
+          dz: p.dz,
+          wz: worldPt.z,
+          t,
+        });
+      }
+    }
+    if (projected.length < 4) return;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 1. Continuous under-spine & dark sepia silhouette (far -> near)
+    for (let i = projected.length - 1; i >= 1; i--) {
+      const p1 = projected[i];
+      const p0 = projected[i - 1];
+      const width = Math.max(2.6, Math.min(82, p0.scale * 0.30));
+
+      ctx.strokeStyle = '#4a3322';
+      ctx.lineWidth = width + Math.max(2.0, width * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p0.x, p0.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#be8f4e';
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p0.x, p0.y);
+      ctx.stroke();
+    }
+
+    // 2. Tightly overlapped braided hemp plies resampled by screen-space arc length!
+    const knots = [];
+    let accum = 0;
+    const scrollPhase = (state.ropeScrollZ * 0.65) % 1;
+    let firstPhaseApplied = false;
+
+    for (let i = projected.length - 1; i >= 1; i--) {
+      const a = projected[i];
+      const b = projected[i - 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen < 0.01) continue;
+      const ang = Math.atan2(dy, dx);
+
+      let pos = 0;
+      while (pos < segLen) {
+        const u = pos / segLen;
+        const sc = lerp(a.scale, b.scale, u);
+        const rad = Math.max(1.9, Math.min(48, sc * 0.185));
+        const spacing = Math.max(2.6, rad * 0.64);
+        const need = (!firstPhaseApplied ? spacing * (0.2 + scrollPhase * 0.8) : spacing) - accum;
+
+        if (pos + need <= segLen) {
+          pos += need;
+          firstPhaseApplied = true;
+          accum = 0;
+          const uu = pos / segLen;
+          const px = lerp(a.x, b.x, uu);
+          const py = lerp(a.y, b.y, uu);
+          const psc = lerp(a.scale, b.scale, uu);
+          const prad = Math.max(1.9, Math.min(48, psc * 0.185));
+          knots.push({ x: px, y: py, r: prad, ang });
+        } else {
+          accum += (segLen - pos);
+          break;
+        }
+      }
+    }
+
+    // Render braided twists in far-to-near order using pre-rendered hemp ply sprites (zero per-knot gradients!)
+    for (let k = 0; k < knots.length; k++) {
+      const kn = knots[k];
+      if (kn.r < 2.2) continue;
+
+      ctx.save();
+      ctx.translate(kn.x, kn.y);
+      ctx.rotate(kn.ang + 0.52); // Signature diagonal twisted hemp lay
+      const spr = kn.r > 6.5 ? staticSprites.knotLarge : staticSprites.knotSmall;
+      ctx.drawImage(spr, -kn.r * 1.45, -kn.r * 0.95, kn.r * 2.9, kn.r * 1.9);
+      ctx.restore();
+    }
+
+    // 3. Mid-rope festive mini firework-bombs (in stages 2+)
+    for (const mb of midBombs) {
+      if (mb.popped) continue;
+      const span = Math.max(1, state.spanLength - state.playerZ);
+      const t = (mb.z - state.playerZ) / span;
+      if (t <= 0.02 || t >= 0.98) continue;
+      const pt = getRopePoint(t);
+      const p = project(pt.x, pt.y + 1.4, mb.z);
+      if (p) {
+        drawFestiveBomb(p.x, p.y, Math.max(4, p.scale * 1.45), false);
+      }
+    }
+
+    // 4. Subtle zero-text visual invitation pulse on the next foothold when idle
+    if (state.mode === 'walk' && (state.time - state.lastInputTime) > 2.2) {
+      const cuePt = getRopePoint(0.14);
+      const cueP = project(cuePt.x, cuePt.y + 0.3, cuePt.z);
+      if (cueP) {
+        const ringProg = (state.time * 0.9) % 1;
+        const ringR = (10 + ringProg * 28) * Math.min(1.2, cueP.scale * 0.02);
+        ctx.strokeStyle = `rgba(255, 244, 195, ${(1 - ringProg) * 0.78})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(cueP.x, cueP.y, ringR * 1.45, ringR * 0.52, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 10. FOREGROUND WOODEN BALANCE POLE (PRE-RENDERED OFFSCREEN SPRITE)
+  // =========================================================================
+  function drawBalancePole() {
+    if (poleCache.dirty) rebuildBalancePoleCache();
+    ctx.save();
+
+    const poleCenterX = W * 0.5;
+    const stepBobPx = Math.sin(state.stridePhase) * state.stepImpulse * 12;
+    const breathPx = Math.sin(state.time * 1.9) * 3.5;
+    const poleCenterY = H * 0.855 + stepBobPx + breathPx;
+
+    // Angle responds smoothly to player balance (-0.08 resting matches target.png!)
+    const angle = state.balance * 0.36 - 0.11;
+
+    ctx.translate(poleCenterX, poleCenterY);
+    ctx.rotate(angle);
+    ctx.drawImage(poleCache.canvas, -poleCache.originX, -poleCache.originY, poleCache.w, poleCache.h);
+
+    // Gentle amber rim glow on pole if leaning close to cloud rescue zone (purely visual cue)
+    const leanRatio = Math.max(0, (Math.abs(state.balance) - 0.58) / (CONFIG.BALANCE_FALL_LIMIT - 0.58));
+    if (leanRatio > 0.02) {
+      ctx.fillStyle = `rgba(255, 210, 96, ${leanRatio * 0.38})`;
+      ctx.beginPath();
+      ctx.roundRect(-poleCache.halfLen, -poleCache.poleR, poleCache.halfLen * 2, poleCache.poleR * 2, poleCache.poleR);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // Fluffy foreground rescue cumulus cushion when player gets caught by clouds!
+  function drawRescueCloudOverlay() {
+    if (state.mode !== 'rescue') return;
+    const p = Math.min(1, state.modeTimer / 1.55);
+    const lift = Math.sin(p * Math.PI);
+    const baseY = H * (1.15 - lift * 0.44);
+
+    ctx.save();
+    ctx.translate(0, baseY);
+    ctx.fillStyle = preGrads.rescueCloud;
+    ctx.globalAlpha = Math.min(0.95, lift * 1.4);
+
+    ctx.beginPath();
+    const puffs = 7;
+    for (let i = 0; i < puffs; i++) {
+      const px = (i / (puffs - 1)) * W;
+      const py = Math.sin(i * 1.9 + state.time * 2) * 28;
+      const r = W * (0.14 + (i % 2) * 0.04);
+      ctx.moveTo(px + r, py);
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Render 3D spark/confetti particles
+  function drawSparkParticles() {
+    ctx.save();
+    for (const sp of sparkParticles) {
+      const p = project(sp.x, sp.y, sp.z);
+      if (!p) continue;
+      const alpha = Math.max(0, 1 - sp.age / sp.life);
+      const r = Math.max(1.5, sp.size * p.scale);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 11. MAIN COMPOSITE RENDER FRAME (BACK-TO-FRONT DEPTH ORDER)
+  // =========================================================================
+  function render() {
+    // Rebuild palette-dependent sprites only when stage palette changes
+    if (paletteCache.paletteRef !== currentPalette) {
+      rebuildPaletteSprites(currentPalette);
+    }
+
+    // 1. Pre-rendered Sky & Horizon Cumulus Banks (single offscreen blit)
+    drawSky();
+    drawHorizonCloudBanks();
+
+    // 2. Ambient daytime sky fireworks behind distant towers
+    drawFireworksLayer(false);
+
+    // 3. Background sweeping wind ribbons & distant soaring birds
+    drawWindRibbons(false);
+    drawBirds();
+
+    // 4. Refresh at most one stale offscreen cloud-sea band per frame
+    const heroRelZ = Math.max(12, state.spanLength - camera.z);
+    updateCloudLayerCaches(heroRelZ);
+
+    // Draw far cloud-sea layer behind the vista towers
+    blitCloudLayer(0);
+
+    // 5. Draw distant & accumulated sky towers (sorted far -> near) + bunting garlands!
+    const sortedVista = vistaTowers
+      .filter(t => t.unlocked)
+      .sort((a, b) => b.z - a.z);
+
+    const renderedLeft = [];
+    const renderedRight = [];
+    for (const vt of sortedVista) {
+      const info = drawVistaTower(vt);
+      if (!info) continue;
+      if (info.side < 0) renderedLeft.push(info);
+      else renderedRight.push(info);
+    }
+
+    // Connect neighboring towers on each side with festive bunting strings!
+    renderedLeft.sort((a, b) => a.x - b.x);
+    for (let i = 0; i < renderedLeft.length - 1; i++) {
+      const a = renderedLeft[i];
+      const b = renderedLeft[i + 1];
+      drawBuntingString(a.x, a.y, b.x, b.y, 18, Math.max(4, (a.halfW + b.halfW) * 0.22), Math.min(a.alpha, b.alpha));
+    }
+    renderedRight.sort((a, b) => a.x - b.x);
+    for (let i = 0; i < renderedRight.length - 1; i++) {
+      const a = renderedRight[i];
+      const b = renderedRight[i + 1];
+      drawBuntingString(a.x, a.y, b.x, b.y, 18, Math.max(4, (a.halfW + b.halfW) * 0.22), Math.min(a.alpha, b.alpha));
+    }
+
+    // Mid-distance cloud sea between vista towers and hero tower
+    blitCloudLayer(1);
+
+    // 6. Hero Destination Sky Tower + Festive Firework-Bomb!
+    const heroInfo = drawHeroTower();
+
+    // Connect hero tower gracefully to the closest left and right skyline towers with sweeping bunting!
+    if (heroInfo) {
+      if (renderedLeft.length > 0) {
+        const nearL = renderedLeft[renderedLeft.length - 1];
+        drawBuntingString(nearL.x, nearL.y, heroInfo.leftHookX, heroInfo.leftHookY, Math.max(26, heroInfo.sc * 4.2), Math.max(5.5, heroInfo.sc * 1.15), 0.92);
+      }
+      if (renderedRight.length > 0) {
+        const nearR = renderedRight[0];
+        drawBuntingString(heroInfo.rightHookX, heroInfo.rightHookY, nearR.x, nearR.y, Math.max(24, heroInfo.sc * 3.8), Math.max(5.5, heroInfo.sc * 1.15), 0.92);
+      }
+    }
+
+    // 7. Foreground billowing cloud sea rolling beneath the tightrope
+    blitCloudLayer(2);
+
+    // 8. Foreground sweeping wind ribbons
+    drawWindRibbons(true);
+
+    // 9. Grand celebratory fireworks & 3D sparkles
+    drawFireworksLayer(true);
+    drawSparkParticles();
+
+    // 10. Core Perspective-Projected Braided Tightrope (converging into distance with sine wind sway)
+    drawTightrope();
+
+    // 11. Foreground Rescue Cloud Cushion (only when softly catching player)
+    drawRescueCloudOverlay();
+
+    // 12. First-Person Striped Wooden Balance Pole
+    drawBalancePole();
+  }
+
+  // =========================================================================
+  // 12. INITIALIZE & RUN ANIMATION LOOP
+  // =========================================================================
+  setupStage(0);
+
+  let lastTs = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+    lastTs = now;
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
