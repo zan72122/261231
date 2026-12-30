@@ -1,0 +1,3460 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>c222 とばっちり ピタゴラ</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #5b8c4c;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Segoe UI", sans-serif;
+    touch-action: none;
+  }
+  #parkCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+    touch-action: none;
+  }
+  /* Strictly 2 fixed UI pills total */
+  .hud-pill {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(255, 250, 238, 0.9);
+    border: 2.5px solid #2c231d;
+    box-shadow: 0 4px 0 rgba(44, 35, 29, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.85);
+    color: #2c231d;
+    font-weight: 800;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform 0.12s ease;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .hud-pill:active {
+    transform: translateY(2px) scale(0.97);
+  }
+  #ui-chain {
+    left: max(14px, env(safe-area-inset-left));
+  }
+  #ui-payoff {
+    right: max(14px, env(safe-area-inset-right));
+  }
+  .stage-dots {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding-right: 6px;
+    border-right: 2px solid rgba(44, 35, 29, 0.2);
+  }
+  .stage-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid #2c231d;
+    background: #e3d8c3;
+    transition: background 0.25s ease, transform 0.25s ease;
+  }
+  .stage-dot.active {
+    background: #f6b93b;
+    transform: scale(1.18);
+  }
+  .stage-dot.done {
+    background: #58b368;
+  }
+  .metric {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric-sep {
+    width: 2px;
+    height: 16px;
+    background: rgba(44, 35, 29, 0.2);
+    border-radius: 2px;
+  }
+  .icon-svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    display: block;
+  }
+  .pill-pop {
+    animation: pillPop 0.32s cubic-bezier(0.22, 1.4, 0.36, 1);
+  }
+  @keyframes pillPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.13); }
+    100% { transform: scale(1); }
+  }
+  .muted-icon {
+    opacity: 0.42;
+  }
+</style>
+</head>
+<body>
+<canvas id="parkCanvas"></canvas>
+
+<!-- Fixed UI #1: Stage dots + Chain step counter (tap to replay chain) -->
+<button id="ui-chain" class="hud-pill" type="button" aria-label="Replay Chain">
+  <span class="stage-dots" id="stageDots">
+    <span class="stage-dot active"></span>
+    <span class="stage-dot"></span>
+    <span class="stage-dot"></span>
+  </span>
+  <span class="metric">
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none">
+      <path d="M13 2L4.5 13.2H11.5L10.3 22L19.5 10.6H12.6L13 2Z" fill="#f7b731" stroke="#2c231d" stroke-width="2.1" stroke-linejoin="round"/>
+    </svg>
+    <span id="chainProgressText">0/5</span>
+  </span>
+  <span class="metric-sep"></span>
+  <span class="metric">
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none">
+      <path d="M6.5 5.5L18.5 12L6.5 18.5V5.5Z" fill="#58b368" stroke="#2c231d" stroke-width="2.1" stroke-linejoin="round"/>
+    </svg>
+    <span id="totalChainText">0</span>
+  </span>
+</button>
+
+<!-- Fixed UI #2: Payoff accumulation (Water splashes + Trash bins on hat + sound indicator) -->
+<button id="ui-payoff" class="hud-pill" type="button" aria-label="Sound Toggle">
+  <span class="metric">
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none">
+      <path d="M12 2.8C12 2.8 5.5 10.4 5.5 14.8C5.5 18.4 8.4 21.2 12 21.2C15.6 21.2 18.5 18.4 18.5 14.8C18.5 10.4 12 2.8 12 2.8Z" fill="#4bcffa" stroke="#2c231d" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M9.2 15.2C9.2 16.8 10.3 18 11.8 18.2" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span id="waterCountText">0</span>
+  </span>
+  <span class="metric-sep"></span>
+  <span class="metric">
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none">
+      <path d="M6.5 7.5H17.5L16.3 20H7.7L6.5 7.5Z" fill="#70a1ff" stroke="#2c231d" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M5 7.5H19L18 4.8H6L5 7.5Z" fill="#a4b0be" stroke="#2c231d" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M10 10.5V17M14 10.5V17" stroke="#2c231d" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>
+    <span id="binCountText">0</span>
+  </span>
+  <span class="metric-sep"></span>
+  <svg id="soundIcon" class="icon-svg" viewBox="0 0 24 24" fill="none">
+    <path d="M4.5 9.5H8.5L13.5 5.5V18.5L8.5 14.5H4.5V9.5Z" fill="#f7b731" stroke="#2c231d" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M16.5 9C17.8 10.2 17.8 13.8 16.5 15" stroke="#2c231d" stroke-width="2" stroke-linecap="round"/>
+    <path d="M19 6.8C21.2 9.4 21.2 14.6 19 17.2" stroke="#2c231d" stroke-width="2" stroke-linecap="round"/>
+  </svg>
+</button>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS & OBLIQUE PROJECTION PARAMETERS
+  // =========================================================================
+  const SUPERSAMPLE_SCALE = 2; // 2x internal resolution for crisp downsampled vector contours
+  const WORLD_W = 1280;
+  const WORLD_H = 780;
+
+  // Oblique perspective projection coefficients:
+  // Ground plane tilts with gentle perspective widening toward the near (south) edge,
+  // while vertical height wz extrudes obliquely along (+OBLIQUE_ZX, -OBLIQUE_ZY).
+  const OBLIQUE_ZX = 0.24;
+  const OBLIQUE_ZY = 0.88;
+  const GROUND_TILT = 0.86;
+  const PERSP_STRENGTH = 0.16;
+
+  // Sun coming from upper-left casts oblique shadows down-right
+  const SUN_SHADOW_DX = 0.52;
+  const SUN_SHADOW_DY = 0.34;
+
+  // Consistent warm ink palette for 3-layer vector style
+  const INK = '#2b221c';
+  const INK_SOFT = 'rgba(43, 34, 28, 0.58)';
+
+  // Grumpy Old Man's fixed terrace bench position
+  const OLD_MAN_POS = { wx: 1005, wy: 575 };
+  const OLD_MAN_NO_TOUCH_R = 76;
+  const LITTER_LAND_POS = { wx: 845, wy: 625 };
+
+  // =========================================================================
+  // 2. CANVAS & VIEWPORT STATE
+  // =========================================================================
+  const canvas = document.getElementById('parkCanvas');
+  const ctx = canvas.getContext('2d');
+
+  // Offscreen supersampled cache for dense static ground textures (grass, cobbles, stone curbs)
+  const groundCacheCanvas = document.createElement('canvas');
+  const groundCacheCtx = groundCacheCanvas.getContext('2d');
+
+  const view = {
+    cssW: window.innerWidth,
+    cssH: window.innerHeight,
+    originX: 0,
+    originY: 0,
+    scale: 1
+  };
+
+  // =========================================================================
+  // 3. PROJECTION & INVERSE PROJECTION MATH (CORE TECHNIQUE)
+  // =========================================================================
+  function computeViewportTransform() {
+    const padX = 28;
+    const padY = 46;
+    const usableW = Math.max(320, view.cssW - padX * 2);
+    const usableH = Math.max(240, view.cssH - padY * 2);
+
+    // Account for perspective widening at wy = WORLD_H and height headroom at wy = 0
+    const effectiveWorldW = WORLD_W * (1 + 0.5 * PERSP_STRENGTH);
+    const effectiveWorldH = WORLD_H * GROUND_TILT + 90;
+
+    view.scale = Math.min(usableW / effectiveWorldW, usableH / effectiveWorldH);
+    view.originX = view.cssW * 0.5;
+    view.originY = view.cssH * 0.52;
+  }
+
+  function projectOblique(wx, wy, wz = 0) {
+    const dyNorm = (wy - WORLD_H * 0.5) / WORLD_H; // -0.5 (far/north) .. +0.5 (near/south)
+    const persp = 1 + dyNorm * PERSP_STRENGTH;
+    const s = view.scale * persp;
+    const sx = view.originX + (wx - WORLD_W * 0.5) * s + wz * OBLIQUE_ZX * s;
+    const sy = view.originY + (wy - WORLD_H * 0.5) * view.scale * GROUND_TILT - wz * OBLIQUE_ZY * s;
+    return { x: sx, y: sy, s, persp, depth: wy };
+  }
+
+  function projectShadow(wx, wy, wz) {
+    return projectOblique(wx + wz * SUN_SHADOW_DX, wy + wz * SUN_SHADOW_DY, 0);
+  }
+
+  function unprojectGround(sx, sy) {
+    const wy = WORLD_H * 0.5 + (sy - view.originY) / (view.scale * GROUND_TILT);
+    const dyNorm = (wy - WORLD_H * 0.5) / WORLD_H;
+    const persp = Math.max(0.5, 1 + dyNorm * PERSP_STRENGTH);
+    const wx = WORLD_W * 0.5 + (sx - view.originX) / (view.scale * persp);
+    return { wx, wy };
+  }
+
+  function sortByObliqueDepth(list) {
+    list.sort((a, b) => a.depth - b.depth);
+    return list;
+  }
+
+  // Deterministic pseudo-random helper for repeatable rich procedural textures
+  function seededRand(seed) {
+    let s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // =========================================================================
+  // 4. PROCEDURAL WEB AUDIO ENGINE (NO EXTERNAL AUDIO)
+  // =========================================================================
+  const SoundEngine = (() => {
+    let ac = null;
+    let muted = false;
+    const scaleHz = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66];
+
+    function ensure() {
+      if (muted) return null;
+      if (!ac) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        ac = new Ctx();
+      }
+      if (ac.state === 'suspended') {
+        ac.resume().catch(() => {});
+      }
+      return ac;
+    }
+
+    function tone(freq, freqEnd, dur, type = 'triangle', gainVal = 0.14, delay = 0) {
+      const a = ensure();
+      if (!a) return;
+      const now = a.currentTime + delay;
+      const osc = a.createOscillator();
+      const g = a.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (freqEnd !== freq) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + dur);
+      }
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(gainVal, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g);
+      g.connect(a.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    function noiseBurst(dur, filterFreq, gainVal = 0.12, delay = 0, band = 'bandpass') {
+      const a = ensure();
+      if (!a) return;
+      const now = a.currentTime + delay;
+      const bufSize = Math.max(1, Math.floor(a.sampleRate * dur));
+      const buf = a.createBuffer(1, bufSize, a.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+      const src = a.createBufferSource();
+      src.buffer = buf;
+      const flt = a.createBiquadFilter();
+      flt.type = band;
+      flt.frequency.setValueAtTime(filterFreq, now);
+      const g = a.createGain();
+      g.gain.setValueAtTime(gainVal, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(a.destination);
+      src.start(now);
+    }
+
+    return {
+      isMuted: () => muted,
+      toggleMute() {
+        muted = !muted;
+        if (!muted) {
+          ensure();
+          tone(523.25, 659.25, 0.12, 'sine', 0.1);
+        }
+        return muted;
+      },
+      playPlace(stepIndex) {
+        const note = scaleHz[stepIndex % scaleHz.length];
+        tone(170, 95, 0.11, 'triangle', 0.15);
+        tone(note, note * 1.04, 0.18, 'sine', 0.12, 0.03);
+      },
+      playNoTouch() {
+        tone(220, 155, 0.14, 'sawtooth', 0.08);
+        tone(165, 115, 0.18, 'sawtooth', 0.08, 0.11);
+      },
+      playChainStep(kind, stepIndex) {
+        const note = scaleHz[Math.min(scaleHz.length - 1, stepIndex)];
+        tone(note, note * 1.01, 0.22, 'triangle', 0.11);
+        switch (kind) {
+          case 'spring':
+            tone(190, 560, 0.22, 'sine', 0.14);
+            break;
+          case 'domino_pots':
+            for (let i = 0; i < 4; i++) tone(480 + i * 75, 420 + i * 65, 0.07, 'triangle', 0.09, i * 0.055);
+            break;
+          case 'cat_bench':
+            tone(620, 960, 0.12, 'sine', 0.11);
+            tone(960, 540, 0.16, 'triangle', 0.10, 0.11);
+            break;
+          case 'bakery_cart':
+            noiseBurst(0.18, 700, 0.09, 0, 'lowpass');
+            tone(310, 220, 0.12, 'triangle', 0.11, 0.05);
+            break;
+          case 'seesaw':
+            tone(210, 480, 0.18, 'sine', 0.13);
+            break;
+          case 'painter_easel':
+            noiseBurst(0.14, 1800, 0.09, 0, 'bandpass');
+            tone(540, 780, 0.14, 'sine', 0.09, 0.04);
+            break;
+          case 'pond_wheel':
+          case 'fountain_valve':
+          case 'watering_can':
+            noiseBurst(0.28, 1200, 0.13, 0, 'bandpass');
+            tone(360, 620, 0.16, 'sine', 0.09, 0.03);
+            break;
+          case 'brass_bell':
+          case 'pigeon_bell':
+            tone(880, 880, 0.42, 'sine', 0.14);
+            tone(1318, 1318, 0.35, 'triangle', 0.08);
+            noiseBurst(0.18, 2400, 0.06, 0.08, 'highpass');
+            break;
+          case 'pigeon_zipline':
+            tone(420, 860, 0.24, 'sine', 0.09);
+            noiseBurst(0.2, 2200, 0.07, 0.03, 'bandpass');
+            break;
+          case 'windmill':
+            noiseBurst(0.26, 520, 0.12, 0, 'bandpass');
+            break;
+          case 'melon_ramp':
+            tone(240, 140, 0.16, 'triangle', 0.13);
+            break;
+          case 'umbrella_catapult':
+            tone(260, 690, 0.19, 'sine', 0.13);
+            noiseBurst(0.12, 900, 0.08, 0.02, 'lowpass');
+            break;
+          case 'splash_bin_rig':
+            noiseBurst(0.32, 1100, 0.14, 0, 'bandpass');
+            tone(440, 290, 0.16, 'triangle', 0.12);
+            break;
+          default:
+            tone(380, 520, 0.14, 'sine', 0.1);
+        }
+      },
+      playPayoff() {
+        // Water splash + comedic hollow metal trash-bin BONK + grumpy old man trombone + victory arpeggio
+        noiseBurst(0.45, 980, 0.18, 0, 'bandpass');
+        tone(280, 130, 0.22, 'square', 0.09, 0.08);
+        tone(520, 390, 0.24, 'triangle', 0.14, 0.08);
+        // Grumpy "hmph"
+        tone(190, 125, 0.26, 'sawtooth', 0.08, 0.26);
+        // Joyful marimba chord
+        [523.25, 659.25, 783.99, 1046.5].forEach((hz, idx) => {
+          tone(hz, hz * 1.01, 0.28, 'triangle', 0.11, 0.34 + idx * 0.07);
+        });
+      },
+      playLitterToss() {
+        tone(340, 220, 0.11, 'sine', 0.05);
+      }
+    };
+  })();
+
+  // =========================================================================
+  // 5. 3-LAYER PROCEDURAL VECTOR RENDERING ENGINE
+  //    Layer 1: Directional Face Shading (gradients, highlights, ambient occlusion)
+  //    Layer 2: Procedural Surface Texture Details (wood, grass, stone, water, metal, foliage, crust, fabric)
+  //    Layer 3: Warm Dark-Ink Contour Outlines (2x supersampled crisp linework)
+  // =========================================================================
+
+  // --- Layer 3 Helper: Crisp Contour Stroke & Universal Rounded Rect ---
+  function strokeContourPath(c, width, color = INK) {
+    c.strokeStyle = color;
+    c.lineWidth = Math.max(1.1, width);
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.stroke();
+  }
+
+  function traceRoundedRect(c, x, y, w, h, r) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    c.beginPath();
+    c.moveTo(x + rr, y);
+    c.lineTo(x + w - rr, y);
+    c.quadraticCurveTo(x + w, y, x + w, y + rr);
+    c.lineTo(x + w, y + h - rr);
+    c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    c.lineTo(x + rr, y + h);
+    c.quadraticCurveTo(x, y + h, x, y + h - rr);
+    c.lineTo(x, y + rr);
+    c.quadraticCurveTo(x, y, x + rr, y);
+    c.closePath();
+  }
+
+  // --- Layer 2 Texture Detail Functions ---
+  function drawWoodGrainDetail(c, p0, p1, p2, p3, count, s, color = 'rgba(72, 42, 18, 0.34)') {
+    c.save();
+    c.strokeStyle = color;
+    c.lineWidth = Math.max(0.8, 1.05 * s);
+    c.lineCap = 'round';
+    for (let i = 1; i <= count; i++) {
+      const t = i / (count + 1);
+      const ax = p0.x + (p3.x - p0.x) * t;
+      const ay = p0.y + (p3.y - p0.y) * t;
+      const bx = p1.x + (p2.x - p1.x) * t;
+      const by = p1.y + (p2.y - p1.y) * t;
+      const mx = (ax + bx) * 0.5;
+      const my = (ay + by) * 0.5 + Math.sin(i * 2.1) * 1.6 * s;
+      c.beginPath();
+      c.moveTo(ax, ay);
+      c.quadraticCurveTo(mx, my, bx, by);
+      c.stroke();
+    }
+    // Tiny brass nail dots near edges
+    c.fillStyle = 'rgba(54, 34, 18, 0.45)';
+    const inset = 0.14;
+    const pts = [
+      [p0.x + (p1.x - p0.x) * inset + (p3.x - p0.x) * 0.25, p0.y + (p1.y - p0.y) * inset + (p3.y - p0.y) * 0.25],
+      [p1.x - (p1.x - p0.x) * inset + (p2.x - p1.x) * 0.25, p1.y - (p1.y - p0.y) * inset + (p2.y - p1.y) * 0.25]
+    ];
+    for (const [nx, ny] of pts) {
+      c.beginPath();
+      c.arc(nx, ny, Math.max(0.9, 1.2 * s), 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawMetalTextureDetail(c, cx, cy, rx, ry, s, glintColor = 'rgba(255,255,255,0.58)') {
+    c.save();
+    // Brushed metallic specular band
+    c.strokeStyle = glintColor;
+    c.lineWidth = Math.max(1.1, 1.8 * s);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(cx - rx * 0.42, cy - ry * 0.55);
+    c.lineTo(cx - rx * 0.28, cy + ry * 0.45);
+    c.stroke();
+    // Secondary crisp sheen line
+    c.lineWidth = Math.max(0.7, 0.95 * s);
+    c.beginPath();
+    c.moveTo(cx - rx * 0.18, cy - ry * 0.42);
+    c.lineTo(cx - rx * 0.1, cy + ry * 0.35);
+    c.stroke();
+    // Fine rivet dots along rim
+    c.fillStyle = 'rgba(43, 34, 28, 0.45)';
+    for (let i = -1; i <= 1; i++) {
+      c.beginPath();
+      c.arc(cx + i * rx * 0.46, cy - ry * 0.52, Math.max(0.9, 1.15 * s), 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawStoneTextureDetail(c, cx, cy, rx, ry, s, seed = 7) {
+    const rnd = seededRand(seed);
+    c.save();
+    // Fine mineral stipple dots
+    for (let i = 0; i < 8; i++) {
+      const ang = rnd() * Math.PI * 2;
+      const dist = Math.sqrt(rnd()) * 0.78;
+      const dx = cx + Math.cos(ang) * rx * dist;
+      const dy = cy + Math.sin(ang) * ry * dist;
+      c.fillStyle = rnd() > 0.45 ? 'rgba(65, 58, 52, 0.28)' : 'rgba(255, 252, 240, 0.42)';
+      c.beginPath();
+      c.arc(dx, dy, Math.max(0.8, (0.9 + rnd() * 1.1) * s), 0, Math.PI * 2);
+      c.fill();
+    }
+    // Hairline stone masonry crack
+    c.strokeStyle = 'rgba(72, 66, 58, 0.32)';
+    c.lineWidth = Math.max(0.75, 0.9 * s);
+    c.beginPath();
+    c.moveTo(cx - rx * 0.35, cy + ry * 0.1);
+    c.lineTo(cx - rx * 0.05, cy - ry * 0.08);
+    c.lineTo(cx + rx * 0.28, cy + ry * 0.18);
+    c.stroke();
+    c.restore();
+  }
+
+  function drawWaterTextureDetail(c, cx, cy, rx, ry, t, s) {
+    c.save();
+    // Animated concentric ripple rings
+    for (let i = 0; i < 2; i++) {
+      const phase = ((t * 0.42 + i * 0.5) % 1);
+      const rScale = 0.25 + phase * 0.65;
+      c.strokeStyle = `rgba(255, 255, 255, ${(1 - phase) * 0.52})`;
+      c.lineWidth = Math.max(0.9, 1.35 * s);
+      c.beginPath();
+      c.ellipse(cx, cy, rx * rScale, ry * rScale, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+    // Sun reflection streaks & sparkle dots
+    c.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    c.lineWidth = Math.max(1.0, 1.45 * s);
+    c.lineCap = 'round';
+    const shimmer = Math.sin(t * 2.8) * 3.5 * s;
+    c.beginPath();
+    c.moveTo(cx - rx * 0.45 + shimmer, cy - ry * 0.22);
+    c.lineTo(cx - rx * 0.12 + shimmer, cy - ry * 0.22);
+    c.moveTo(cx + rx * 0.08 - shimmer * 0.7, cy + ry * 0.24);
+    c.lineTo(cx + rx * 0.38 - shimmer * 0.7, cy + ry * 0.24);
+    c.stroke();
+
+    c.fillStyle = 'rgba(255, 255, 240, 0.85)';
+    c.beginPath();
+    c.arc(cx - rx * 0.32 + shimmer * 0.5, cy - ry * 0.36, Math.max(1.1, 1.7 * s), 0, Math.PI * 2);
+    c.arc(cx + rx * 0.26 - shimmer * 0.4, cy + ry * 0.08, Math.max(0.9, 1.3 * s), 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawFoliageTextureDetail(c, cx, cy, r, s, seed = 11) {
+    const rnd = seededRand(seed);
+    c.save();
+    // Delicate scalloped leaf arcs and sunlit highlight dots
+    c.strokeStyle = 'rgba(32, 74, 34, 0.35)';
+    c.lineWidth = Math.max(0.85, 1.2 * s);
+    c.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const ang = rnd() * Math.PI * 2;
+      const dist = (0.22 + rnd() * 0.48) * r;
+      const lx = cx + Math.cos(ang) * dist;
+      const ly = cy + Math.sin(ang) * dist * 0.85;
+      c.beginPath();
+      c.arc(lx, ly, (3.2 + rnd() * 2.5) * s, 0.2, Math.PI - 0.2);
+      c.stroke();
+    }
+    // Warm sunlit leaf flecks on upper-left quadrant
+    c.fillStyle = 'rgba(222, 248, 134, 0.55)';
+    for (let i = 0; i < 5; i++) {
+      const lx = cx - r * (0.1 + rnd() * 0.45);
+      const ly = cy - r * (0.1 + rnd() * 0.42);
+      c.beginPath();
+      c.ellipse(lx, ly, 2.3 * s, 1.4 * s, -0.5, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawGrassTextureDetail(c, x, y, s, sway = 0) {
+    c.save();
+    c.strokeStyle = 'rgba(46, 94, 39, 0.58)';
+    c.lineWidth = Math.max(0.9, 1.25 * s);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(x, y);
+    c.quadraticCurveTo(x - 3 * s + sway, y - 5 * s, x - 5.5 * s + sway * 1.4, y - 8.5 * s);
+    c.moveTo(x, y);
+    c.quadraticCurveTo(x + 0.5 * s + sway, y - 6 * s, x + 0.8 * s + sway * 1.3, y - 10 * s);
+    c.moveTo(x, y);
+    c.quadraticCurveTo(x + 3.5 * s + sway, y - 4.8 * s, x + 6 * s + sway * 1.4, y - 7.5 * s);
+    c.stroke();
+    // Sunlit tip highlight dot
+    c.fillStyle = 'rgba(204, 236, 114, 0.65)';
+    c.beginPath();
+    c.arc(x + 0.8 * s + sway * 1.3, y - 10 * s, Math.max(0.8, 1.0 * s), 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawBakeryCrustDetail(c, cx, cy, rx, ry, rot, s) {
+    c.save();
+    c.translate(cx, cy);
+    c.rotate(rot);
+    // Diagonal artisan score slashes
+    c.strokeStyle = 'rgba(130, 68, 22, 0.55)';
+    c.lineWidth = Math.max(0.9, 1.35 * s);
+    c.lineCap = 'round';
+    for (let i = -1; i <= 1; i++) {
+      c.beginPath();
+      c.moveTo(i * rx * 0.44 - rx * 0.14, -ry * 0.42);
+      c.lineTo(i * rx * 0.44 + rx * 0.16, ry * 0.36);
+      c.stroke();
+    }
+    // Flour & sesame specks
+    c.fillStyle = 'rgba(255, 246, 218, 0.72)';
+    for (let i = -2; i <= 2; i++) {
+      c.beginPath();
+      c.arc(i * rx * 0.28, (i % 2 === 0 ? -0.18 : 0.2) * ry, Math.max(0.75, 1.0 * s), 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawFabricFurDetail(c, cx, cy, rx, ry, s, stripeColor = 'rgba(255,255,255,0.34)') {
+    c.save();
+    c.strokeStyle = stripeColor;
+    c.lineWidth = Math.max(0.85, 1.2 * s);
+    c.lineCap = 'round';
+    for (let i = -1; i <= 1; i++) {
+      c.beginPath();
+      c.moveTo(cx + i * rx * 0.35, cy - ry * 0.5);
+      c.quadraticCurveTo(cx + i * rx * 0.38, cy, cx + i * rx * 0.3, cy + ry * 0.45);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  // --- Layer 1 + 2 + 3 Combined Oblique 3D Primitives ---
+  function drawObliqueBox(c, wx, wy, wz, w, d, h, colors, texType = 'wood') {
+    const x0 = wx - w * 0.5;
+    const x1 = wx + w * 0.5;
+    const y0 = wy - d * 0.5;
+    const y1 = wy + d * 0.5;
+
+    // Ground cast shadow
+    const shBL = projectShadow(x0, y1, wz);
+    const shBR = projectShadow(x1, y1, wz);
+    const shTR = projectShadow(x1, y0, wz + h);
+    const shTL = projectShadow(x0, y0, wz + h);
+    const shFR = projectShadow(x1, y1, wz + h);
+    c.save();
+    c.fillStyle = 'rgba(30, 44, 24, 0.22)';
+    c.beginPath();
+    c.moveTo(shBL.x, shBL.y);
+    c.lineTo(shBR.x, shBR.y);
+    c.lineTo(shFR.x, shFR.y);
+    c.lineTo(shTR.x, shTR.y);
+    c.lineTo(shTL.x, shTL.y);
+    c.closePath();
+    c.fill();
+    c.restore();
+
+    // Project 8 corners of the oblique box
+    const bBL = projectOblique(x0, y1, wz);
+    const bBR = projectOblique(x1, y1, wz);
+    const bTR = projectOblique(x1, y0, wz);
+    const tBL = projectOblique(x0, y1, wz + h);
+    const tBR = projectOblique(x1, y1, wz + h);
+    const tTR = projectOblique(x1, y0, wz + h);
+    const tTL = projectOblique(x0, y0, wz + h);
+    const s = bBL.s;
+
+    // LAYER 1: Shaded Front Face (south)
+    const gFront = c.createLinearGradient(tBL.x, tBL.y, bBR.x, bBR.y);
+    gFront.addColorStop(0, colors.frontLight || colors.front);
+    gFront.addColorStop(1, colors.frontDark || colors.front);
+    c.beginPath();
+    c.moveTo(bBL.x, bBL.y);
+    c.lineTo(bBR.x, bBR.y);
+    c.lineTo(tBR.x, tBR.y);
+    c.lineTo(tBL.x, tBL.y);
+    c.closePath();
+    c.fillStyle = gFront;
+    c.fill();
+    // LAYER 2: Front texture detail
+    if (texType === 'wood') {
+      drawWoodGrainDetail(c, tBL, tBR, bBR, bBL, 2, s);
+    } else if (texType === 'stone') {
+      drawStoneTextureDetail(c, (bBL.x + tBR.x) * 0.5, (bBL.y + tBR.y) * 0.5, Math.abs(bBR.x - bBL.x) * 0.45, Math.abs(bBL.y - tBL.y) * 0.45, s, Math.floor(wx + wy));
+    } else if (texType === 'metal') {
+      drawMetalTextureDetail(c, (bBL.x + tBR.x) * 0.5, (bBL.y + tBR.y) * 0.5, Math.abs(bBR.x - bBL.x) * 0.42, Math.abs(bBL.y - tBL.y) * 0.45, s);
+    }
+    // LAYER 3: Front contour
+    strokeContourPath(c, 1.8 * s);
+
+    // LAYER 1: Shaded Right Depth Face (east — visible because OBLIQUE_ZX > 0)
+    const gSide = c.createLinearGradient(tBR.x, tBR.y, bTR.x, bTR.y);
+    gSide.addColorStop(0, colors.sideLight || colors.side);
+    gSide.addColorStop(1, colors.sideDark || colors.side);
+    c.beginPath();
+    c.moveTo(bBR.x, bBR.y);
+    c.lineTo(bTR.x, bTR.y);
+    c.lineTo(tTR.x, tTR.y);
+    c.lineTo(tBR.x, tBR.y);
+    c.closePath();
+    c.fillStyle = gSide;
+    c.fill();
+    if (texType === 'wood') {
+      drawWoodGrainDetail(c, tBR, tTR, bTR, bBR, 2, s, 'rgba(50, 28, 12, 0.35)');
+    }
+    strokeContourPath(c, 1.7 * s);
+
+    // LAYER 1: Shaded Top Face (sunlit)
+    const gTop = c.createLinearGradient(tTL.x, tTL.y, tBR.x, tBR.y);
+    gTop.addColorStop(0, colors.topLight || colors.top);
+    gTop.addColorStop(1, colors.topDark || colors.top);
+    c.beginPath();
+    c.moveTo(tTL.x, tTL.y);
+    c.lineTo(tTR.x, tTR.y);
+    c.lineTo(tBR.x, tBR.y);
+    c.lineTo(tBL.x, tBL.y);
+    c.closePath();
+    c.fillStyle = gTop;
+    c.fill();
+    // LAYER 2: Top texture detail
+    if (texType === 'wood') {
+      drawWoodGrainDetail(c, tTL, tTR, tBR, tBL, 3, s, 'rgba(92, 54, 24, 0.28)');
+    } else if (texType === 'stone') {
+      drawStoneTextureDetail(c, (tTL.x + tBR.x) * 0.5, (tTL.y + tBR.y) * 0.5, Math.abs(tTR.x - tTL.x) * 0.44, Math.abs(tBL.y - tTL.y) * 0.42, s, Math.floor(wx * 3 + wy));
+    } else if (texType === 'metal') {
+      drawMetalTextureDetail(c, (tTL.x + tBR.x) * 0.5, (tTL.y + tBR.y) * 0.5, Math.abs(tTR.x - tTL.x) * 0.4, Math.abs(tBL.y - tTL.y) * 0.38, s);
+    }
+    // LAYER 3: Top contour + sunlit bevel edge
+    c.save();
+    c.strokeStyle = 'rgba(255, 252, 236, 0.55)';
+    c.lineWidth = Math.max(0.9, 1.3 * s);
+    c.beginPath();
+    c.moveTo(tBL.x, tBL.y);
+    c.lineTo(tTL.x, tTL.y);
+    c.lineTo(tTR.x, tTR.y);
+    c.stroke();
+    c.restore();
+
+    c.beginPath();
+    c.moveTo(tTL.x, tTL.y);
+    c.lineTo(tTR.x, tTR.y);
+    c.lineTo(tBR.x, tBR.y);
+    c.lineTo(tBL.x, tBL.y);
+    c.closePath();
+    strokeContourPath(c, 1.9 * s);
+  }
+
+  function drawObliqueCylinder(c, wx, wy, wz, radiusBottom, radiusTop, h, colors, texType = 'metal', tiltX = 0) {
+    const bot = projectOblique(wx, wy, wz);
+    const top = projectOblique(wx + tiltX, wy, wz + h);
+    const s = bot.s;
+    const rxB = radiusBottom * s;
+    const ryB = radiusBottom * s * GROUND_TILT * 0.58;
+    const rxT = radiusTop * top.s;
+    const ryT = radiusTop * top.s * GROUND_TILT * 0.58;
+
+    // Ground cast shadow
+    const sh = projectShadow(wx + tiltX * 0.4, wy, wz + h * 0.45);
+    c.save();
+    c.fillStyle = 'rgba(30, 44, 24, 0.22)';
+    c.beginPath();
+    c.ellipse(sh.x, sh.y, Math.max(rxB, rxT) * 1.15, Math.max(ryB, ryT) * 1.05, 0.22, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // LAYER 1: Shaded Cylindrical Body
+    const grad = c.createLinearGradient(bot.x - rxB, bot.y, top.x + rxT, top.y);
+    grad.addColorStop(0, colors.bodyLight);
+    grad.addColorStop(0.55, colors.bodyMid);
+    grad.addColorStop(1, colors.bodyDark);
+
+    c.beginPath();
+    c.moveTo(bot.x - rxB, bot.y);
+    c.lineTo(top.x - rxT, top.y);
+    c.ellipse(top.x, top.y, rxT, ryT, 0, Math.PI, 0, true);
+    c.lineTo(bot.x + rxB, bot.y);
+    c.ellipse(bot.x, bot.y, rxB, ryB, 0, 0, Math.PI, false);
+    c.closePath();
+    c.fillStyle = grad;
+    c.fill();
+
+    // LAYER 2: Body Surface Texture
+    const midX = (bot.x + top.x) * 0.5;
+    const midY = (bot.y + top.y) * 0.5;
+    const spanH = Math.hypot(top.x - bot.x, top.y - bot.y) * 0.5;
+    if (texType === 'metal') {
+      drawMetalTextureDetail(c, midX, midY, (rxB + rxT) * 0.5, spanH, s);
+    } else if (texType === 'stone') {
+      drawStoneTextureDetail(c, midX, midY, (rxB + rxT) * 0.5, spanH, s, Math.floor(wx + wy));
+    } else if (texType === 'wood') {
+      c.save();
+      c.strokeStyle = 'rgba(72, 40, 16, 0.36)';
+      c.lineWidth = Math.max(0.85, 1.15 * s);
+      for (let i = -1; i <= 1; i++) {
+        c.beginPath();
+        c.moveTo(bot.x + i * rxB * 0.45, bot.y + ryB * 0.55);
+        c.lineTo(top.x + i * rxT * 0.45, top.y + ryT * 0.55);
+        c.stroke();
+      }
+      c.restore();
+    } else if (texType === 'terracotta') {
+      c.save();
+      c.strokeStyle = 'rgba(110, 42, 18, 0.34)';
+      c.lineWidth = Math.max(0.9, 1.2 * s);
+      c.beginPath();
+      c.ellipse(midX, midY, (rxB + rxT) * 0.48, (ryB + ryT) * 0.45, 0, 0.15, Math.PI - 0.15);
+      c.stroke();
+      c.restore();
+    }
+
+    // LAYER 3: Body Contour
+    strokeContourPath(c, 1.85 * s);
+
+    // LAYER 1 + 3: Top Cap / Rim
+    const topGrad = c.createRadialGradient(top.x - rxT * 0.3, top.y - ryT * 0.3, rxT * 0.1, top.x, top.y, rxT);
+    topGrad.addColorStop(0, colors.topLight);
+    topGrad.addColorStop(1, colors.topDark);
+    c.beginPath();
+    c.ellipse(top.x, top.y, rxT, ryT, 0, 0, Math.PI * 2);
+    c.fillStyle = topGrad;
+    c.fill();
+    strokeContourPath(c, 1.75 * s);
+
+    return { bot, top, rxT, ryT, s };
+  }
+
+  function drawObliqueSphere(c, wx, wy, wz, radius, cLight, cMid, cDark, tex = 'gloss', rot = 0) {
+    const p = projectOblique(wx, wy, wz);
+    const sh = projectShadow(wx, wy, wz);
+    const r = radius * p.s;
+
+    // Ground shadow scales softly with altitude wz
+    const shScale = Math.max(0.45, 1 - wz / 260);
+    c.save();
+    c.fillStyle = `rgba(28, 42, 22, ${0.26 * shScale})`;
+    c.beginPath();
+    c.ellipse(sh.x, sh.y, r * 1.05 * shScale, r * 0.52 * shScale, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // LAYER 1: 3-stop spherical shading
+    const grad = c.createRadialGradient(p.x - r * 0.34, p.y - r * 0.36, r * 0.08, p.x, p.y, r * 1.04);
+    grad.addColorStop(0, cLight);
+    grad.addColorStop(0.55, cMid);
+    grad.addColorStop(1, cDark);
+    c.beginPath();
+    c.arc(p.x, p.y, r, 0, Math.PI * 2);
+    c.fillStyle = grad;
+    c.fill();
+
+    // LAYER 2: Texture detail
+    c.save();
+    c.beginPath();
+    c.arc(p.x, p.y, r, 0, Math.PI * 2);
+    c.clip();
+    if (tex === 'beachball') {
+      c.translate(p.x, p.y);
+      c.rotate(rot);
+      const stripes = ['#ff6b6b', '#ffd93d', '#4bcffa'];
+      for (let i = 0; i < 3; i++) {
+        c.fillStyle = stripes[i];
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.arc(0, 0, r * 1.1, i * (Math.PI * 2 / 3), i * (Math.PI * 2 / 3) + Math.PI / 3);
+        c.closePath();
+        c.fill();
+      }
+      c.fillStyle = '#fffdf5';
+      c.beginPath();
+      c.arc(0, 0, r * 0.24, 0, Math.PI * 2);
+      c.fill();
+      strokeContourPath(c, 1.1 * p.s);
+    } else if (tex === 'melon') {
+      c.translate(p.x, p.y);
+      c.rotate(rot);
+      c.strokeStyle = '#1e5628';
+      c.lineWidth = Math.max(1.4, 2.5 * p.s);
+      for (let i = -2; i <= 2; i++) {
+        c.beginPath();
+        c.moveTo(i * r * 0.36, -r);
+        c.quadraticCurveTo(i * r * 0.56, 0, i * r * 0.36, r);
+        c.stroke();
+      }
+    } else if (tex === 'loaf') {
+      drawBakeryCrustDetail(c, p.x, p.y, r * 0.85, r * 0.72, rot, p.s);
+    }
+    // Specular glint dot
+    c.fillStyle = 'rgba(255, 255, 255, 0.58)';
+    c.beginPath();
+    c.ellipse(p.x - r * 0.32, p.y - r * 0.34, r * 0.24, r * 0.14, -0.6, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // LAYER 3: Crisp ink outline
+    c.beginPath();
+    c.arc(p.x, p.y, r, 0, Math.PI * 2);
+    strokeContourPath(c, 1.85 * p.s);
+  }
+
+  // =========================================================================
+  // 6. STAGE DEFINITIONS (3 STAGES: 5 STEPS -> 9 STEPS -> 15 STEPS PARK-WIDE)
+  // =========================================================================
+  const STAGES = [
+    {
+      id: 1,
+      nodes: [
+        { kind: 'spring', wx: 845, wy: 625, proj: 'can' },
+        { kind: 'cat_bench', wx: 665, wy: 590, proj: 'cat_leap' },
+        { kind: 'bakery_cart', wx: 530, wy: 470, proj: 'loaf' },
+        { kind: 'seesaw', wx: 720, wy: 420, proj: 'beach_ball' },
+        { kind: 'splash_bin_rig', wx: 905, wy: 475, proj: 'payoff_deluge' }
+      ]
+    },
+    {
+      id: 2,
+      nodes: [
+        { kind: 'spring', wx: 845, wy: 628, proj: 'can' },
+        { kind: 'domino_pots', wx: 685, wy: 650, proj: 'pot_ball' },
+        { kind: 'cat_bench', wx: 505, wy: 615, proj: 'cat_leap' },
+        { kind: 'bakery_cart', wx: 360, wy: 505, proj: 'loaf' },
+        { kind: 'pigeon_bell', wx: 335, wy: 345, proj: 'pigeon_burst' },
+        { kind: 'fountain_valve', wx: 615, wy: 375, proj: 'water_jet' },
+        { kind: 'melon_ramp', wx: 765, wy: 330, proj: 'melon' },
+        { kind: 'umbrella_catapult', wx: 870, wy: 398, proj: 'sponge_ball' },
+        { kind: 'splash_bin_rig', wx: 925, wy: 482, proj: 'payoff_deluge' }
+      ]
+    },
+    {
+      id: 3,
+      nodes: [
+        { kind: 'spring', wx: 845, wy: 635, proj: 'can' },
+        { kind: 'domino_pots', wx: 695, wy: 665, proj: 'pot_ball' },
+        { kind: 'cat_bench', wx: 525, wy: 650, proj: 'cat_leap' },
+        { kind: 'seesaw', wx: 355, wy: 618, proj: 'beach_ball' },
+        { kind: 'bakery_cart', wx: 215, wy: 515, proj: 'loaf' },
+        { kind: 'painter_easel', wx: 180, wy: 360, proj: 'paint_splash' },
+        { kind: 'pond_wheel', wx: 265, wy: 218, proj: 'duck_wave' },
+        { kind: 'brass_bell', wx: 465, wy: 162, proj: 'acorn' },
+        { kind: 'pigeon_zipline', wx: 675, wy: 162, proj: 'basket' },
+        { kind: 'watering_can', wx: 885, wy: 192, proj: 'water_jet' },
+        { kind: 'windmill', wx: 1055, wy: 278, proj: 'beach_ball' },
+        { kind: 'melon_ramp', wx: 895, wy: 345, proj: 'melon' },
+        { kind: 'fountain_valve', wx: 635, wy: 375, proj: 'water_jet' },
+        { kind: 'umbrella_catapult', wx: 802, wy: 442, proj: 'sponge_ball' },
+        { kind: 'splash_bin_rig', wx: 925, wy: 485, proj: 'payoff_deluge' }
+      ]
+    }
+  ];
+
+  // Static lush park scenery quantities (documented in TECHNIQUE.md):
+  // 9 multi-layered park trees, 12 bushes, 5 lamp posts, 3 flowerbeds (36 blossoms),
+  // 1 central 3-tier stone fountain, 1 duck pond with 3 bobbing ducks & 4 lily pads
+  const PARK_TREES = [
+    { wx: 92, wy: 145, r: 46, h: 62, seed: 101 },
+    { wx: 360, wy: 88, r: 42, h: 56, seed: 102 },
+    { wx: 770, wy: 82, r: 44, h: 60, seed: 103 },
+    { wx: 1125, wy: 135, r: 48, h: 64, seed: 104 },
+    { wx: 1188, wy: 345, r: 45, h: 58, seed: 105 },
+    { wx: 1175, wy: 575, r: 46, h: 62, seed: 106 },
+    { wx: 82, wy: 445, r: 42, h: 54, seed: 107 },
+    { wx: 98, wy: 665, r: 48, h: 64, seed: 108 },
+    { wx: 1095, wy: 705, r: 40, h: 52, seed: 109 }
+  ];
+
+  const PARK_BUSHES = [
+    { wx: 155, wy: 120, r: 22, seed: 201 },
+    { wx: 560, wy: 95, r: 24, seed: 202 },
+    { wx: 960, wy: 112, r: 22, seed: 203 },
+    { wx: 1148, wy: 245, r: 24, seed: 204 },
+    { wx: 1145, wy: 472, r: 22, seed: 205 },
+    { wx: 1125, wy: 645, r: 20, seed: 206 },
+    { wx: 945, wy: 718, r: 22, seed: 207 },
+    { wx: 590, wy: 735, r: 24, seed: 208 },
+    { wx: 260, wy: 715, r: 25, seed: 209 },
+    { wx: 112, wy: 575, r: 21, seed: 210 },
+    { wx: 96, wy: 300, r: 22, seed: 211 },
+    { wx: 468, wy: 282, r: 18, seed: 212 }
+  ];
+
+  const PARK_LAMPS = [
+    { wx: 425, wy: 425 },
+    { wx: 775, wy: 235 },
+    { wx: 1035, wy: 478 },
+    { wx: 292, wy: 558 },
+    { wx: 625, wy: 535 }
+  ];
+
+  const FLOWERBEDS = [
+    { wx: 985, wy: 175, rx: 52, ry: 22, seed: 301 },
+    { wx: 435, wy: 545, rx: 46, ry: 20, seed: 302 },
+    { wx: 765, wy: 548, rx: 42, ry: 18, seed: 303 }
+  ];
+
+  const POND_CENTER = { wx: 285, wy: 225, rx: 115, ry: 66 };
+  const FOUNTAIN_POS = { wx: 625, wy: 375 };
+
+  // =========================================================================
+  // 7. GAME STATE
+  // =========================================================================
+  const state = {
+    time: 0,
+    stageIndex: 0,        // 0 = Stage 1 (5), 1 = Stage 2 (9), 2 = Stage 3 (15)
+    encoreMode: false,    // true after completing Stage 3 (unlimited grand encores)
+    nodes: [],            // active stage contraption instances
+    placedCount: 0,
+    totalChainSteps: 0,   // Accumulation #1: total chain steps executed
+    waterDrenches: 0,     // Accumulation #2: water splashes on old man
+    binStack: [],         // Accumulation #3: wobbling 3D oblique stack on old man's hat
+    fullRunActive: false, // true during end-to-end symphony finale or replay
+    stageClearTimer: 0,
+
+    // Grumpy old man animation state
+    oldMan: {
+      litterTimer: 2.2,
+      armThrowAnim: 0,
+      shockAnim: 0,
+      noTouchAnim: 0,
+      wetness: 0,
+      hatWobble: 0,
+      hatWobbleVel: 0,
+      newspaperShake: 0
+    },
+
+    // Active dynamic entities
+    projectiles: [],      // 3D oblique moving balls, loaves, cats, water jets, bins
+    particles: [],        // splashes, flour puffs, feathers, sparkles, confetti
+    comicBubbles: [],     // purely visual comic icons (!, ♪, splash, no-touch)
+    clouds: [
+      { wx: 140, wy: 160, r: 95, speed: 12 },
+      { wx: 640, wy: 380, r: 120, speed: 9 },
+      { wx: 1080, wy: 560, r: 105, speed: 11 }
+    ],
+    ducks: [
+      { angle: 0.4, rMul: 0.56, speed: 0.34, jump: 0 },
+      { angle: 2.5, rMul: 0.42, speed: -0.28, jump: 0 },
+      { angle: 4.4, rMul: 0.65, speed: 0.24, jump: 0 }
+    ],
+    ambientPigeons: Array.from({ length: 6 }, (_, i) => ({
+      wx: 460 + (i % 3) * 38,
+      wy: 255 + Math.floor(i / 3) * 28,
+      wz: 0,
+      vx: 0, vy: 0, vz: 0,
+      homeX: 460 + (i % 3) * 38,
+      homeY: 255 + Math.floor(i / 3) * 28,
+      hopPhase: i * 1.1,
+      flying: 0
+    })),
+
+    // Pointer / drag visual guidance
+    pointer: {
+      down: false,
+      sx: 0, sy: 0,
+      wx: 0, wy: 0,
+      startX: 0, startY: 0,
+      dragged: false
+    },
+    ambientFountainSprayTimer: 0
+  };
+
+  // =========================================================================
+  // 8. STAGE SETUP & NODE STATE MANAGEMENT
+  // =========================================================================
+  function loadStage(idx, keepAllPlaced = false) {
+    state.stageIndex = Math.min(STAGES.length - 1, idx);
+    const blueprint = STAGES[state.stageIndex];
+    state.nodes = blueprint.nodes.map((n, i) => ({
+      index: i,
+      kind: n.kind,
+      wx: n.wx,
+      wy: n.wy,
+      proj: n.proj,
+      placed: keepAllPlaced,
+      dropAnim: keepAllPlaced ? 0 : 1,
+      triggerAnim: 0,
+      pulse: 0,
+      upgradeStars: 0,
+      subState: 0
+    }));
+    state.placedCount = keepAllPlaced ? state.nodes.length : 0;
+    state.fullRunActive = false;
+    state.stageClearTimer = 0;
+    updateHud();
+  }
+
+  // =========================================================================
+  // 9. UI UPDATER (STRICTLY 2 FIXED PILLS)
+  // =========================================================================
+  const elChainPill = document.getElementById('ui-chain');
+  const elPayoffPill = document.getElementById('ui-payoff');
+  const elStageDots = document.getElementById('stageDots').children;
+  const elChainProgress = document.getElementById('chainProgressText');
+  const elTotalChain = document.getElementById('totalChainText');
+  const elWaterCount = document.getElementById('waterCountText');
+  const elBinCount = document.getElementById('binCountText');
+  const elSoundIcon = document.getElementById('soundIcon');
+
+  function popPill(el) {
+    el.classList.remove('pill-pop');
+    void el.offsetWidth;
+    el.classList.add('pill-pop');
+  }
+
+  function updateHud(popChain = false, popPayoff = false) {
+    const total = state.nodes.length;
+    elChainProgress.textContent = `${state.placedCount}/${total}`;
+    elTotalChain.textContent = `${state.totalChainSteps}`;
+    elWaterCount.textContent = `${state.waterDrenches}`;
+    elBinCount.textContent = `${state.binStack.length}`;
+
+    for (let i = 0; i < 3; i++) {
+      const dot = elStageDots[i];
+      dot.classList.remove('active', 'done');
+      if (state.encoreMode || i < state.stageIndex) {
+        dot.classList.add('done');
+      } else if (i === state.stageIndex) {
+        dot.classList.add('active');
+      }
+    }
+    if (popChain) popPill(elChainPill);
+    if (popPayoff) popPill(elPayoffPill);
+  }
+
+  elChainPill.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    SoundEngine.playPlace(state.placedCount);
+    if (state.placedCount > 0) {
+      startFullChainRun(true);
+    } else {
+      placeNextContraption();
+    }
+  });
+
+  elPayoffPill.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    const isMuted = SoundEngine.toggleMute();
+    elSoundIcon.classList.toggle('muted-icon', isMuted);
+  });
+
+  // =========================================================================
+  // 10. CHAIN REACTION LOGIC (PLACE ALWAYS ADVANCES 1 STEP)
+  // =========================================================================
+  function spawnComicBubble(wx, wy, wz, iconType) {
+    state.comicBubbles.push({
+      wx, wy, wz,
+      iconType,
+      age: 0,
+      life: iconType === 'no_touch' ? 1.15 : 0.95
+    });
+  }
+
+  function spawnParticles(wx, wy, wz, count, kind) {
+    const budgetCap = 180;
+    for (let i = 0; i < count; i++) {
+      if (state.particles.length >= budgetCap) state.particles.shift();
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (kind === 'water' ? 60 + Math.random() * 115 : 40 + Math.random() * 95);
+      state.particles.push({
+        wx, wy, wz: wz + Math.random() * 8,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd * 0.85,
+        vz: (kind === 'confetti' ? 150 : 95) + Math.random() * 115,
+        size: kind === 'flour' ? 5 + Math.random() * 6 : 3.2 + Math.random() * 4,
+        age: 0,
+        life: kind === 'confetti' ? 1.45 + Math.random() * 0.5 : 0.55 + Math.random() * 0.45,
+        kind,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 10,
+        color: kind === 'confetti'
+          ? ['#ff6b6b', '#ffd93d', '#4bcffa', '#58b368', '#ff9ff3'][i % 5]
+          : kind === 'paint'
+            ? ['#ff6b6b', '#feca57', '#48dbfb', '#ff9ff3', '#1dd1a1'][i % 5]
+            : kind === 'water'
+              ? (i % 2 === 0 ? '#57d6ff' : '#dff9fb')
+              : kind === 'feather'
+                ? '#f6f4ef'
+                : kind === 'flour'
+                  ? '#fff5dc'
+                  : '#f7d794'
+      });
+    }
+  }
+
+  function launchProjectile(fromX, fromY, fromZ, toX, toY, toZ, kind, duration, onArrive) {
+    const dist = Math.hypot(toX - fromX, toY - fromY);
+    const arcHeight = Math.min(175, Math.max(58, dist * 0.42 + (kind === 'water_jet' ? 45 : 0)));
+    state.projectiles.push({
+      fromX, fromY, fromZ,
+      toX, toY, toZ,
+      wx: fromX, wy: fromY, wz: fromZ,
+      kind,
+      t: 0,
+      duration,
+      arcHeight,
+      rot: 0,
+      trailTimer: 0,
+      onArrive
+    });
+  }
+
+  function fireOldManLitter(targetNodeIndex, chainAll) {
+    state.oldMan.armThrowAnim = 1.0;
+    SoundEngine.playLitterToss();
+    const targetNode = state.nodes[targetNodeIndex];
+    const tx = targetNode ? targetNode.wx : LITTER_LAND_POS.wx;
+    const ty = targetNode ? targetNode.wy : LITTER_LAND_POS.wy;
+
+    launchProjectile(
+      OLD_MAN_POS.wx - 22, OLD_MAN_POS.wy + 12, 34,
+      tx, ty, 12,
+      'can',
+      0.34,
+      () => {
+        if (targetNode && targetNode.placed) {
+          triggerNodeEffect(targetNodeIndex, chainAll);
+        } else {
+          spawnParticles(tx, ty, 4, 6, 'dust');
+        }
+      }
+    );
+  }
+
+  function triggerNodeEffect(index, cascadeNext) {
+    const node = state.nodes[index];
+    if (!node || !node.placed) return;
+
+    node.triggerAnim = 1.0;
+    node.pulse = 1.0;
+    state.totalChainSteps += 1;
+    updateHud(true, false);
+    SoundEngine.playChainStep(node.kind, index);
+
+    // Bespoke collateral comedy particles & comic icons
+    switch (node.kind) {
+      case 'spring':
+        spawnParticles(node.wx, node.wy, 12, 8, 'spark');
+        spawnComicBubble(node.wx, node.wy, 45, 'boing');
+        break;
+      case 'domino_pots':
+        spawnParticles(node.wx, node.wy, 14, 12, 'dust');
+        spawnComicBubble(node.wx, node.wy, 48, 'bang');
+        break;
+      case 'cat_bench':
+        spawnParticles(node.wx, node.wy, 22, 8, 'spark');
+        spawnComicBubble(node.wx, node.wy, 62, 'shock');
+        break;
+      case 'bakery_cart':
+        spawnParticles(node.wx, node.wy, 30, 16, 'flour');
+        spawnComicBubble(node.wx, node.wy, 74, 'shock');
+        break;
+      case 'seesaw':
+        spawnParticles(node.wx, node.wy, 16, 8, 'spark');
+        break;
+      case 'painter_easel':
+        spawnParticles(node.wx, node.wy, 36, 18, 'paint');
+        spawnComicBubble(node.wx, node.wy, 68, 'shock');
+        break;
+      case 'pond_wheel':
+        spawnParticles(node.wx, node.wy, 16, 18, 'water');
+        state.ducks.forEach((d) => { d.jump = 1.0; });
+        spawnComicBubble(node.wx, node.wy, 54, 'splash');
+        break;
+      case 'pigeon_bell':
+      case 'brass_bell':
+      case 'pigeon_zipline':
+        spawnParticles(node.wx, node.wy, 34, 14, 'feather');
+        spawnComicBubble(node.wx, node.wy, 64, 'music');
+        // Startle ambient park pigeons into brief comical flutter
+        state.ambientPigeons.forEach((pg, i) => {
+          pg.flying = 1.2 + (i % 3) * 0.25;
+          pg.vz = 95 + (i % 2) * 35;
+        });
+        break;
+      case 'watering_can':
+      case 'fountain_valve':
+        spawnParticles(node.wx, node.wy, 42, 24, 'water');
+        spawnComicBubble(node.wx, node.wy, 76, 'splash');
+        break;
+      case 'windmill':
+        spawnParticles(node.wx, node.wy, 34, 12, 'spark');
+        break;
+      case 'melon_ramp':
+        spawnParticles(node.wx, node.wy, 20, 10, 'dust');
+        break;
+      case 'umbrella_catapult':
+        spawnParticles(node.wx, node.wy, 30, 14, 'water');
+        spawnComicBubble(node.wx, node.wy, 65, 'boing');
+        break;
+      case 'splash_bin_rig':
+        spawnParticles(node.wx, node.wy, 44, 24, 'water');
+        break;
+    }
+
+    // Decide what happens next
+    const isFinalNode = index === state.nodes.length - 1;
+    if (isFinalNode) {
+      // Deliver comical poetic justice to the Grumpy Old Man!
+      deliverPayoffToOldMan(node);
+      return;
+    }
+
+    const nextNode = state.nodes[index + 1];
+    if (cascadeNext && nextNode && nextNode.placed) {
+      const hopDur = state.stageIndex === 2 ? 0.30 : 0.35;
+      launchProjectile(
+        node.wx, node.wy, 26,
+        nextNode.wx, nextNode.wy, 18,
+        node.proj,
+        hopDur,
+        () => triggerNodeEffect(index + 1, true)
+      );
+    } else if (!cascadeNext && nextNode && !nextNode.placed) {
+      // Playful little preview bounce partway toward the next glowing slot so motion feels continuous
+      const mx = node.wx + (nextNode.wx - node.wx) * 0.35;
+      const my = node.wy + (nextNode.wy - node.wy) * 0.35;
+      launchProjectile(node.wx, node.wy, 22, mx, my, 4, node.proj, 0.36, () => {
+        spawnParticles(mx, my, 4, 6, node.proj === 'water_jet' ? 'water' : 'dust');
+      });
+    }
+  }
+
+  function deliverPayoffToOldMan(fromNode) {
+    // 1. Arcing water deluge splashes straight onto the old man
+    launchProjectile(
+      fromNode.wx, fromNode.wy, 46,
+      OLD_MAN_POS.wx, OLD_MAN_POS.wy - 4, 48,
+      'water_jet',
+      0.34,
+      () => {
+        state.waterDrenches += 1;
+        state.oldMan.wetness = Math.min(1, state.oldMan.wetness + 0.34);
+        state.oldMan.shockAnim = 1.4;
+        state.oldMan.newspaperShake = 1.5;
+        spawnParticles(OLD_MAN_POS.wx, OLD_MAN_POS.wy, 46, 36, 'water');
+        spawnComicBubble(OLD_MAN_POS.wx + 12, OLD_MAN_POS.wy - 10, 96, 'splash');
+        updateHud(false, true);
+      }
+    );
+
+    // 2. Overturned metal trash bin (or bonus comical collateral hat item) lands squarely on his hat!
+    launchProjectile(
+      fromNode.wx, fromNode.wy, 54,
+      OLD_MAN_POS.wx, OLD_MAN_POS.wy, 56 + state.binStack.length * 17,
+      'trash_bin',
+      0.46,
+      () => {
+        const hatChoices = ['bin_blue', 'bin_green', 'duck', 'bucket', 'croissant', 'bin_silver'];
+        const itemType = state.binStack.length === 0
+          ? 'bin_blue'
+          : state.binStack.length === 1
+            ? 'bin_green'
+            : hatChoices[state.binStack.length % hatChoices.length];
+
+        state.binStack.push({
+          type: itemType,
+          offsetX: (Math.random() - 0.5) * 4,
+          tilt: (Math.random() - 0.5) * 0.16,
+          dropBounce: 1.0
+        });
+        state.oldMan.hatWobbleVel += (Math.random() > 0.5 ? 1 : -1) * 7.5;
+        state.oldMan.shockAnim = 1.8;
+        SoundEngine.playPayoff();
+        spawnParticles(OLD_MAN_POS.wx, OLD_MAN_POS.wy, 62 + state.binStack.length * 14, 34, 'confetti');
+        spawnComicBubble(OLD_MAN_POS.wx - 24, OLD_MAN_POS.wy, 108 + Math.min(80, state.binStack.length * 15), 'shock');
+        updateHud(true, true);
+
+        state.fullRunActive = false;
+        // Advance stage seamlessly after enjoying the payoff!
+        if (!state.encoreMode && state.placedCount >= state.nodes.length) {
+          state.stageClearTimer = 2.15;
+        }
+      }
+    );
+  }
+
+  function startFullChainRun(isManualReplay = false) {
+    if (state.placedCount === 0) return;
+    if (state.fullRunActive && !isManualReplay) return;
+    state.fullRunActive = true;
+    fireOldManLitter(0, true);
+  }
+
+  function placeNextContraption() {
+    // If stage transition countdown is running, jump straight into the next stage!
+    if (state.stageClearTimer > 0) {
+      advanceToNextStage();
+      return;
+    }
+
+    // In Endless Encore (Stage 3 already complete), tapping upgrades a node & launches a grand encore symphony!
+    if (state.encoreMode) {
+      const idx = Math.floor(Math.random() * state.nodes.length);
+      state.nodes[idx].upgradeStars += 1;
+      state.nodes[idx].pulse = 1.2;
+      spawnParticles(state.nodes[idx].wx, state.nodes[idx].wy, 30, 14, 'spark');
+      SoundEngine.playPlace(idx);
+      if (!state.fullRunActive) {
+        startFullChainRun(true);
+      }
+      return;
+    }
+
+    if (state.placedCount >= state.nodes.length) {
+      if (!state.fullRunActive) startFullChainRun(true);
+      return;
+    }
+
+    const idx = state.placedCount;
+    const node = state.nodes[idx];
+    node.placed = true;
+    node.dropAnim = 1.0;
+    node.pulse = 1.0;
+    state.placedCount += 1;
+
+    SoundEngine.playPlace(idx);
+    spawnParticles(node.wx, node.wy, 6, 10, 'dust');
+    updateHud(true, false);
+
+    const isFinalPlacement = state.placedCount === state.nodes.length;
+    if (isFinalPlacement) {
+      // Peak Pitagora moment: full end-to-end symphony from step 1 to the old man!
+      state.fullRunActive = true;
+      setTimeout(() => {
+        if (state.nodes[0] && state.nodes[0].placed) {
+          fireOldManLitter(0, true);
+        }
+      }, 210);
+    } else {
+      // Immediate 1-step chain advance: previous node (or old man's litter) launches into this new node!
+      if (idx === 0) {
+        fireOldManLitter(0, false);
+      } else {
+        const prev = state.nodes[idx - 1];
+        prev.triggerAnim = 0.85;
+        launchProjectile(
+          prev.wx, prev.wy, 26,
+          node.wx, node.wy, 18,
+          prev.proj,
+          0.32,
+          () => triggerNodeEffect(idx, false)
+        );
+      }
+    }
+  }
+
+  function advanceToNextStage() {
+    state.stageClearTimer = 0;
+    if (state.stageIndex < STAGES.length - 1) {
+      loadStage(state.stageIndex + 1, false);
+    } else {
+      state.encoreMode = true;
+      updateHud(true, false);
+    }
+  }
+
+  // =========================================================================
+  // 11. INPUT HANDLING (TAP / DRAG / SWIPE + OPTIONAL KEYBOARD)
+  // =========================================================================
+  function isTouchingOldMan(wx, wy) {
+    return Math.hypot(wx - OLD_MAN_POS.wx, wy - OLD_MAN_POS.wy) < OLD_MAN_NO_TOUCH_R;
+  }
+
+  function triggerNoTouchReaction() {
+    state.oldMan.noTouchAnim = 1.0;
+    state.oldMan.newspaperShake = 0.9;
+    SoundEngine.playNoTouch();
+    spawnComicBubble(OLD_MAN_POS.wx, OLD_MAN_POS.wy - 8, 92, 'no_touch');
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const g = unprojectGround(sx, sy);
+
+    state.pointer.down = true;
+    state.pointer.sx = sx;
+    state.pointer.sy = sy;
+    state.pointer.startX = sx;
+    state.pointer.startY = sy;
+    state.pointer.wx = g.wx;
+    state.pointer.wy = g.wy;
+    state.pointer.dragged = false;
+
+    if (isTouchingOldMan(g.wx, g.wy)) {
+      state.pointer.down = false;
+      triggerNoTouchReaction();
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!state.pointer.down) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const g = unprojectGround(sx, sy);
+    state.pointer.sx = sx;
+    state.pointer.sy = sy;
+    state.pointer.wx = g.wx;
+    state.pointer.wy = g.wy;
+    if (Math.hypot(sx - state.pointer.startX, sy - state.pointer.startY) > 14) {
+      state.pointer.dragged = true;
+    }
+  });
+
+  function finishPointer() {
+    if (!state.pointer.down) return;
+    const g = { wx: state.pointer.wx, wy: state.pointer.wy };
+    state.pointer.down = false;
+
+    if (isTouchingOldMan(g.wx, g.wy)) {
+      triggerNoTouchReaction();
+      return;
+    }
+
+    // Check if user specifically tapped the already-placed start node while stage has placed items and they dragged backward,
+    // otherwise placing/advancing always succeeds smoothly without requiring precision!
+    placeNextContraption();
+  }
+
+  canvas.addEventListener('pointerup', finishPointer);
+  canvas.addEventListener('pointercancel', () => { state.pointer.down = false; });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      e.preventDefault();
+      placeNextContraption();
+    } else if (e.code === 'KeyR') {
+      startFullChainRun(true);
+    }
+  });
+
+  // =========================================================================
+  // 12. STATIC SUPERSAMPLED GROUND CACHE (2x RESOLUTION PARK DIORAMA BASE)
+  // =========================================================================
+  function renderStaticParkGround() {
+    const w = Math.max(1, Math.round(view.cssW * SUPERSAMPLE_SCALE));
+    const h = Math.max(1, Math.round(view.cssH * SUPERSAMPLE_SCALE));
+    groundCacheCanvas.width = w;
+    groundCacheCanvas.height = h;
+
+    const c = groundCacheCtx;
+    c.save();
+    c.setTransform(SUPERSAMPLE_SCALE, 0, 0, SUPERSAMPLE_SCALE, 0, 0);
+
+    // LAYER 1: Sunlit Park Meadow Gradient Background (Full Bleed)
+    const bgGrad = c.createLinearGradient(0, 0, view.cssW, view.cssH);
+    bgGrad.addColorStop(0, '#8bc35a');
+    bgGrad.addColorStop(0.5, '#72b04d');
+    bgGrad.addColorStop(1, '#589340');
+    c.fillStyle = bgGrad;
+    c.fillRect(0, 0, view.cssW, view.cssH);
+
+    // Oblique Park Boundary Lawn Deck (trapezoid slab with stone curb thickness)
+    const cTL = projectOblique(35, 35, 0);
+    const cTR = projectOblique(WORLD_W - 35, 35, 0);
+    const cBR = projectOblique(WORLD_W - 35, WORLD_H - 30, 0);
+    const cBL = projectOblique(35, WORLD_H - 30, 0);
+
+    // Subtle sunlit warm lawn patch inside park boundaries
+    const lawnGrad = c.createRadialGradient(
+      view.originX - 120 * view.scale, view.originY - 90 * view.scale, 40 * view.scale,
+      view.originX, view.originY, 720 * view.scale
+    );
+    lawnGrad.addColorStop(0, '#a3d867');
+    lawnGrad.addColorStop(0.65, '#82be54');
+    lawnGrad.addColorStop(1, '#68a346');
+    c.beginPath();
+    c.moveTo(cTL.x, cTL.y);
+    c.lineTo(cTR.x, cTR.y);
+    c.lineTo(cBR.x, cBR.y);
+    c.lineTo(cBL.x, cBL.y);
+    c.closePath();
+    c.fillStyle = lawnGrad;
+    c.fill();
+    strokeContourPath(c, 2.2 * view.scale, 'rgba(43, 68, 30, 0.38)');
+
+    // Curved Cobblestone Park Promenade Loop + Central Fountain Plaza
+    const drawObliqueRoadEllipse = (cx, cy, rx, ry, outerStroke, innerFill) => {
+      const steps = 64;
+      c.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const p = projectOblique(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, 0);
+        if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+      }
+      c.closePath();
+      c.strokeStyle = outerStroke;
+      c.lineWidth = 66 * view.scale;
+      c.stroke();
+
+      c.strokeStyle = innerFill;
+      c.lineWidth = 56 * view.scale;
+      c.stroke();
+    };
+
+    // Outer park gravel/cobble promenade ring
+    drawObliqueRoadEllipse(640, 405, 452, 232, '#9a8b74', '#e5d4b3');
+
+    // Cross footpaths connecting South-East Old Man's Terrace & Central Plaza
+    const drawPathSegment = (x1, y1, x2, y2, width) => {
+      const p1 = projectOblique(x1, y1, 0);
+      const p2 = projectOblique(x2, y2, 0);
+      c.lineCap = 'round';
+      c.strokeStyle = '#96866e';
+      c.lineWidth = (width + 8) * view.scale;
+      c.beginPath();
+      c.moveTo(p1.x, p1.y);
+      c.lineTo(p2.x, p2.y);
+      c.stroke();
+
+      c.strokeStyle = '#e7d7b8';
+      c.lineWidth = width * view.scale;
+      c.beginPath();
+      c.moveTo(p1.x, p1.y);
+      c.lineTo(p2.x, p2.y);
+      c.stroke();
+    };
+
+    drawPathSegment(625, 375, 1005, 575, 46);
+    drawPathSegment(625, 375, 220, 515, 40);
+    drawPathSegment(625, 375, 650, 165, 38);
+
+    // Central Circular Stone Fountain Plaza (3-layer shaded stone + cobble joints + curb outline)
+    const plazaSteps = 48;
+    c.beginPath();
+    for (let i = 0; i <= plazaSteps; i++) {
+      const a = (i / plazaSteps) * Math.PI * 2;
+      const p = projectOblique(FOUNTAIN_POS.wx + Math.cos(a) * 145, FOUNTAIN_POS.wy + Math.sin(a) * 105, 0);
+      if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+    }
+    c.closePath();
+    const pCenter = projectOblique(FOUNTAIN_POS.wx, FOUNTAIN_POS.wy, 0);
+    const plazaGrad = c.createRadialGradient(
+      pCenter.x - 36 * pCenter.s, pCenter.y - 24 * pCenter.s, 14 * pCenter.s,
+      pCenter.x, pCenter.y, 150 * pCenter.s
+    );
+    plazaGrad.addColorStop(0, '#f3e8d2');
+    plazaGrad.addColorStop(0.75, '#dfd0b4');
+    plazaGrad.addColorStop(1, '#c3b293');
+    c.fillStyle = plazaGrad;
+    c.fill();
+    strokeContourPath(c, 2.1 * pCenter.s, '#6d5e4c');
+
+    // Old Man's Paving Terrace (southeast)
+    c.beginPath();
+    for (let i = 0; i <= 32; i++) {
+      const a = (i / 32) * Math.PI * 2;
+      const p = projectOblique(OLD_MAN_POS.wx + Math.cos(a) * 86, OLD_MAN_POS.wy + Math.sin(a) * 62, 0);
+      if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+    }
+    c.closePath();
+    c.fillStyle = '#e4d5b7';
+    c.fill();
+    strokeContourPath(c, 1.9 * view.scale, '#6e604f');
+
+    // LAYER 2: 96 Procedural Cobblestone Seams & Mineral Specks on Paths & Plaza
+    const rndStone = seededRand(8821);
+    for (let i = 0; i < 96; i++) {
+      const a = (i / 96) * Math.PI * 2;
+      const isPlaza = i % 3 === 0;
+      const wx = isPlaza
+        ? FOUNTAIN_POS.wx + Math.cos(a * 3) * (62 + rndStone() * 72)
+        : 640 + Math.cos(a) * (452 + (rndStone() - 0.5) * 36);
+      const wy = isPlaza
+        ? FOUNTAIN_POS.wy + Math.sin(a * 3) * (44 + rndStone() * 52)
+        : 405 + Math.sin(a) * (232 + (rndStone() - 0.5) * 26);
+      const p = projectOblique(wx, wy, 0);
+      c.save();
+      c.strokeStyle = 'rgba(110, 94, 72, 0.34)';
+      c.fillStyle = rndStone() > 0.5 ? 'rgba(255, 250, 236, 0.35)' : 'rgba(176, 158, 128, 0.25)';
+      c.lineWidth = Math.max(0.8, 1.0 * p.s);
+      c.beginPath();
+      c.ellipse(p.x, p.y, (6 + rndStone() * 5) * p.s, (3.4 + rndStone() * 2.5) * p.s, rndStone() * 0.5, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      c.restore();
+    }
+
+    // LAYER 2: 190 Procedural Grass Tuft Clusters & Tiny Clover Dots across Meadow
+    const rndGrass = seededRand(4419);
+    for (let i = 0; i < 190; i++) {
+      const wx = 55 + rndGrass() * (WORLD_W - 110);
+      const wy = 55 + rndGrass() * (WORLD_H - 100);
+      // Avoid drawing grass tufts inside the duck pond or central fountain plaza
+      const inPond = ((wx - POND_CENTER.wx) / (POND_CENTER.rx + 18)) ** 2 + ((wy - POND_CENTER.wy) / (POND_CENTER.ry + 16)) ** 2 < 1;
+      const inPlaza = ((wx - FOUNTAIN_POS.wx) / 155) ** 2 + ((wy - FOUNTAIN_POS.wy) / 115) ** 2 < 1;
+      const inTerrace = ((wx - OLD_MAN_POS.wx) / 92) ** 2 + ((wy - OLD_MAN_POS.wy) / 68) ** 2 < 1;
+      if (inPond || inPlaza || inTerrace) continue;
+
+      const p = projectOblique(wx, wy, 0);
+      drawGrassTextureDetail(c, p.x, p.y, p.s * (0.78 + rndGrass() * 0.4), (rndGrass() - 0.5) * 1.5);
+      if (i % 5 === 0) {
+        c.fillStyle = i % 10 === 0 ? 'rgba(255, 245, 165, 0.78)' : 'rgba(255, 255, 255, 0.65)';
+        c.beginPath();
+        c.arc(p.x + 5 * p.s, p.y - 3 * p.s, Math.max(1.1, 1.8 * p.s), 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+
+    // 3 Sculpted Flowerbeds (soil shading + stone rim + 36 individual colorful blossoms)
+    FLOWERBEDS.forEach((fb) => {
+      const rndF = seededRand(fb.seed);
+      const center = projectOblique(fb.wx, fb.wy, 0);
+      // Stone curb base
+      c.beginPath();
+      for (let i = 0; i <= 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        const p = projectOblique(fb.wx + Math.cos(a) * (fb.rx + 5), fb.wy + Math.sin(a) * (fb.ry + 4), 0);
+        if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+      }
+      c.closePath();
+      c.fillStyle = '#c5b89e';
+      c.fill();
+      strokeContourPath(c, 1.6 * center.s);
+
+      // Rich soil mound
+      c.beginPath();
+      for (let i = 0; i <= 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        const p = projectOblique(fb.wx + Math.cos(a) * fb.rx, fb.wy + Math.sin(a) * fb.ry, 3);
+        if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+      }
+      c.closePath();
+      const sGrad = c.createLinearGradient(center.x, center.y - 22 * center.s, center.x, center.y + 22 * center.s);
+      sGrad.addColorStop(0, '#7c5334');
+      sGrad.addColorStop(1, '#53351f');
+      c.fillStyle = sGrad;
+      c.fill();
+      strokeContourPath(c, 1.3 * center.s);
+
+      // 12 individual blossoms per bed (36 total)
+      const flowerPalette = ['#ff6b6b', '#ffd93d', '#ff9ff3', '#ff9f43', '#fff7d6'];
+      for (let k = 0; k < 12; k++) {
+        const a = rndF() * Math.PI * 2;
+        const rad = Math.sqrt(rndF()) * 0.84;
+        const fx = fb.wx + Math.cos(a) * fb.rx * rad;
+        const fy = fb.wy + Math.sin(a) * fb.ry * rad;
+        const fp = projectOblique(fx, fy, 8);
+        const fBase = projectOblique(fx, fy, 3);
+        c.strokeStyle = '#3e7b31';
+        c.lineWidth = Math.max(1.1, 1.5 * fp.s);
+        c.beginPath();
+        c.moveTo(fBase.x, fBase.y);
+        c.lineTo(fp.x, fp.y);
+        c.stroke();
+
+        c.fillStyle = flowerPalette[k % flowerPalette.length];
+        c.beginPath();
+        c.arc(fp.x, fp.y, 4.1 * fp.s, 0, Math.PI * 2);
+        c.fill();
+        strokeContourPath(c, 1.0 * fp.s);
+        c.fillStyle = '#fff3b0';
+        c.beginPath();
+        c.arc(fp.x, fp.y, 1.5 * fp.s, 0, Math.PI * 2);
+        c.fill();
+      }
+    });
+
+    c.restore();
+  }
+
+  // =========================================================================
+  // 13. DYNAMIC PARK LANDMARKS (DUCK POND, CENTRAL FOUNTAIN, TREES, BUSHES, LAMPS)
+  // =========================================================================
+  function drawDuckPond(c, t) {
+    const pc = projectOblique(POND_CENTER.wx, POND_CENTER.wy, 0);
+    const s = pc.s;
+
+    // Outer stone coping rim (oblique raised lip)
+    c.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      const p = projectOblique(POND_CENTER.wx + Math.cos(a) * (POND_CENTER.rx + 10), POND_CENTER.wy + Math.sin(a) * (POND_CENTER.ry + 8), 0);
+      if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+    }
+    c.closePath();
+    c.fillStyle = '#c5ba9f';
+    c.fill();
+    strokeContourPath(c, 2.0 * s);
+
+    // LAYER 1: Shaded water depth gradient
+    c.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      const p = projectOblique(POND_CENTER.wx + Math.cos(a) * POND_CENTER.rx, POND_CENTER.wy + Math.sin(a) * POND_CENTER.ry, 1);
+      if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+    }
+    c.closePath();
+    const wGrad = c.createRadialGradient(pc.x - 24 * s, pc.y - 14 * s, 12 * s, pc.x, pc.y, 125 * s);
+    wGrad.addColorStop(0, '#72e1f6');
+    wGrad.addColorStop(0.6, '#39a9d6');
+    wGrad.addColorStop(1, '#22749e');
+    c.fillStyle = wGrad;
+    c.fill();
+
+    // LAYER 2: Animated water ripples & caustic reflections
+    drawWaterTextureDetail(c, pc.x, pc.y, POND_CENTER.rx * s * 0.85, POND_CENTER.ry * s * GROUND_TILT * 0.8, t, s);
+
+    // LAYER 3: Inner pond shore outline
+    c.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      const p = projectOblique(POND_CENTER.wx + Math.cos(a) * POND_CENTER.rx, POND_CENTER.wy + Math.sin(a) * POND_CENTER.ry, 1);
+      if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+    }
+    c.closePath();
+    strokeContourPath(c, 1.8 * s);
+
+    // 4 Sculpted Lily Pads with vein lines
+    const pads = [
+      { ox: -56, oy: -18, r: 15, rot: 0.4 },
+      { ox: -25, oy: 26, r: 13, rot: 2.1 },
+      { ox: 48, oy: -24, r: 14, rot: 3.7 },
+      { ox: 64, oy: 18, r: 12, rot: 5.1 }
+    ];
+    pads.forEach((pad) => {
+      const p = projectOblique(POND_CENTER.wx + pad.ox, POND_CENTER.wy + pad.oy, 2);
+      c.save();
+      c.translate(p.x, p.y);
+      c.scale(1, 0.68);
+      c.fillStyle = '#5ab854';
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.arc(0, 0, pad.r * p.s, pad.rot + 0.3, pad.rot + Math.PI * 2 - 0.3);
+      c.closePath();
+      c.fill();
+      // Leaf veins
+      c.strokeStyle = 'rgba(220, 250, 175, 0.55)';
+      c.lineWidth = Math.max(0.8, 1.0 * p.s);
+      for (let v = 0; v < 4; v++) {
+        const va = pad.rot + 0.8 + v * 1.25;
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(Math.cos(va) * pad.r * p.s * 0.78, Math.sin(va) * pad.r * p.s * 0.78);
+        c.stroke();
+      }
+      strokeContourPath(c, 1.3 * p.s);
+      c.restore();
+    });
+
+    // 3 Bobbing Yellow Park Ducks
+    state.ducks.forEach((dk) => {
+      const dx = POND_CENTER.wx + Math.cos(dk.angle) * POND_CENTER.rx * dk.rMul;
+      const dy = POND_CENTER.wy + Math.sin(dk.angle) * POND_CENTER.ry * dk.rMul;
+      const bobZ = 3 + Math.sin(t * 4 + dk.angle) * 1.8 + Math.sin(dk.jump * Math.PI) * 26;
+      const p = projectOblique(dx, dy, bobZ);
+      const ds = p.s;
+      // Water ripple around duck
+      c.save();
+      c.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      c.lineWidth = Math.max(0.9, 1.2 * ds);
+      const wp = projectOblique(dx, dy, 1);
+      c.beginPath();
+      c.ellipse(wp.x, wp.y, 12 * ds, 6.5 * ds, 0, 0, Math.PI * 2);
+      c.stroke();
+      // Duck body (3-layer shaded yellow + wing feather line + outline)
+      const g = c.createRadialGradient(p.x - 3 * ds, p.y - 3 * ds, 1 * ds, p.x, p.y, 10 * ds);
+      g.addColorStop(0, '#fff399');
+      g.addColorStop(0.6, '#ffd43b');
+      g.addColorStop(1, '#e09b17');
+      c.fillStyle = g;
+      c.beginPath();
+      c.ellipse(p.x, p.y, 9.5 * ds, 6.5 * ds, 0, 0, Math.PI * 2);
+      c.fill();
+      strokeContourPath(c, 1.45 * ds);
+      // Duck head
+      const dir = Math.cos(dk.angle + Math.PI * 0.5 * Math.sign(dk.speed)) >= 0 ? 1 : -1;
+      c.beginPath();
+      c.arc(p.x + dir * 6.5 * ds, p.y - 5.5 * ds, 5.2 * ds, 0, Math.PI * 2);
+      c.fillStyle = g;
+      c.fill();
+      strokeContourPath(c, 1.35 * ds);
+      // Orange beak
+      c.fillStyle = '#ff7b29';
+      c.beginPath();
+      c.ellipse(p.x + dir * 11.2 * ds, p.y - 5.0 * ds, 3.2 * ds, 1.8 * ds, 0, 0, Math.PI * 2);
+      c.fill();
+      strokeContourPath(c, 1.0 * ds);
+      // Eye dot
+      c.fillStyle = INK;
+      c.beginPath();
+      c.arc(p.x + dir * 7.8 * ds, p.y - 6.8 * ds, 1.2 * ds, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    });
+  }
+
+  function drawCentralFountain(c, t, extraSurge = 0) {
+    const fx = FOUNTAIN_POS.wx;
+    const fy = FOUNTAIN_POS.wy;
+
+    // Tier 1: Wide Stone Basin
+    const b1 = drawObliqueCylinder(c, fx, fy, 0, 62, 66, 20, {
+      bodyLight: '#f1e7d5', bodyMid: '#d5c7af', bodyDark: '#a5967e',
+      topLight: '#7ce5fa', topDark: '#2e9bc9'
+    }, 'stone');
+    drawWaterTextureDetail(c, b1.top.x, b1.top.y, b1.rxT * 0.85, b1.ryT * 0.85, t, b1.s);
+
+    // Tier 2: Mid Stone Pedestal & Bowl
+    drawObliqueCylinder(c, fx, fy, 20, 17, 14, 24, {
+      bodyLight: '#f4ecdc', bodyMid: '#d4c7af', bodyDark: '#a79981',
+      topLight: '#ede4d2', topDark: '#cbbca2'
+    }, 'stone');
+    const b2 = drawObliqueCylinder(c, fx, fy, 40, 26, 34, 12, {
+      bodyLight: '#f5eedf', bodyMid: '#d7cab3', bodyDark: '#a79880',
+      topLight: '#8beeff', topDark: '#3baed9'
+    }, 'stone');
+    drawWaterTextureDetail(c, b2.top.x, b2.top.y, b2.rxT * 0.8, b2.ryT * 0.8, t * 1.4, b2.s);
+
+    // Tier 3: Top Finial Nozzle
+    drawObliqueCylinder(c, fx, fy, 52, 9, 6, 18, {
+      bodyLight: '#f7f1e3', bodyMid: '#d6c8b0', bodyDark: '#9e8f77',
+      topLight: '#fff8eb', topDark: '#d5c7ad'
+    }, 'stone');
+
+    // Continuous Animated Oblique Water Arcs (4 streams + high surge plume when triggered!)
+    const spoutTop = projectOblique(fx, fy, 70);
+    const surgeH = 26 + extraSurge * 54;
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI * 0.5) + t * 0.25;
+      const landX = fx + Math.cos(ang) * (42 + extraSurge * 12);
+      const landY = fy + Math.sin(ang) * (32 + extraSurge * 10);
+      const pMid = projectOblique((fx + landX) * 0.5, (fy + landY) * 0.5, 70 + surgeH);
+      const pEnd = projectOblique(landX, landY, 21);
+
+      c.save();
+      c.strokeStyle = 'rgba(75, 207, 250, 0.72)';
+      c.lineWidth = (3.4 + extraSurge * 2.5) * spoutTop.s;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(spoutTop.x, spoutTop.y);
+      c.quadraticCurveTo(pMid.x, pMid.y, pEnd.x, pEnd.y);
+      c.stroke();
+
+      // Inner white foam highlight line
+      c.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+      c.lineWidth = (1.3 + extraSurge * 1.0) * spoutTop.s;
+      c.setLineDash([5 * spoutTop.s, 6 * spoutTop.s]);
+      c.lineDashOffset = -t * 48 * spoutTop.s;
+      c.stroke();
+      c.restore();
+    }
+  }
+
+  function drawParkTree(c, tree, t) {
+    const sway = Math.sin(t * 1.7 + tree.seed) * 2.6;
+    // Oblique Trunk with wood bark lines
+    drawObliqueCylinder(c, tree.wx, tree.wy, 0, 11, 8, tree.h * 0.55, {
+      bodyLight: '#a97449', bodyMid: '#855530', bodyDark: '#5b371d',
+      topLight: '#9c683f', topDark: '#6b4223'
+    }, 'wood');
+
+    // Cast canopy shadow on ground
+    const sh = projectShadow(tree.wx + sway * 0.5, tree.wy, tree.h * 0.9);
+    c.save();
+    c.fillStyle = 'rgba(28, 52, 24, 0.22)';
+    c.beginPath();
+    c.ellipse(sh.x, sh.y, tree.r * 1.05 * sh.s, tree.r * 0.62 * sh.s, 0.15, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // Multi-puff 3-layer shaded foliage canopy
+    const puffs = [
+      { ox: -tree.r * 0.42, oy: 8, oz: tree.h * 0.65, r: tree.r * 0.68, c1: '#86cf55', c2: '#4d9839', c3: '#2d6826' },
+      { ox: tree.r * 0.4, oy: 6, oz: tree.h * 0.68, r: tree.r * 0.64, c1: '#7bc64c', c2: '#458e34', c3: '#295f22' },
+      { ox: sway * 0.8, oy: -4, oz: tree.h * 0.96, r: tree.r * 0.78, c1: '#a2df64', c2: '#5eab41', c3: '#34742a' }
+    ];
+    puffs.forEach((pf, idx) => {
+      const p = projectOblique(tree.wx + pf.ox + sway * 0.4, tree.wy + pf.oy, pf.oz);
+      const r = pf.r * p.s;
+      const g = c.createRadialGradient(p.x - r * 0.34, p.y - r * 0.36, r * 0.1, p.x, p.y, r);
+      g.addColorStop(0, pf.c1);
+      g.addColorStop(0.62, pf.c2);
+      g.addColorStop(1, pf.c3);
+      c.beginPath();
+      c.arc(p.x, p.y, r, 0, Math.PI * 2);
+      c.fillStyle = g;
+      c.fill();
+      drawFoliageTextureDetail(c, p.x, p.y, r, p.s, tree.seed + idx * 17);
+      c.beginPath();
+      c.arc(p.x, p.y, r, 0, Math.PI * 2);
+      strokeContourPath(c, 1.9 * p.s);
+    });
+  }
+
+  function drawParkBush(c, bush, t) {
+    const sway = Math.sin(t * 2.1 + bush.seed) * 1.2;
+    const p = projectOblique(bush.wx + sway, bush.wy, bush.r * 0.52);
+    const sh = projectShadow(bush.wx, bush.wy, bush.r * 0.5);
+    const r = bush.r * p.s;
+
+    c.save();
+    c.fillStyle = 'rgba(28, 52, 24, 0.22)';
+    c.beginPath();
+    c.ellipse(sh.x, sh.y, r * 1.15, r * 0.6, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    const g = c.createRadialGradient(p.x - r * 0.3, p.y - r * 0.35, r * 0.1, p.x, p.y, r * 1.05);
+    g.addColorStop(0, '#99d860');
+    g.addColorStop(0.6, '#57a33d');
+    g.addColorStop(1, '#316c27');
+    c.beginPath();
+    c.ellipse(p.x, p.y, r * 1.15, r * 0.85, 0, 0, Math.PI * 2);
+    c.fillStyle = g;
+    c.fill();
+    drawFoliageTextureDetail(c, p.x, p.y, r * 0.9, p.s, bush.seed);
+    c.beginPath();
+    c.ellipse(p.x, p.y, r * 1.15, r * 0.85, 0, 0, Math.PI * 2);
+    strokeContourPath(c, 1.75 * p.s);
+  }
+
+  function drawParkLamp(c, lamp) {
+    const base = projectOblique(lamp.wx, lamp.wy, 0);
+    const top = projectOblique(lamp.wx, lamp.wy, 64);
+    const sh = projectShadow(lamp.wx, lamp.wy, 64);
+    const s = base.s;
+
+    // Ground cast shadow line
+    c.save();
+    c.strokeStyle = 'rgba(28, 42, 24, 0.2)';
+    c.lineWidth = 3.5 * s;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(base.x, base.y);
+    c.lineTo(sh.x, sh.y);
+    c.stroke();
+    c.restore();
+
+    // Iron post pedestal
+    drawObliqueCylinder(c, lamp.wx, lamp.wy, 0, 7, 5, 10, {
+      bodyLight: '#5a6670', bodyMid: '#3b444c', bodyDark: '#23292e',
+      topLight: '#687682', topDark: '#363f47'
+    }, 'metal');
+
+    // Tall iron pole
+    c.beginPath();
+    c.moveTo(base.x, base.y - 8 * s);
+    c.lineTo(top.x, top.y);
+    strokeContourPath(c, 4.2 * s, '#2c3338');
+    c.beginPath();
+    c.moveTo(base.x - 0.8 * s, base.y - 8 * s);
+    c.lineTo(top.x - 0.8 * s, top.y);
+    strokeContourPath(c, 1.1 * s, 'rgba(255,255,255,0.35)');
+
+    // Warm glass lantern globe
+    drawObliqueSphere(c, lamp.wx, lamp.wy, 70, 9, '#fffef0', '#ffeaa7', '#e6b84c', 'gloss');
+  }
+
+  // =========================================================================
+  // 14. GRUMPY OLD MAN & ACCUMULATING HAT STACK + WET PUDDLE
+  // =========================================================================
+  function drawOldMan(c, t) {
+    const ox = OLD_MAN_POS.wx;
+    const oy = OLD_MAN_POS.wy;
+    const om = state.oldMan;
+    const pBase = projectOblique(ox, oy, 0);
+    const s = pBase.s;
+
+    // Accumulation #2 visual: Expanding water puddle under his bench!
+    if (state.waterDrenches > 0) {
+      const puddleR = Math.min(72, 26 + state.waterDrenches * 9.5);
+      const pw = projectOblique(ox - 4, oy + 14, 0.5);
+      c.save();
+      const pg = c.createRadialGradient(pw.x - 8 * s, pw.y - 4 * s, 4 * s, pw.x, pw.y, puddleR * s);
+      pg.addColorStop(0, 'rgba(116, 224, 255, 0.72)');
+      pg.addColorStop(0.75, 'rgba(54, 178, 224, 0.62)');
+      pg.addColorStop(1, 'rgba(38, 134, 178, 0.36)');
+      c.fillStyle = pg;
+      c.beginPath();
+      c.ellipse(pw.x, pw.y, puddleR * s, puddleR * 0.52 * s, 0.1, 0, Math.PI * 2);
+      c.fill();
+      drawWaterTextureDetail(c, pw.x, pw.y, puddleR * s * 0.72, puddleR * 0.38 * s, t, s);
+      c.beginPath();
+      c.ellipse(pw.x, pw.y, puddleR * s, puddleR * 0.52 * s, 0.1, 0, Math.PI * 2);
+      strokeContourPath(c, 1.3 * s, 'rgba(32, 92, 128, 0.55)');
+      c.restore();
+    }
+
+    // Subtle red prohibition ring when player accidentally taps him directly
+    if (om.noTouchAnim > 0) {
+      c.save();
+      c.strokeStyle = `rgba(235, 77, 75, ${om.noTouchAnim * 0.85})`;
+      c.lineWidth = 3.2 * s;
+      c.setLineDash([8 * s, 6 * s]);
+      c.beginPath();
+      c.ellipse(pBase.x, pBase.y + 4 * s, 62 * s, 38 * s, 0, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    // Wooden Park Bench (3-layer oblique wood boxes)
+    drawObliqueBox(c, ox, oy - 10, 0, 88, 28, 16, {
+      topLight: '#d89b60', topDark: '#b3743b',
+      frontLight: '#b9783e', frontDark: '#8c5526',
+      sideLight: '#945d2c', sideDark: '#6c401b'
+    }, 'wood');
+    drawObliqueBox(c, ox, oy - 22, 16, 88, 8, 22, {
+      topLight: '#dfa368', topDark: '#b87a40',
+      frontLight: '#c48347', frontDark: '#965d2b',
+      sideLight: '#945d2c', sideDark: '#6d411c'
+    }, 'wood');
+
+    // Old man jump/shock offset
+    const shockHop = Math.abs(Math.sin(om.shockAnim * Math.PI * 3)) * Math.min(1, om.shockAnim) * 14;
+    const shakeX = Math.sin(t * 42) * om.newspaperShake * 2.5;
+
+    // Legs & Shoes
+    drawObliqueBox(c, ox - 9, oy + 6, 4 + shockHop * 0.3, 12, 14, 14, {
+      topLight: '#4b5563', topDark: '#374151', frontLight: '#3d4654', frontDark: '#262d36', sideLight: '#2e3540', sideDark: '#1f242c'
+    }, 'metal');
+    drawObliqueBox(c, ox + 9, oy + 6, 4 + shockHop * 0.3, 12, 14, 14, {
+      topLight: '#4b5563', topDark: '#374151', frontLight: '#3d4654', frontDark: '#262d36', sideLight: '#2e3540', sideDark: '#1f242c'
+    }, 'metal');
+
+    // Dark tweed grumpy coat torso (gets visibly bluer/darker when soaked!)
+    const coatTop = om.wetness > 0.3 ? '#4c5f72' : '#635c6e';
+    const coatMid = om.wetness > 0.3 ? '#364656' : '#4a4354';
+    const coatDark = om.wetness > 0.3 ? '#24313d' : '#322d3a';
+    drawObliqueCylinder(c, ox + shakeX, oy - 4, 14 + shockHop, 18, 15, 26, {
+      bodyLight: coatTop, bodyMid: coatMid, bodyDark: coatDark,
+      topLight: coatTop, topDark: coatMid
+    }, 'wood');
+
+    // Left throwing arm (flicks litter can!)
+    const armSwing = Math.sin(om.armThrowAnim * Math.PI);
+    const armP0 = projectOblique(ox - 16 + shakeX, oy - 2, 34 + shockHop);
+    const armP1 = projectOblique(ox - 30 - armSwing * 14 + shakeX, oy + 6 + armSwing * 10, 30 + armSwing * 18 + shockHop);
+    c.beginPath();
+    c.moveTo(armP0.x, armP0.y);
+    c.lineTo(armP1.x, armP1.y);
+    strokeContourPath(c, 8.5 * s, coatMid);
+    strokeContourPath(c, 2.0 * s, INK);
+
+    // Open Newspaper held in right hand (flaps when shocked or no-touch!)
+    const np = projectOblique(ox + 18 + shakeX, oy + 10, 32 + shockHop);
+    c.save();
+    c.translate(np.x, np.y);
+    c.rotate(Math.sin(t * 25) * om.newspaperShake * 0.25 - 0.18);
+    c.fillStyle = om.wetness > 0.3 ? '#d8e9f0' : '#f7f1e3';
+    c.beginPath();
+    c.rect(-13 * s, -10 * s, 26 * s, 19 * s);
+    c.fill();
+    // Tiny newspaper column lines (texture detail, zero readable text)
+    c.strokeStyle = 'rgba(70, 62, 54, 0.45)';
+    c.lineWidth = Math.max(0.9, 1.2 * s);
+    for (let row = -6; row <= 5; row += 3.5) {
+      c.beginPath();
+      c.moveTo(-9 * s, row * s);
+      c.lineTo(-2 * s, row * s);
+      c.moveTo(2 * s, row * s);
+      c.lineTo(9 * s, row * s);
+      c.stroke();
+    }
+    c.beginPath();
+    c.rect(-13 * s, -10 * s, 26 * s, 19 * s);
+    strokeContourPath(c, 1.6 * s);
+    c.restore();
+
+    // Head with grumpy scowl & bushy gray mustache
+    const headZ = 47 + shockHop;
+    drawObliqueSphere(c, ox + shakeX, oy - 4, headZ, 13.5, '#ffdfc2', '#f3be94', '#cf8d62', 'gloss');
+    const hp = projectOblique(ox + shakeX, oy - 4, headZ);
+    // Furrowed grumpy eyebrows + eyes
+    c.save();
+    c.strokeStyle = '#3f352e';
+    c.lineWidth = 2.0 * s;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(hp.x - 6.5 * s, hp.y - 3.5 * s);
+    c.lineTo(hp.x - 1.5 * s, hp.y - 1.5 * s);
+    c.moveTo(hp.x + 6.5 * s, hp.y - 3.5 * s);
+    c.lineTo(hp.x + 1.5 * s, hp.y - 1.5 * s);
+    c.stroke();
+    c.fillStyle = INK;
+    c.beginPath();
+    c.arc(hp.x - 3.6 * s, hp.y + 0.5 * s, 1.45 * s, 0, Math.PI * 2);
+    c.arc(hp.x + 3.6 * s, hp.y + 0.5 * s, 1.45 * s, 0, Math.PI * 2);
+    c.fill();
+    // Bushy mustache
+    c.fillStyle = '#dcdde1';
+    c.beginPath();
+    c.ellipse(hp.x - 3.2 * s, hp.y + 4.8 * s, 4.4 * s, 2.2 * s, -0.25, 0, Math.PI * 2);
+    c.ellipse(hp.x + 3.2 * s, hp.y + 4.8 * s, 4.4 * s, 2.2 * s, 0.25, 0, Math.PI * 2);
+    c.fill();
+    strokeContourPath(c, 1.15 * s);
+    c.restore();
+
+    // Classic Bowler Hat on his head
+    const hatZ = headZ + 9;
+    drawObliqueCylinder(c, ox + shakeX, oy - 4, hatZ, 17, 17, 2.5, {
+      bodyLight: '#5c5552', bodyMid: '#3d3735', bodyDark: '#262220',
+      topLight: '#6b6461', topDark: '#3f3936'
+    }, 'wood');
+    drawObliqueCylinder(c, ox + shakeX, oy - 4, hatZ + 2, 11.5, 10, 11, {
+      bodyLight: '#5b5350', bodyMid: '#3c3634', bodyDark: '#24201e',
+      topLight: '#6e6561', topDark: '#3f3836'
+    }, 'wood');
+
+    // Dripping water droplets from his soaked hat & coat
+    if (state.waterDrenches > 0) {
+      c.save();
+      c.fillStyle = '#67e0ff';
+      for (let d = 0; d < 3; d++) {
+        const dropPhase = (t * 1.8 + d * 0.33) % 1;
+        const dp = projectOblique(ox + (d - 1) * 14, oy + 4, hatZ - dropPhase * 38);
+        c.beginPath();
+        c.arc(dp.x, dp.y, 2.3 * s * (1 - dropPhase * 0.4), 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    }
+
+    // Accumulation #3 visual: Wobbling 3D Oblique Stack of Trash Bins & Collateral Items on his Hat!
+    let stackZ = hatZ + 12;
+    const maxVisibleStack = Math.min(state.binStack.length, 10);
+    for (let i = 0; i < maxVisibleStack; i++) {
+      const item = state.binStack[i];
+      const swayX = Math.sin(om.hatWobble + i * 0.35) * (i + 1) * 1.8 + item.offsetX;
+      const bounce = item.dropBounce * Math.sin(item.dropBounce * Math.PI) * 18;
+      const iz = stackZ + bounce;
+      const ix = ox + shakeX + swayX;
+      const iy = oy - 4;
+
+      if (item.type === 'bin_blue' || item.type === 'bin_green' || item.type === 'bin_silver') {
+        // Upside-down metal trash bin jammed squarely over his hat!
+        const pal = item.type === 'bin_blue'
+          ? { bodyLight: '#82b5ff', bodyMid: '#4f86d9', bodyDark: '#2d5799', topLight: '#a6cbff', topDark: '#5b8ee0' }
+          : item.type === 'bin_green'
+            ? { bodyLight: '#7bd88a', bodyMid: '#46a85a', bodyDark: '#2a6f39', topLight: '#a3e8ae', topDark: '#52b565' }
+            : { bodyLight: '#dfe6e9', bodyMid: '#b2bec3', bodyDark: '#636e72', topLight: '#f1f5f7', topDark: '#9aa7ad' };
+        drawObliqueCylinder(c, ix, iy, iz - (i === 0 ? 9 : 0), 15.5, 13, 21, pal, 'metal', swayX * 0.2);
+        stackZ += (i === 0 ? 13 : 20);
+      } else if (item.type === 'bucket') {
+        drawObliqueCylinder(c, ix, iy, iz, 13.5, 10.5, 17, {
+          bodyLight: '#ff9f43', bodyMid: '#e67e22', bodyDark: '#a85511',
+          topLight: '#ffc078', topDark: '#d97218'
+        }, 'metal', swayX * 0.25);
+        stackZ += 16;
+      } else if (item.type === 'duck') {
+        drawObliqueSphere(c, ix, iy, iz + 8, 9.5, '#fff5a5', '#ffd43b', '#d99116', 'gloss');
+        stackZ += 15;
+      } else {
+        // Croissant / baguette loaf balanced on top
+        drawObliqueSphere(c, ix, iy, iz + 7, 10.5, '#f6d08a', '#d89643', '#9d5d1e', 'loaf', 0.35);
+        stackZ += 14;
+      }
+    }
+  }
+
+  // =========================================================================
+  // 15. BESPOKE 3-LAYER OBLIQUE CONTRAPTION RENDERERS (ALL 15 TYPES)
+  // =========================================================================
+  function drawNodeObject(c, node, t) {
+    const dropZ = node.dropAnim * node.dropAnim * 105;
+    const bounceScale = node.dropAnim > 0 ? 1 : 1 + Math.sin(node.pulse * Math.PI) * 0.14;
+    const trig = node.triggerAnim;
+    const wx = node.wx;
+    const wy = node.wy;
+    const p = projectOblique(wx, wy, dropZ);
+    const s = p.s * bounceScale;
+
+    c.save();
+
+    // Subtle glowing pad under placed contraption when triggered
+    if (node.pulse > 0.05) {
+      const gp = projectOblique(wx, wy, 0);
+      c.fillStyle = `rgba(255, 224, 102, ${node.pulse * 0.45})`;
+      c.beginPath();
+      c.ellipse(gp.x, gp.y, 38 * gp.s, 23 * gp.s, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    switch (node.kind) {
+      case 'spring': {
+        // Wooden platform + coiled brass spring + bright red launch pad
+        drawObliqueBox(c, wx, wy, dropZ, 44, 34, 8, {
+          topLight: '#deb178', topDark: '#b88346', frontLight: '#b98348', frontDark: '#875a2b', sideLight: '#916333', sideDark: '#69441e'
+        }, 'wood');
+        const ext = 10 + Math.sin(trig * Math.PI * 2) * 14 * trig;
+        // Coiled brass spring spirals
+        c.strokeStyle = '#d49a2a';
+        c.lineWidth = 3.2 * s;
+        for (let k = 0; k < 3; k++) {
+          const sp = projectOblique(wx, wy, dropZ + 9 + (k / 2.5) * ext);
+          c.beginPath();
+          c.ellipse(sp.x, sp.y, 12 * sp.s, 6 * sp.s, 0, 0, Math.PI * 2);
+          c.stroke();
+          strokeContourPath(c, 1.1 * sp.s);
+        }
+        drawObliqueCylinder(c, wx, wy, dropZ + 8 + ext, 19, 19, 6, {
+          bodyLight: '#ff7675', bodyMid: '#d63031', bodyDark: '#9e1c1c',
+          topLight: '#ff9494', topDark: '#e04242'
+        }, 'metal');
+        break;
+      }
+
+      case 'domino_pots': {
+        // 5 Terracotta Flower Pots that topple sequentially in oblique 3D!
+        for (let i = 0; i < 5; i++) {
+          const ox = (i - 2) * 14;
+          const oy = Math.sin(i * 0.7) * 6;
+          const fall = Math.max(0, Math.min(1, trig * 2.2 - i * 0.22));
+          const tilt = fall * 15;
+          drawObliqueCylinder(c, wx + ox, wy + oy, dropZ, 7, 10, 18 - fall * 4, {
+            bodyLight: '#e88b5a', bodyMid: '#c96438', bodyDark: '#8f3f1e',
+            topLight: '#6b4226', topDark: '#472a16'
+          }, 'terracotta', tilt);
+          // Little green sprout
+          const sp = projectOblique(wx + ox + tilt, wy + oy, dropZ + 19 - fall * 4);
+          c.fillStyle = '#58b368';
+          c.beginPath();
+          c.ellipse(sp.x - 3 * s, sp.y - 3 * s, 4.2 * s, 2.4 * s, -0.5, 0, Math.PI * 2);
+          c.ellipse(sp.x + 3 * s, sp.y - 3 * s, 4.2 * s, 2.4 * s, 0.5, 0, Math.PI * 2);
+          c.fill();
+          strokeContourPath(c, 1.1 * s);
+        }
+        break;
+      }
+
+      case 'cat_bench': {
+        // Plush cozy cushion + chubby orange tabby cat that leaps with arched back!
+        drawObliqueBox(c, wx, wy, dropZ, 58, 30, 12, {
+          topLight: '#d89b60', topDark: '#b3743b', frontLight: '#b9783e', frontDark: '#885324', sideLight: '#915c2c', sideDark: '#673d19'
+        }, 'wood');
+        drawObliqueCylinder(c, wx, wy, dropZ + 12, 22, 21, 7, {
+          bodyLight: '#f8a5c2', bodyMid: '#e66794', bodyDark: '#b53f6a',
+          topLight: '#ffc1d7', topDark: '#e66794'
+        }, 'wood');
+
+        // Startled Cat jump arc
+        const leapZ = dropZ + 22 + Math.sin(trig * Math.PI) * 56;
+        const cp = projectOblique(wx, wy, leapZ);
+        // Cat body
+        drawObliqueSphere(c, wx, wy, leapZ, 12.5, '#ffbe76', '#f0932b', '#b86414', 'gloss');
+        // Tabby stripes + cute pointed ears + curling tail
+        c.save();
+        drawFabricFurDetail(c, cp.x, cp.y, 10 * s, 8 * s, s, 'rgba(130, 56, 12, 0.55)');
+        // Head
+        const ch = projectOblique(wx - 11, wy + 2, leapZ + 6 + trig * 4);
+        c.fillStyle = '#f6a84c';
+        c.beginPath();
+        c.arc(ch.x, ch.y, 8.5 * s, 0, Math.PI * 2);
+        c.fill();
+        strokeContourPath(c, 1.5 * s);
+        // Ears
+        c.beginPath();
+        c.moveTo(ch.x - 6 * s, ch.y - 4 * s);
+        c.lineTo(ch.x - 8 * s, ch.y - 12 * s);
+        c.lineTo(ch.x - 1 * s, ch.y - 7 * s);
+        c.moveTo(ch.x + 1 * s, ch.y - 7 * s);
+        c.lineTo(ch.x + 6 * s, ch.y - 12 * s);
+        c.lineTo(ch.x + 7 * s, ch.y - 4 * s);
+        c.fill();
+        strokeContourPath(c, 1.4 * s);
+        // Surprised eyes vs sleepy eyes
+        c.fillStyle = INK;
+        if (trig > 0.1) {
+          c.fillStyle = '#fff';
+          c.beginPath();
+          c.arc(ch.x - 3 * s, ch.y - 1 * s, 2.4 * s, 0, Math.PI * 2);
+          c.arc(ch.x + 2.5 * s, ch.y - 1 * s, 2.4 * s, 0, Math.PI * 2);
+          c.fill();
+          strokeContourPath(c, 1.0 * s);
+          c.fillStyle = INK;
+          c.beginPath();
+          c.arc(ch.x - 3 * s, ch.y - 1 * s, 1.0 * s, 0, Math.PI * 2);
+          c.arc(ch.x + 2.5 * s, ch.y - 1 * s, 1.0 * s, 0, Math.PI * 2);
+          c.fill();
+        } else {
+          c.strokeStyle = INK;
+          c.lineWidth = 1.4 * s;
+          c.beginPath();
+          c.arc(ch.x - 3 * s, ch.y, 2 * s, 0.2, Math.PI - 0.2);
+          c.stroke();
+          c.beginPath();
+          c.arc(ch.x + 2.5 * s, ch.y, 2 * s, 0.2, Math.PI - 0.2);
+          c.stroke();
+        }
+        // Swishing tail
+        const tailWag = Math.sin(t * 3.5 + trig * 15) * 6 * s;
+        c.strokeStyle = '#e58624';
+        c.lineWidth = 4 * s;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(cp.x + 10 * s, cp.y);
+        c.quadraticCurveTo(cp.x + 18 * s, cp.y - 10 * s + tailWag, cp.x + 14 * s, cp.y - 18 * s);
+        c.stroke();
+        strokeContourPath(c, 1.3 * s);
+        c.restore();
+        break;
+      }
+
+      case 'bakery_cart': {
+        // Striped Awning Bakery Cart + Baker + 14 Golden Baguettes & Croissants!
+        drawObliqueBox(c, wx, wy, dropZ + 6, 68, 40, 24, {
+          topLight: '#f6dcb0', topDark: '#d8b47b', frontLight: '#d89b56', frontDark: '#a66b2f', sideLight: '#b27637', sideDark: '#825120'
+        }, 'wood');
+        // Cart wheels
+        const w1 = projectOblique(wx - 22, wy + 22, dropZ + 8);
+        const w2 = projectOblique(wx + 22, wy + 22, dropZ + 8);
+        [w1, w2].forEach((wp) => {
+          c.fillStyle = '#6f4a28';
+          c.beginPath();
+          c.arc(wp.x, wp.y, 9 * wp.s, 0, Math.PI * 2);
+          c.fill();
+          strokeContourPath(c, 1.6 * wp.s);
+          c.fillStyle = '#f6d388';
+          c.beginPath();
+          c.arc(wp.x, wp.y, 3 * wp.s, 0, Math.PI * 2);
+          c.fill();
+        });
+        // Mountain of 14 individual loaves/croissants that scatter comically on trigger!
+        for (let i = 0; i < 14; i++) {
+          const row = Math.floor(i / 5);
+          const col = (i % 5) - 2;
+          const scatter = Math.sin(trig * Math.PI);
+          const lx = wx + col * 10.5 + (i % 2 === 0 ? -1 : 1) * scatter * (14 + row * 6);
+          const ly = wy + (row - 1) * 7 + scatter * (i % 3 - 1) * 12;
+          const lz = dropZ + 33 + row * 7 + scatter * (16 + (i % 4) * 7);
+          drawObliqueSphere(c, lx, ly, lz, 6.8, '#f8dc99', '#de9b43', '#a3611d', 'loaf', 0.4 + i * 0.25);
+        }
+        // Cheerful Baker behind cart (waves chef hat when bread tumbles!)
+        const bx = wx - 28;
+        const by = wy - 20;
+        const bHop = Math.sin(trig * Math.PI * 2) * trig * 10;
+        drawObliqueCylinder(c, bx, by, dropZ + bHop, 11, 10, 22, {
+          bodyLight: '#ffffff', bodyMid: '#e8e4dc', bodyDark: '#c5bfb5',
+          topLight: '#ffffff', topDark: '#ded9d0'
+        }, 'wood');
+        drawObliqueSphere(c, bx, by, dropZ + 29 + bHop, 8.5, '#ffe2c6', '#f2be93', '#cc8e60', 'gloss');
+        // Puffy white chef toque hat
+        drawObliqueSphere(c, bx, by, dropZ + 40 + bHop * 1.4, 9.5, '#ffffff', '#f5f2eb', '#d5cfc4', 'gloss');
+        // Red-and-white striped awning roof
+        drawObliqueBox(c, wx, wy - 2, dropZ + 52, 74, 42, 6, {
+          topLight: '#ff7675', topDark: '#d63031', frontLight: '#fff8ee', frontDark: '#e6d8c5', sideLight: '#c0392b', sideDark: '#8e251b'
+        }, 'wood');
+        const awTop = projectOblique(wx, wy - 2, dropZ + 58);
+        drawFabricFurDetail(c, awTop.x, awTop.y, 32 * s, 14 * s, s, 'rgba(255, 252, 245, 0.85)');
+        break;
+      }
+
+      case 'seesaw': {
+        // Wooden fulcrum + tilting oblique plank + striped beach ball!
+        drawObliqueCylinder(c, wx, wy, dropZ, 12, 8, 16, {
+          bodyLight: '#c98a4f', bodyMid: '#9c6430', bodyDark: '#6e421c',
+          topLight: '#deb178', topDark: '#a86e39'
+        }, 'wood');
+        const tiltAngle = -0.22 + Math.sin(trig * Math.PI) * 0.52;
+        const leftEnd = projectOblique(wx - 34, wy, dropZ + 16 - Math.sin(tiltAngle) * 28);
+        const rightEnd = projectOblique(wx + 34, wy, dropZ + 16 + Math.sin(tiltAngle) * 28);
+        c.beginPath();
+        c.moveTo(leftEnd.x, leftEnd.y);
+        c.lineTo(rightEnd.x, rightEnd.y);
+        strokeContourPath(c, 12 * s, '#d89b56');
+        c.beginPath();
+        c.moveTo(leftEnd.x, leftEnd.y);
+        c.lineTo(rightEnd.x, rightEnd.y);
+        strokeContourPath(c, 13.8 * s, INK);
+        c.beginPath();
+        c.moveTo(leftEnd.x, leftEnd.y);
+        c.lineTo(rightEnd.x, rightEnd.y);
+        strokeContourPath(c, 9.5 * s, '#e8ae66');
+
+        // Ready beach ball perched on launch side when idle
+        if (trig < 0.25) {
+          drawObliqueSphere(c, wx + 26, wy, dropZ + 28, 11.5, '#ffffff', '#ffd93d', '#d63031', 'beachball', t * 0.6);
+        }
+        break;
+      }
+
+      case 'painter_easel': {
+        // Street Painter's Wooden Easel + Spinning Rainbow Canvas + Paint Bucket
+        const eBaseL = projectOblique(wx - 16, wy + 12, dropZ);
+        const eBaseR = projectOblique(wx + 16, wy + 12, dropZ);
+        const eBaseB = projectOblique(wx, wy - 16, dropZ);
+        const eTop = projectOblique(wx, wy, dropZ + 52);
+        c.beginPath();
+        c.moveTo(eBaseL.x, eBaseL.y); c.lineTo(eTop.x, eTop.y);
+        c.moveTo(eBaseR.x, eBaseR.y); c.lineTo(eTop.x, eTop.y);
+        c.moveTo(eBaseB.x, eBaseB.y); c.lineTo(eTop.x, eTop.y);
+        strokeContourPath(c, 4.2 * s, '#7c4f28');
+
+        // Framed canvas that spins wildly like a pinwheel on trigger!
+        const cp = projectOblique(wx, wy + 2, dropZ + 34);
+        c.save();
+        c.translate(cp.x, cp.y);
+        c.rotate(trig * Math.PI * 4);
+        c.fillStyle = '#fffaf0';
+        c.fillRect(-16 * s, -13 * s, 32 * s, 26 * s);
+        // Colorful park painting strokes inside canvas
+        c.fillStyle = '#74d6ff';
+        c.fillRect(-13 * s, -10 * s, 26 * s, 10 * s);
+        c.fillStyle = '#78c850';
+        c.fillRect(-13 * s, 0, 26 * s, 10 * s);
+        c.fillStyle = '#ff6b6b';
+        c.beginPath();
+        c.arc(5 * s, -5 * s, 4 * s, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = '#9c6230';
+        c.lineWidth = 2.8 * s;
+        c.strokeRect(-16 * s, -13 * s, 32 * s, 26 * s);
+        c.strokeStyle = INK;
+        c.lineWidth = 1.4 * s;
+        c.strokeRect(-17.2 * s, -14.2 * s, 34.4 * s, 28.4 * s);
+        c.restore();
+
+        // Paint bucket beside easel
+        drawObliqueCylinder(c, wx + 22, wy + 12, dropZ, 8, 9, 13, {
+          bodyLight: '#a4b0be', bodyMid: '#747d8c', bodyDark: '#57606f',
+          topLight: '#ff9ff3', topDark: '#f368e0'
+        }, 'metal');
+        break;
+      }
+
+      case 'pond_wheel': {
+        // Miniature Wooden Waterwheel in the Duck Pond
+        const wp = projectOblique(wx, wy, dropZ + 18);
+        const spin = t * 1.4 + trig * 14;
+        c.save();
+        c.translate(wp.x, wp.y);
+        c.fillStyle = '#b97b42';
+        for (let i = 0; i < 6; i++) {
+          const a = spin + (i / 6) * Math.PI * 2;
+          c.save();
+          c.rotate(a);
+          c.fillRect(-3.5 * s, -22 * s, 7 * s, 44 * s);
+          c.strokeStyle = INK;
+          c.lineWidth = 1.4 * s;
+          c.strokeRect(-3.5 * s, -22 * s, 7 * s, 44 * s);
+          c.restore();
+        }
+        c.beginPath();
+        c.arc(0, 0, 15 * s, 0, Math.PI * 2);
+        strokeContourPath(c, 4.5 * s, '#8d5628');
+        c.beginPath();
+        c.arc(0, 0, 6 * s, 0, Math.PI * 2);
+        c.fillStyle = '#f6d388';
+        c.fill();
+        strokeContourPath(c, 1.5 * s);
+        c.restore();
+        break;
+      }
+
+      case 'pigeon_bell':
+      case 'brass_bell': {
+        // Ornate Park Bandstand Brass Bell & Seed Tray
+        drawObliqueBox(c, wx, wy, dropZ, 42, 32, 8, {
+          topLight: '#f0e4cd', topDark: '#cbbca0', frontLight: '#d5c6aa', frontDark: '#a7977d', sideLight: '#b3a389', sideDark: '#877861'
+        }, 'stone');
+        // Two brass posts + crossbar
+        drawObliqueCylinder(c, wx - 16, wy, dropZ + 8, 3.5, 3, 36, {
+          bodyLight: '#f9d876', bodyMid: '#d4a02c', bodyDark: '#8f6514', topLight: '#ffea9f', topDark: '#c99322'
+        }, 'metal');
+        drawObliqueCylinder(c, wx + 16, wy, dropZ + 8, 3.5, 3, 36, {
+          bodyLight: '#f9d876', bodyMid: '#d4a02c', bodyDark: '#8f6514', topLight: '#ffea9f', topDark: '#c99322'
+        }, 'metal');
+        // Swinging Brass Bell
+        const swing = Math.sin(trig * Math.PI * 6) * trig * 10;
+        drawObliqueCylinder(c, wx + swing, wy, dropZ + 22, 13, 6, 19, {
+          bodyLight: '#fff0a6', bodyMid: '#f2be35', bodyDark: '#b37e10',
+          topLight: '#fff5bf', topDark: '#e0a922'
+        }, 'metal', -swing * 0.4);
+        // Sound wave rings when triggered
+        if (trig > 0.05) {
+          const bp = projectOblique(wx, wy, dropZ + 32);
+          c.save();
+          c.strokeStyle = `rgba(255, 217, 61, ${trig * 0.9})`;
+          c.lineWidth = 2.4 * s;
+          c.beginPath();
+          c.arc(bp.x, bp.y, (18 + (1 - trig) * 34) * s, 0, Math.PI * 2);
+          c.stroke();
+          c.restore();
+        }
+        break;
+      }
+
+      case 'pigeon_zipline': {
+        // Festive Park Pennant Pulley Post & Hanging Picnic Basket
+        drawObliqueCylinder(c, wx, wy, dropZ, 8, 6, 52, {
+          bodyLight: '#c98e52', bodyMid: '#96612d', bodyDark: '#67401a', topLight: '#dfab72', topDark: '#9e6934'
+        }, 'wood');
+        // Pennant flags fluttering
+        const pTop = projectOblique(wx, wy, dropZ + 48);
+        const pRight = projectOblique(wx + 42, wy + 8, dropZ + 42);
+        c.beginPath();
+        c.moveTo(pTop.x, pTop.y);
+        c.lineTo(pRight.x, pRight.y);
+        strokeContourPath(c, 2.0 * s);
+        ['#ff6b6b', '#ffd93d', '#4bcffa'].forEach((col, i) => {
+          const f = (i + 1) / 4;
+          const fx = pTop.x + (pRight.x - pTop.x) * f;
+          const fy = pTop.y + (pRight.y - pTop.y) * f;
+          c.fillStyle = col;
+          c.beginPath();
+          c.moveTo(fx - 4 * s, fy);
+          c.lineTo(fx + 4 * s, fy + 1 * s);
+          c.lineTo(fx + Math.sin(t * 5 + i) * 2 * s, fy + 11 * s);
+          c.closePath();
+          c.fill();
+          strokeContourPath(c, 1.1 * s);
+        });
+        // Picnic basket sliding slightly
+        drawObliqueBox(c, wx + trig * 16, wy + 8, dropZ + 20, 22, 16, 15, {
+          topLight: '#f3cb83', topDark: '#cc984a', frontLight: '#d9a455', frontDark: '#a5722e', sideLight: '#b37f38', sideDark: '#82571f'
+        }, 'wood');
+        break;
+      }
+
+      case 'watering_can': {
+        // Giant Copper Garden Watering Can that tilts and pours sparkling water!
+        const tilt = Math.sin(trig * Math.PI) * 14;
+        drawObliqueCylinder(c, wx, wy, dropZ + 4, 16, 14, 24, {
+          bodyLight: '#7ce5a2', bodyMid: '#3eb872', bodyDark: '#237a49',
+          topLight: '#a8f2c2', topDark: '#35a063'
+        }, 'metal', tilt);
+        // Spout
+        const sp0 = projectOblique(wx + 12 + tilt * 0.5, wy, dropZ + 18);
+        const sp1 = projectOblique(wx + 32 + tilt, wy + 4, dropZ + 28 - tilt * 0.7);
+        c.beginPath();
+        c.moveTo(sp0.x, sp0.y);
+        c.lineTo(sp1.x, sp1.y);
+        strokeContourPath(c, 6.2 * s, '#2e9e5e');
+        strokeContourPath(c, 1.6 * s, INK);
+        drawObliqueSphere(c, wx + 33 + tilt, wy + 4, dropZ + 28 - tilt * 0.7, 5.5, '#ffeaa7', '#f7b731', '#c78710', 'metal');
+        break;
+      }
+
+      case 'windmill': {
+        // Colorful Garden Pinwheel Windmill Blower
+        drawObliqueCylinder(c, wx, wy, dropZ, 12, 7, 46, {
+          bodyLight: '#f7f1e3', bodyMid: '#dfd5c0', bodyDark: '#b3a68e',
+          topLight: '#ff7675', topDark: '#c0392b'
+        }, 'wood');
+        const hub = projectOblique(wx - 4, wy + 6, dropZ + 40);
+        const spin = t * 2.2 + trig * 22;
+        const colors = ['#ff6b6b', '#ffd93d', '#4bcffa', '#58b368'];
+        c.save();
+        c.translate(hub.x, hub.y);
+        for (let i = 0; i < 4; i++) {
+          c.save();
+          c.rotate(spin + i * Math.PI * 0.5);
+          c.fillStyle = colors[i];
+          c.beginPath();
+          c.moveTo(0, 0);
+          c.lineTo(8 * s, -22 * s);
+          c.lineTo(-4 * s, -24 * s);
+          c.closePath();
+          c.fill();
+          strokeContourPath(c, 1.5 * s);
+          c.restore();
+        }
+        c.fillStyle = '#fff3b0';
+        c.beginPath();
+        c.arc(0, 0, 5.5 * s, 0, Math.PI * 2);
+        c.fill();
+        strokeContourPath(c, 1.5 * s);
+        c.restore();
+        break;
+      }
+
+      case 'melon_ramp': {
+        // Greengrocer's Wooden Oblique Ramp + Striped Watermelon
+        drawObliqueBox(c, wx, wy, dropZ, 54, 32, 16, {
+          topLight: '#e3b06b', topDark: '#ba813d', frontLight: '#c48b47', frontDark: '#915f27', sideLight: '#9c682e', sideDark: '#6e451b'
+        }, 'wood');
+        drawObliqueBox(c, wx + 14, wy, dropZ + 16, 24, 30, 14, {
+          topLight: '#e8b976', topDark: '#c28c47', frontLight: '#c9924e', frontDark: '#96642b', sideLight: '#a16d33', sideDark: '#734a1d'
+        }, 'wood');
+        if (trig < 0.25) {
+          drawObliqueSphere(c, wx + 12, wy, dropZ + 40, 12.5, '#7bed9f', '#2ed573', '#1e7e34', 'melon', t * 0.4);
+        }
+        break;
+      }
+
+      case 'fountain_valve': {
+        // Bright Brass Pressure Wheel mounted beside Central Fountain
+        drawObliqueCylinder(c, wx + 48, wy + 22, dropZ, 6, 5, 24, {
+          bodyLight: '#ffe082', bodyMid: '#e6a825', bodyDark: '#9c6b0e',
+          topLight: '#fff0b3', topDark: '#d99a1c'
+        }, 'metal');
+        const vp = projectOblique(wx + 48, wy + 22, dropZ + 28);
+        const spin = t * 0.7 + trig * 18;
+        c.save();
+        c.translate(vp.x, vp.y);
+        c.rotate(spin);
+        c.strokeStyle = '#e74c3c';
+        c.lineWidth = 4.2 * s;
+        c.beginPath();
+        c.arc(0, 0, 13 * s, 0, Math.PI * 2);
+        c.stroke();
+        for (let i = 0; i < 4; i++) {
+          const a = i * Math.PI * 0.5;
+          c.beginPath();
+          c.moveTo(0, 0);
+          c.lineTo(Math.cos(a) * 13 * s, Math.sin(a) * 13 * s);
+          c.stroke();
+        }
+        c.beginPath();
+        c.arc(0, 0, 13 * s, 0, Math.PI * 2);
+        strokeContourPath(c, 1.5 * s);
+        c.restore();
+        break;
+      }
+
+      case 'umbrella_catapult': {
+        // Striped Beach Umbrella that flips inside-out on trigger!
+        drawObliqueCylinder(c, wx, wy, dropZ, 12, 10, 6, {
+          bodyLight: '#dfe6e9', bodyMid: '#b2bec3', bodyDark: '#636e72', topLight: '#f1f5f7', topDark: '#95a5a6'
+        }, 'stone');
+        const uBot = projectOblique(wx, wy, dropZ + 6);
+        const uTop = projectOblique(wx, wy, dropZ + 44 + trig * 8);
+        c.beginPath();
+        c.moveTo(uBot.x, uBot.y);
+        c.lineTo(uTop.x, uTop.y);
+        strokeContourPath(c, 3.8 * s, '#c88c4b');
+
+        const flip = Math.sin(trig * Math.PI);
+        const r = 30 * s;
+        c.save();
+        c.translate(uTop.x, uTop.y);
+        // Alternating colorful umbrella segments
+        const uCols = ['#ff6b6b', '#fff9e6', '#4bcffa', '#fff9e6', '#ffd93d', '#fff9e6'];
+        for (let i = 0; i < 6; i++) {
+          const a0 = (i / 6) * Math.PI * 2;
+          const a1 = ((i + 1) / 6) * Math.PI * 2;
+          c.fillStyle = uCols[i];
+          c.beginPath();
+          c.moveTo(0, -flip * 16 * s);
+          c.ellipse(0, flip * 6 * s, r, r * 0.58, 0, a0, a1);
+          c.closePath();
+          c.fill();
+          strokeContourPath(c, 1.3 * s);
+        }
+        c.restore();
+        break;
+      }
+
+      case 'splash_bin_rig': {
+        // Pergola Wooden Frame holding the Tipping Water Bucket + Metal Trash Bin aimed right at the Old Man!
+        drawObliqueCylinder(c, wx - 18, wy, dropZ, 6, 5, 52, {
+          bodyLight: '#c98e52', bodyMid: '#96612d', bodyDark: '#67401a', topLight: '#dfab72', topDark: '#9e6934'
+        }, 'wood');
+        drawObliqueCylinder(c, wx + 18, wy, dropZ, 6, 5, 52, {
+          bodyLight: '#c98e52', bodyMid: '#96612d', bodyDark: '#67401a', topLight: '#dfab72', topDark: '#9e6934'
+        }, 'wood');
+        drawObliqueBox(c, wx, wy, dropZ + 48, 52, 16, 7, {
+          topLight: '#deb178', topDark: '#b37a3e', frontLight: '#be8346', frontDark: '#8c5a28', sideLight: '#94612e', sideDark: '#69411b'
+        }, 'wood');
+
+        const tip = Math.sin(trig * Math.PI) * 16;
+        // Blue Water Bucket
+        drawObliqueCylinder(c, wx - 11, wy, dropZ + 55, 11, 13, 17, {
+          bodyLight: '#7ce5fa', bodyMid: '#37a9dc', bodyDark: '#1e6e96',
+          topLight: '#baf4ff', topDark: '#48c2f0'
+        }, 'metal', tip);
+        // Metal Trash Bin poised to flip
+        drawObliqueCylinder(c, wx + 13, wy, dropZ + 55, 11, 13, 20, {
+          bodyLight: '#8cbcff', bodyMid: '#4f86d9', bodyDark: '#2e5899',
+          topLight: '#c2dbff', topDark: '#699be6'
+        }, 'metal', tip * 1.2);
+        break;
+      }
+    }
+
+    // Golden stars for Encore upgrades
+    if (node.upgradeStars > 0) {
+      const sp = projectOblique(wx, wy, dropZ + 66);
+      c.fillStyle = '#ffd93d';
+      c.beginPath();
+      c.arc(sp.x, sp.y, 6 * s, 0, Math.PI * 2);
+      c.fill();
+      strokeContourPath(c, 1.3 * s);
+    }
+
+    c.restore();
+  }
+
+  // =========================================================================
+  // 16. DIEGETIC PLACEMENT RING, OBLIQUE TRAJECTORY ARROWS & DRAG RIBBON
+  // =========================================================================
+  function drawPlacementGuidance(c, t) {
+    // Draw subtle dotted oblique links between ALREADY placed nodes
+    for (let i = 0; i < state.placedCount; i++) {
+      const nA = i === 0 ? { wx: OLD_MAN_POS.wx - 24, wy: OLD_MAN_POS.wy + 12 } : state.nodes[i - 1];
+      const nB = state.nodes[i];
+      drawObliqueCurvedLink(c, nA.wx, nA.wy, nB.wx, nB.wy, 'rgba(255, 250, 224, 0.55)', 2.4, t, false);
+    }
+
+    // If stage has a next unplaced node, draw unmistakable visual affordance!
+    if (!state.encoreMode && state.placedCount < state.nodes.length && state.stageClearTimer <= 0) {
+      const nextNode = state.nodes[state.placedCount];
+      const prevPos = state.placedCount === 0
+        ? { wx: OLD_MAN_POS.wx - 24, wy: OLD_MAN_POS.wy + 12 }
+        : state.nodes[state.placedCount - 1];
+
+      // Curved golden oblique arrow from previous node -> next slot
+      drawObliqueCurvedLink(c, prevPos.wx, prevPos.wy, nextNode.wx, nextNode.wy, '#ffe066', 3.6, t, true);
+
+      // Pulsing golden oblique target ring on grass
+      const gp = projectOblique(nextNode.wx, nextNode.wy, 1);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 4.5);
+      const rOuter = (36 + pulse * 8) * gp.s;
+
+      c.save();
+      // Expanding soft ripple ring
+      const rip = (t * 0.9) % 1;
+      c.strokeStyle = `rgba(255, 232, 110, ${(1 - rip) * 0.72})`;
+      c.lineWidth = 2.6 * gp.s;
+      c.beginPath();
+      c.ellipse(gp.x, gp.y, (28 + rip * 36) * gp.s, (18 + rip * 22) * gp.s, 0, 0, Math.PI * 2);
+      c.stroke();
+
+      // Main warm golden glowing landing target
+      c.fillStyle = `rgba(255, 234, 115, ${0.22 + pulse * 0.16})`;
+      c.beginPath();
+      c.ellipse(gp.x, gp.y, rOuter, rOuter * 0.6, 0, 0, Math.PI * 2);
+      c.fill();
+
+      c.strokeStyle = '#fff5b8';
+      c.lineWidth = 3.2 * gp.s;
+      c.setLineDash([8 * gp.s, 6 * gp.s]);
+      c.lineDashOffset = -t * 28 * gp.s;
+      c.beginPath();
+      c.ellipse(gp.x, gp.y, rOuter, rOuter * 0.6, 0, 0, Math.PI * 2);
+      c.stroke();
+      c.setLineDash([]);
+
+      // Bouncing translucent ghost preview + plus badge floating in oblique 3D
+      const hoverZ = 24 + Math.sin(t * 4.5) * 9;
+      const hp = projectOblique(nextNode.wx, nextNode.wy, hoverZ);
+      c.fillStyle = 'rgba(255, 248, 220, 0.92)';
+      c.beginPath();
+      c.arc(hp.x, hp.y, 16 * hp.s, 0, Math.PI * 2);
+      c.fill();
+      strokeContourPath(c, 2.2 * hp.s);
+      // Bold "+" symbol inside floating coin
+      c.strokeStyle = '#e67e22';
+      c.lineWidth = 3.4 * hp.s;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(hp.x - 7 * hp.s, hp.y);
+      c.lineTo(hp.x + 7 * hp.s, hp.y);
+      c.moveTo(hp.x, hp.y - 7 * hp.s);
+      c.lineTo(hp.x, hp.y + 7 * hp.s);
+      c.stroke();
+      c.restore();
+
+      // If final node is next, also show the dramatic final arrow aiming straight onto the Old Man!
+      if (state.placedCount === state.nodes.length - 1) {
+        drawObliqueCurvedLink(c, nextNode.wx, nextNode.wy, OLD_MAN_POS.wx, OLD_MAN_POS.wy - 8, '#ff7675', 3.4, t * 1.4, true);
+      }
+
+      // Live oblique aiming ribbon when dragging finger/mouse
+      if (state.pointer.down && state.pointer.dragged) {
+        drawObliqueCurvedLink(c, state.pointer.wx, state.pointer.wy, nextNode.wx, nextNode.wy, '#ffffff', 3.2, t * 1.8, true);
+      }
+    }
+  }
+
+  function drawObliqueCurvedLink(c, x1, y1, x2, y2, color, width, t, showArrow) {
+    const p1 = projectOblique(x1, y1, 16);
+    const p2 = projectOblique(x2, y2, 16);
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    const pMid = projectOblique((x1 + x2) * 0.5, (y1 + y2) * 0.5, 34 + Math.min(72, dist * 0.24));
+
+    c.save();
+    c.strokeStyle = 'rgba(43, 34, 28, 0.35)';
+    c.lineWidth = (width + 2.4) * p1.s;
+    c.lineCap = 'round';
+    c.setLineDash([9 * p1.s, 9 * p1.s]);
+    c.lineDashOffset = -t * 42 * p1.s;
+    c.beginPath();
+    c.moveTo(p1.x, p1.y);
+    c.quadraticCurveTo(pMid.x, pMid.y, p2.x, p2.y);
+    c.stroke();
+
+    c.strokeStyle = color;
+    c.lineWidth = width * p1.s;
+    c.stroke();
+    c.setLineDash([]);
+
+    if (showArrow) {
+      const ang = Math.atan2(p2.y - pMid.y, p2.x - pMid.x);
+      const sz = 9 * p2.s;
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(p2.x, p2.y);
+      c.lineTo(p2.x - Math.cos(ang - 0.5) * sz, p2.y - Math.sin(ang - 0.5) * sz);
+      c.lineTo(p2.x - Math.cos(ang + 0.5) * sz, p2.y - Math.sin(ang + 0.5) * sz);
+      c.closePath();
+      c.fill();
+      strokeContourPath(c, 1.4 * p2.s);
+    }
+    c.restore();
+  }
+
+  // =========================================================================
+  // 17. DYNAMIC PROJECTILES, AMBIENT PIGEONS, PARTICLES & COMIC BUBBLES
+  // =========================================================================
+  function drawProjectile(c, pr) {
+    const p = projectOblique(pr.wx, pr.wy, pr.wz);
+    const s = p.s;
+
+    switch (pr.kind) {
+      case 'can': {
+        // Crumpled red soda can tumbling in oblique 3D
+        const sh = projectShadow(pr.wx, pr.wy, pr.wz);
+        c.fillStyle = 'rgba(30, 44, 24, 0.24)';
+        c.beginPath();
+        c.ellipse(sh.x, sh.y, 7 * s, 4 * s, 0, 0, Math.PI * 2);
+        c.fill();
+
+        c.save();
+        c.translate(p.x, p.y);
+        c.rotate(pr.rot);
+        c.fillStyle = '#e74c3c';
+        traceRoundedRect(c, -5 * s, -7.5 * s, 10 * s, 15 * s, 2.5 * s);
+        c.fill();
+        c.fillStyle = '#ecf0f1';
+        c.fillRect(-5 * s, -2 * s, 10 * s, 4 * s);
+        traceRoundedRect(c, -5 * s, -7.5 * s, 10 * s, 15 * s, 2.5 * s);
+        strokeContourPath(c, 1.5 * s);
+        c.restore();
+        break;
+      }
+      case 'cat_leap':
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 11, '#ffbe76', '#f0932b', '#b86414', 'gloss');
+        break;
+      case 'loaf':
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 11, '#f8dc99', '#de9b43', '#a3611d', 'loaf', pr.rot);
+        break;
+      case 'beach_ball':
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 12.5, '#ffffff', '#ffd93d', '#e74c3c', 'beachball', pr.rot);
+        break;
+      case 'melon':
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 13, '#7bed9f', '#2ed573', '#1e7e34', 'melon', pr.rot);
+        break;
+      case 'water_jet': {
+        // Continuous shimmering oblique water ribbon behind the moving head!
+        c.save();
+        const steps = 10;
+        c.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const bt = Math.max(0, pr.t - i * 0.032);
+          const bx = pr.fromX + (pr.toX - pr.fromX) * bt;
+          const by = pr.fromY + (pr.toY - pr.fromY) * bt;
+          const bz = pr.fromZ + (pr.toZ - pr.fromZ) * bt + Math.sin(bt * Math.PI) * pr.arcHeight;
+          const bp = projectOblique(bx, by, bz);
+          if (i === 0) c.moveTo(bp.x, bp.y); else c.lineTo(bp.x, bp.y);
+        }
+        c.strokeStyle = '#3dc1f5';
+        c.lineWidth = 10.5 * s;
+        c.lineCap = 'round';
+        c.stroke();
+        c.strokeStyle = '#d8f8ff';
+        c.lineWidth = 4.5 * s;
+        c.stroke();
+        c.restore();
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 8.5, '#ffffff', '#67e0ff', '#2596be', 'gloss');
+        break;
+      }
+      case 'trash_bin': {
+        // Flying overturned metal trash bin flipping onto the old man's hat!
+        const sh = projectShadow(pr.wx, pr.wy, pr.wz);
+        c.fillStyle = 'rgba(30, 44, 24, 0.25)';
+        c.beginPath();
+        c.ellipse(sh.x, sh.y, 14 * s, 8 * s, 0, 0, Math.PI * 2);
+        c.fill();
+        c.save();
+        c.translate(p.x, p.y);
+        c.rotate(pr.rot);
+        const bg = c.createLinearGradient(-12 * s, 0, 12 * s, 0);
+        bg.addColorStop(0, '#85b8ff');
+        bg.addColorStop(0.55, '#4f86d9');
+        bg.addColorStop(1, '#2c5494');
+        c.fillStyle = bg;
+        c.beginPath();
+        c.moveTo(-13 * s, -11 * s);
+        c.lineTo(13 * s, -11 * s);
+        c.lineTo(10 * s, 12 * s);
+        c.lineTo(-10 * s, 12 * s);
+        c.closePath();
+        c.fill();
+        drawMetalTextureDetail(c, 0, 0, 11 * s, 10 * s, s);
+        strokeContourPath(c, 1.8 * s);
+        c.restore();
+        break;
+      }
+      case 'duck_wave':
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 10, '#fff5a5', '#ffd43b', '#d99116', 'gloss');
+        break;
+      case 'pigeon_burst':
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 9.5, '#f5f6fa', '#dcdde1', '#7f8fa6', 'gloss');
+        break;
+      case 'acorn':
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 8.5, '#ffe899', '#e5a92b', '#8d5812', 'gloss');
+        break;
+      case 'basket':
+        drawObliqueBox(c, pr.wx, pr.wy, pr.wz, 18, 14, 12, {
+          topLight: '#f3cb83', topDark: '#cc984a', frontLight: '#d9a455', frontDark: '#a5722e', sideLight: '#b37f38', sideDark: '#82571f'
+        }, 'wood');
+        break;
+      default:
+        drawObliqueSphere(c, pr.wx, pr.wy, pr.wz, 9.5, '#fff3b0', '#ff9f43', '#d35400', 'gloss');
+    }
+  }
+
+  function drawAmbientPigeon(c, pg, t) {
+    const hop = pg.flying > 0 ? 0 : Math.abs(Math.sin(t * 4 + pg.hopPhase)) * 3.5;
+    const p = projectOblique(pg.wx, pg.wy, pg.wz + hop);
+    const sh = projectShadow(pg.wx, pg.wy, pg.wz + hop);
+    const s = p.s;
+
+    c.save();
+    c.fillStyle = 'rgba(28, 42, 24, 0.2)';
+    c.beginPath();
+    c.ellipse(sh.x, sh.y, 7.5 * s, 4 * s, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Pigeon body (shaded gray-blue + wing line + ink contour)
+    const g = c.createRadialGradient(p.x - 2 * s, p.y - 3 * s, 1 * s, p.x, p.y, 9 * s);
+    g.addColorStop(0, '#f1f2f6');
+    g.addColorStop(0.65, '#a4b0be');
+    g.addColorStop(1, '#57606f');
+    c.fillStyle = g;
+    c.beginPath();
+    c.ellipse(p.x, p.y, 7.5 * s, 5.2 * s, 0, 0, Math.PI * 2);
+    c.fill();
+    strokeContourPath(c, 1.3 * s);
+
+    // Flapping wings if startled
+    if (pg.flying > 0) {
+      const flap = Math.sin(t * 32 + pg.hopPhase) * 8 * s;
+      c.fillStyle = '#dfe4ea';
+      c.beginPath();
+      c.moveTo(p.x, p.y - 2 * s);
+      c.lineTo(p.x - 11 * s, p.y - 6 * s + flap);
+      c.lineTo(p.x - 4 * s, p.y + 2 * s);
+      c.moveTo(p.x, p.y - 2 * s);
+      c.lineTo(p.x + 11 * s, p.y - 6 * s + flap);
+      c.lineTo(p.x + 4 * s, p.y + 2 * s);
+      c.fill();
+      strokeContourPath(c, 1.15 * s);
+    }
+
+    // Head + tiny orange beak
+    c.beginPath();
+    c.arc(p.x + 5.2 * s, p.y - 4.2 * s, 3.8 * s, 0, Math.PI * 2);
+    c.fillStyle = '#ced6e0';
+    c.fill();
+    strokeContourPath(c, 1.2 * s);
+    c.fillStyle = '#ffa502';
+    c.beginPath();
+    c.arc(p.x + 9.0 * s, p.y - 3.8 * s, 1.6 * s, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawParticles(c) {
+    for (const pt of state.particles) {
+      const p = projectOblique(pt.wx, pt.wy, pt.wz);
+      const alpha = Math.max(0, 1 - pt.age / pt.life);
+      const sz = pt.size * p.s * (pt.kind === 'flour' ? 1 + pt.age * 0.8 : 1 - pt.age * 0.35);
+
+      c.save();
+      c.globalAlpha = alpha;
+      c.translate(p.x, p.y);
+      c.rotate(pt.rot);
+      c.fillStyle = pt.color;
+      if (pt.kind === 'confetti') {
+        c.fillRect(-sz, -sz * 0.55, sz * 2, sz * 1.1);
+        c.strokeStyle = INK;
+        c.lineWidth = 0.9 * p.s;
+        c.strokeRect(-sz, -sz * 0.55, sz * 2, sz * 1.1);
+      } else if (pt.kind === 'feather') {
+        c.beginPath();
+        c.ellipse(0, 0, sz * 1.6, sz * 0.65, 0, 0, Math.PI * 2);
+        c.fill();
+        strokeContourPath(c, 0.9 * p.s);
+      } else {
+        c.beginPath();
+        c.arc(0, 0, Math.max(1.2, sz), 0, Math.PI * 2);
+        c.fill();
+        if (pt.kind === 'water' || pt.kind === 'paint') {
+          strokeContourPath(c, 0.9 * p.s, 'rgba(43, 34, 28, 0.45)');
+        }
+      }
+      c.restore();
+    }
+  }
+
+  function drawComicBubbles(c) {
+    for (const cb of state.comicBubbles) {
+      const prog = cb.age / cb.life;
+      const pop = prog < 0.2 ? prog / 0.2 : 1;
+      const fade = prog > 0.72 ? (1 - prog) / 0.28 : 1;
+      const p = projectOblique(cb.wx, cb.wy, cb.wz + prog * 28);
+      const s = p.s * (0.65 + 0.45 * pop);
+
+      c.save();
+      c.globalAlpha = Math.max(0, fade);
+      c.translate(p.x, p.y);
+
+      if (cb.iconType === 'no_touch') {
+        // Pure visual No-Touch prohibition icon (red circle + crossed hand silhouette)
+        c.fillStyle = '#fff5f5';
+        c.beginPath();
+        c.arc(0, 0, 22 * s, 0, Math.PI * 2);
+        c.fill();
+        // Palm / fingers silhouette
+        c.fillStyle = '#2c231d';
+        traceRoundedRect(c, -7 * s, -4 * s, 14 * s, 12 * s, 4 * s);
+        c.fill();
+        for (let f = -1.5; f <= 1.5; f += 1) {
+          traceRoundedRect(c, f * 3.8 * s - 1.5 * s, -12 * s, 3 * s, 10 * s, 1.5 * s);
+          c.fill();
+        }
+        // Bold red prohibition ring + diagonal slash
+        c.strokeStyle = '#eb4d4b';
+        c.lineWidth = 4.4 * s;
+        c.beginPath();
+        c.arc(0, 0, 22 * s, 0, Math.PI * 2);
+        c.moveTo(-15 * s, -15 * s);
+        c.lineTo(15 * s, 15 * s);
+        c.stroke();
+        c.beginPath();
+        c.arc(0, 0, 24 * s, 0, Math.PI * 2);
+        strokeContourPath(c, 1.5 * s);
+      } else {
+        // Cheerful comic speech starburst bubble
+        c.fillStyle = '#fffdf5';
+        c.beginPath();
+        c.arc(0, 0, 16 * s, 0, Math.PI * 2);
+        c.fill();
+        strokeContourPath(c, 1.9 * s);
+
+        if (cb.iconType === 'shock' || cb.iconType === 'bang') {
+          c.fillStyle = '#eb4d4b';
+          traceRoundedRect(c, -2.4 * s, -9.5 * s, 4.8 * s, 11 * s, 2 * s);
+          c.fill();
+          c.beginPath();
+          c.arc(0, 6.2 * s, 2.7 * s, 0, Math.PI * 2);
+          c.fill();
+        } else if (cb.iconType === 'splash') {
+          c.fillStyle = '#4bcffa';
+          c.beginPath();
+          c.moveTo(0, -10 * s);
+          c.quadraticCurveTo(8 * s, 1 * s, 0, 9 * s);
+          c.quadraticCurveTo(-8 * s, 1 * s, 0, -10 * s);
+          c.fill();
+          strokeContourPath(c, 1.2 * s);
+        } else if (cb.iconType === 'music') {
+          c.fillStyle = '#f7b731';
+          c.strokeStyle = INK;
+          c.lineWidth = 1.6 * s;
+          c.beginPath();
+          c.arc(-3 * s, 5 * s, 4 * s, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+          c.beginPath();
+          c.moveTo(1 * s, 5 * s);
+          c.lineTo(1 * s, -8 * s);
+          c.lineTo(8 * s, -6 * s);
+          c.stroke();
+        } else {
+          // Spiral boing star
+          c.strokeStyle = '#ff9f43';
+          c.lineWidth = 2.6 * s;
+          c.beginPath();
+          c.arc(0, 0, 7 * s, 0, Math.PI * 1.65);
+          c.stroke();
+        }
+      }
+      c.restore();
+    }
+  }
+
+  // =========================================================================
+  // 18. SIMULATION UPDATE LOOP (WORLD STAYS ALIVE EVEN WITH ZERO INPUT)
+  // =========================================================================
+  function update(dt) {
+    state.time += dt;
+
+    // Gentle drifting cloud shadows across park
+    for (const cl of state.clouds) {
+      cl.wx += cl.speed * dt;
+      if (cl.wx > WORLD_W + 180) cl.wx = -180;
+    }
+
+    // Ducks gently swimming in circles
+    for (const dk of state.ducks) {
+      dk.angle += dk.speed * dt;
+      if (dk.jump > 0) dk.jump = Math.max(0, dk.jump - dt * 2.2);
+    }
+
+    // Ambient pigeons fluttering / returning to peck
+    for (const pg of state.ambientPigeons) {
+      if (pg.flying > 0) {
+        pg.flying = Math.max(0, pg.flying - dt);
+        pg.wz = Math.max(0, pg.wz + pg.vz * dt);
+        pg.vz -= 240 * dt;
+        pg.wx += Math.cos(state.time * 4 + pg.hopPhase) * 32 * dt;
+        pg.wy += Math.sin(state.time * 3 + pg.hopPhase) * 22 * dt;
+        if (pg.wz <= 0 && pg.flying < 0.3) {
+          pg.wz = 0;
+          pg.vz = 0;
+        }
+      } else {
+        pg.wz = Math.max(0, pg.wz - 60 * dt);
+        pg.wx += (pg.homeX - pg.wx) * Math.min(1, dt * 1.6);
+        pg.wy += (pg.homeY - pg.wy) * Math.min(1, dt * 1.6);
+      }
+    }
+
+    // Continuous sparkling droplets from central fountain
+    state.ambientFountainSprayTimer -= dt;
+    if (state.ambientFountainSprayTimer <= 0) {
+      state.ambientFountainSprayTimer = 0.24;
+      spawnParticles(FOUNTAIN_POS.wx, FOUNTAIN_POS.wy, 70, 1, 'water');
+    }
+
+    // Grumpy Old Man autonomous littering (keeps world alive even hands-off!)
+    const om = state.oldMan;
+    om.armThrowAnim = Math.max(0, om.armThrowAnim - dt * 2.4);
+    om.shockAnim = Math.max(0, om.shockAnim - dt * 1.1);
+    om.noTouchAnim = Math.max(0, om.noTouchAnim - dt * 1.2);
+    om.newspaperShake = Math.max(0, om.newspaperShake - dt * 1.4);
+
+    // Damped spring physics for his wobbling oblique trash-bin hat stack
+    const kSpring = 28;
+    const damp = 4.2;
+    const accel = -kSpring * om.hatWobble - damp * om.hatWobbleVel;
+    om.hatWobbleVel += accel * dt;
+    om.hatWobble += om.hatWobbleVel * dt;
+
+    for (const item of state.binStack) {
+      item.dropBounce = Math.max(0, item.dropBounce - dt * 2.6);
+    }
+
+    om.litterTimer -= dt;
+    if (om.litterTimer <= 0 && !state.fullRunActive && state.stageClearTimer <= 0) {
+      om.litterTimer = 4.8;
+      if (state.placedCount > 0 && state.placedCount < state.nodes.length) {
+        // Ambient playful nudge along placed nodes (doesn't advance stage prematurely, keeps Rube Goldberg alive!)
+        fireOldManLitter(0, false);
+      } else if (state.placedCount === 0) {
+        // Tosses a can onto the grass right next to Node 0's golden target ring!
+        fireOldManLitter(-1, false);
+      }
+    }
+
+    // Stage transition countdown
+    if (state.stageClearTimer > 0) {
+      state.stageClearTimer -= dt;
+      if (state.stageClearTimer <= 0) {
+        advanceToNextStage();
+      }
+    }
+
+    // Update contraption animations
+    for (const n of state.nodes) {
+      if (n.dropAnim > 0) n.dropAnim = Math.max(0, n.dropAnim - dt * 3.6);
+      if (n.triggerAnim > 0) n.triggerAnim = Math.max(0, n.triggerAnim - dt * 1.65);
+      if (n.pulse > 0) n.pulse = Math.max(0, n.pulse - dt * 1.9);
+    }
+
+    // Update 3D oblique projectiles
+    for (let i = state.projectiles.length - 1; i >= 0; i--) {
+      const pr = state.projectiles[i];
+      pr.t += dt / pr.duration;
+      const clampedT = Math.min(1, pr.t);
+      pr.wx = pr.fromX + (pr.toX - pr.fromX) * clampedT;
+      pr.wy = pr.fromY + (pr.toY - pr.fromY) * clampedT;
+      pr.wz = pr.fromZ + (pr.toZ - pr.fromZ) * clampedT + Math.sin(clampedT * Math.PI) * pr.arcHeight;
+      pr.rot += dt * 11;
+      pr.trailTimer -= dt;
+      if (pr.trailTimer <= 0) {
+        pr.trailTimer = 0.045;
+        spawnParticles(pr.wx, pr.wy, pr.wz, 1, pr.kind === 'water_jet' ? 'water' : 'spark');
+      }
+      if (pr.t >= 1) {
+        state.projectiles.splice(i, 1);
+        if (pr.onArrive) pr.onArrive();
+      }
+    }
+
+    // Update 3D particles with gravity
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.age += dt;
+      if (pt.age >= pt.life) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      pt.wx += pt.vx * dt;
+      pt.wy += pt.vy * dt;
+      pt.wz += pt.vz * dt;
+      pt.vz -= (pt.kind === 'confetti' || pt.kind === 'feather' ? 140 : 420) * dt;
+      if (pt.wz < 0) {
+        pt.wz = 0;
+        pt.vz *= -0.3;
+        pt.vx *= 0.65;
+        pt.vy *= 0.65;
+      }
+      pt.rot += pt.vrot * dt;
+    }
+
+    // Update comic icon bubbles
+    for (let i = state.comicBubbles.length - 1; i >= 0; i--) {
+      const cb = state.comicBubbles[i];
+      cb.age += dt;
+      if (cb.age >= cb.life) state.comicBubbles.splice(i, 1);
+    }
+  }
+
+  // =========================================================================
+  // 19. MAIN RENDER LOOP (SUPERSAMPLED 2x + OBLIQUE DEPTH SORTING)
+  // =========================================================================
+  function render() {
+    ctx.save();
+    ctx.setTransform(SUPERSAMPLE_SCALE, 0, 0, SUPERSAMPLE_SCALE, 0, 0);
+
+    // 1. Blit pre-rendered 2x supersampled lush static park ground
+    ctx.drawImage(groundCacheCanvas, 0, 0, view.cssW, view.cssH);
+
+    // 2. Dynamic Duck Pond water & swimming ducks (ground layer)
+    drawDuckPond(ctx, state.time);
+
+    // 3. Soft drifting oblique cloud shadows across lawn
+    ctx.save();
+    for (const cl of state.clouds) {
+      const cp = projectOblique(cl.wx, cl.wy, 0);
+      ctx.fillStyle = 'rgba(26, 54, 30, 0.075)';
+      ctx.beginPath();
+      ctx.ellipse(cp.x, cp.y, cl.r * cp.s, cl.r * 0.56 * cp.s, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4. Diegetic oblique placement rings & curved dotted trajectory previews
+    drawPlacementGuidance(ctx, state.time);
+
+    // 5. Painter's Algorithm Depth-Sorted 3D Oblique World Objects
+    const renderList = [];
+
+    // Park trees
+    for (const tr of PARK_TREES) {
+      renderList.push({ depth: tr.wy, draw: () => drawParkTree(ctx, tr, state.time) });
+    }
+    // Park bushes
+    for (const bs of PARK_BUSHES) {
+      renderList.push({ depth: bs.wy, draw: () => drawParkBush(ctx, bs, state.time) });
+    }
+    // Park lamp posts
+    for (const lp of PARK_LAMPS) {
+      renderList.push({ depth: lp.wy, draw: () => drawParkLamp(ctx, lp) });
+    }
+    // Central 3-tier stone fountain (surges extra high when fountain_valve node triggers!)
+    const fountainNode = state.nodes.find((n) => n.kind === 'fountain_valve');
+    const fountainSurge = fountainNode ? fountainNode.triggerAnim : 0;
+    renderList.push({
+      depth: FOUNTAIN_POS.wy,
+      draw: () => drawCentralFountain(ctx, state.time, fountainSurge)
+    });
+
+    // Ambient pecking/fluttering pigeons
+    for (const pg of state.ambientPigeons) {
+      renderList.push({ depth: pg.wy + 1, draw: () => drawAmbientPigeon(ctx, pg, state.time) });
+    }
+
+    // Placed Rube Goldberg contraptions
+    for (const n of state.nodes) {
+      if (!n.placed) continue;
+      renderList.push({ depth: n.wy + 2, draw: () => drawNodeObject(ctx, n, state.time) });
+    }
+
+    // Grumpy Old Man + his Bench + Accumulating Water Puddle & Hat Trash-Bin Stack
+    renderList.push({
+      depth: OLD_MAN_POS.wy + 4,
+      draw: () => drawOldMan(ctx, state.time)
+    });
+
+    // Flying 3D oblique projectiles (sorted slightly above ground depth at their wy)
+    for (const pr of state.projectiles) {
+      renderList.push({ depth: pr.wy + 18 + pr.wz * 0.15, draw: () => drawProjectile(ctx, pr) });
+    }
+
+    sortByObliqueDepth(renderList);
+    for (const item of renderList) {
+      item.draw();
+    }
+
+    // 6. Airborne particles & pure-visual comic reaction bubbles
+    drawParticles(ctx);
+    drawComicBubbles(ctx);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 20. RESIZE & ANIMATION BOOTSTRAP
+  // =========================================================================
+  function resizeCanvas() {
+    view.cssW = window.innerWidth;
+    view.cssH = window.innerHeight;
+    canvas.width = Math.max(1, Math.round(view.cssW * SUPERSAMPLE_SCALE));
+    canvas.height = Math.max(1, Math.round(view.cssH * SUPERSAMPLE_SCALE));
+    computeViewportTransform();
+    renderStaticParkGround();
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+
+  let lastTs = performance.now();
+  function frame(ts) {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  resizeCanvas();
+  loadStage(0, false);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
