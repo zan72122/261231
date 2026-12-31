@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>master - A</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #E8F3FA;
+    touch-action: none;
+    font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Yu Gothic", sans-serif;
+  }
+  #stage-wrap {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #E3F0F9;
+  }
+  canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+  }
+  #hud {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(255, 250, 242, 0.88);
+    box-shadow: 0 6px 20px rgba(95, 75, 55, 0.12);
+    z-index: 10;
+  }
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+    border: none;
+    border-radius: 50%;
+    background: #FFE5EE;
+    color: #D9487D;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .icon-btn:hover {
+    background: #FFD4E4;
+    transform: scale(1.06);
+  }
+  .icon-btn:active {
+    transform: scale(0.94);
+  }
+  .icon-btn.muted {
+    background: #EDE7DF;
+    color: #9C8F82;
+  }
+  #scrub-track {
+    position: relative;
+    width: min(320px, 46vw);
+    height: 14px;
+    border-radius: 999px;
+    background: #E8DEC9;
+    cursor: pointer;
+    overflow: visible;
+  }
+  #scrub-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    border-radius: 999px;
+    background: #F4649A;
+    pointer-events: none;
+  }
+  #scrub-knob {
+    position: absolute;
+    top: 50%;
+    left: 0%;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #FF87B5;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 2px 6px rgba(180, 60, 105, 0.28);
+    pointer-events: none;
+  }
+  .beat-dot {
+    position: absolute;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.85);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <canvas id="scene"></canvas>
+  <div id="hud">
+    <button id="btn-play" class="icon-btn" type="button" aria-label="play-pause">
+      <svg id="svg-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+        <rect x="5" y="4" width="5" height="16" rx="2"></rect>
+        <rect x="14" y="4" width="5" height="16" rx="2"></rect>
+      </svg>
+      <svg id="svg-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="display:none">
+        <path d="M7 4.8C7 3.9 8 3.4 8.8 3.9L20.2 11.1C20.9 11.5 20.9 12.5 20.2 12.9L8.8 20.1C8 20.6 7 20.1 7 19.2V4.8Z"></path>
+      </svg>
+    </button>
+    <div id="scrub-track">
+      <div id="scrub-fill"></div>
+      <span class="beat-dot" style="left: 24.4%"></span>
+      <span class="beat-dot" style="left: 58.9%"></span>
+      <span class="beat-dot" style="left: 73.3%"></span>
+      <div id="scrub-knob"></div>
+    </div>
+    <button id="btn-replay" class="icon-btn" type="button" aria-label="replay">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 5V2.2C12 1.7 11.4 1.4 11 1.7L6.4 5.4C6 5.7 6 6.3 6.4 6.6L11 10.3C11.4 10.6 12 10.3 12 9.8V7C15.3 7 18 9.7 18 13C18 16.3 15.3 19 12 19C8.7 19 6 16.3 6 13C6 12.2 5.3 11.5 4.5 11.5C3.7 11.5 3 12.2 3 13C3 18 7 22 12 22C17 22 21 18 21 13C21 8 17 5 12 5Z"></path>
+      </svg>
+    </button>
+    <button id="btn-sound" class="icon-btn muted" type="button" aria-label="sound">
+      <svg id="svg-sound-off" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M4 9.5C3.4 9.5 3 9.9 3 10.5V13.5C3 14.1 3.4 14.5 4 14.5H7.2L11.8 18.4C12.5 19 13.5 18.5 13.5 17.6V6.4C13.5 5.5 12.5 5 11.8 5.6L7.2 9.5H4Z"></path>
+        <circle cx="18" cy="12" r="2.2"></circle>
+      </svg>
+      <svg id="svg-sound-on" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" style="display:none">
+        <path d="M4 9.5C3.4 9.5 3 9.9 3 10.5V13.5C3 14.1 3.4 14.5 4 14.5H7.2L11.8 18.4C12.5 19 13.5 18.5 13.5 17.6V6.4C13.5 5.5 12.5 5 11.8 5.6L7.2 9.5H4Z"></path>
+        <path d="M16.5 8.4C17.1 7.9 18 8 18.4 8.7C19.2 9.7 19.6 10.8 19.6 12C19.6 13.2 19.2 14.3 18.4 15.3C18 16 17.1 16.1 16.5 15.6C15.9 15.1 15.8 14.3 16.3 13.7C16.7 13.2 16.9 12.6 16.9 12C16.9 11.4 16.7 10.8 16.3 10.3C15.8 9.7 15.9 8.9 16.5 8.4Z"></path>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const LOGICAL_W = 1180;
+  const LOGICAL_H = 820;
+  const DURATION = 18.5;
+  const LOOP_PAUSE = 1.4;
+
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+
+  // 5 vivid flat candy colors (5-color palette, 4-slot sequence)
+  // Secret (kept hidden under crown shutter): [0 (Red), 2 (Yellow), 1 (Blue), 4 (Purple)]
+  const COLORS = [
+    { main: '#F04858', hi: '#FF8590', sh: '#C93040' }, // 0: Red
+    { main: '#2F94E6', hi: '#78C2FF', sh: '#1D72BC' }, // 1: Blue
+    { main: '#FFCA28', hi: '#FFE680', sh: '#DDA40C' }, // 2: Yellow
+    { main: '#3CC268', hi: '#82E3A0', sh: '#259A4B' }, // 3: Green
+    { main: '#9B63F2', hi: '#C6A3FF', sh: '#7742CC' }  // 4: Purple
+  ];
+
+  // Symmetric layout coordinates
+  const BOARD = { x: 105, y: 44, w: 690, h: 690, r: 38 };
+  const SECRET_Y = 108;
+  const ROW_START_Y = 202;
+  const ROW_STEP_Y = 86;
+  const NUM_ROWS = 5;
+  const SLOT_X0 = 236;
+  const SLOT_DX = 86;
+  const CHECK_X = 584;
+  const FEEDBACK_X = 656;
+  const PALETTE_Y = 668;
+  const PALETTE_DX = 88;
+  const PALETTE_X0 = 450 - 2 * PALETTE_DX; // Centered at x = 450 (board center)
+
+  // Audio synthesizer (wordless gentle celesta / wooden marimba pops)
+  let audioCtx = null;
+  let soundEnabled = false;
+  let firedCues = new Set();
+
+  function initAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playTone(freq, dur, type, gainVal) {
+    if (!soundEnabled || !audioCtx) return;
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(gainVal || 0.11, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    } catch (e) {
+      // Ignore WebAudio state restrictions
+    }
+  }
+
+  const CUES = [
+    { t: 1.55, fn: () => playTone(523.25, 0.16, 'sine', 0.10) },
+    { t: 2.15, fn: () => playTone(587.33, 0.16, 'sine', 0.10) },
+    { t: 2.75, fn: () => playTone(659.25, 0.16, 'sine', 0.10) },
+    { t: 3.35, fn: () => playTone(698.46, 0.16, 'sine', 0.10) },
+    { t: 4.15, fn: () => playTone(783.99, 0.22, 'triangle', 0.09) },
+    { t: 4.65, fn: () => playTone(880.00, 0.24, 'sine', 0.12) },
+    { t: 5.00, fn: () => playTone(659.25, 0.22, 'sine', 0.09) },
+    { t: 5.35, fn: () => playTone(659.25, 0.22, 'sine', 0.09) },
+    { t: 6.75, fn: () => playTone(740.00, 0.20, 'sine', 0.07) },
+    { t: 7.55, fn: () => playTone(523.25, 0.16, 'sine', 0.10) },
+    { t: 8.15, fn: () => playTone(659.25, 0.18, 'sine', 0.11) },
+    { t: 8.65, fn: () => playTone(783.99, 0.18, 'sine', 0.11) },
+    { t: 9.20, fn: () => playTone(698.46, 0.16, 'sine', 0.10) },
+    { t: 9.95, fn: () => playTone(880.00, 0.22, 'triangle', 0.09) },
+    { t: 10.50, fn: () => playTone(880.00, 0.24, 'sine', 0.12) },
+    { t: 10.85, fn: () => playTone(987.77, 0.24, 'sine', 0.12) },
+    { t: 11.20, fn: () => playTone(1046.50, 0.34, 'sine', 0.13) },
+    { t: 13.35, fn: () => playTone(523.25, 0.16, 'sine', 0.09) },
+    { t: 13.95, fn: () => playTone(659.25, 0.16, 'sine', 0.09) },
+    { t: 14.55, fn: () => playTone(783.99, 0.16, 'sine', 0.09) },
+    { t: 16.05, fn: () => playTone(987.77, 0.30, 'sine', 0.08) }
+  ];
+
+  function clamp01(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+  function prog(t, t0, dur) {
+    return clamp01((t - t0) / dur);
+  }
+  function easeOutCubic(x) {
+    return 1 - Math.pow(1 - x, 3);
+  }
+  function easeInOutCubic(x) {
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+  function easeOutBack(x) {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  }
+
+  function fillRoundRect(x, y, w, h, r, color) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillCircle(x, y, r, color) {
+    if (r <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillEllipse(x, y, rx, ry, rot, color) {
+    if (rx <= 0 || ry <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillCapsule(x1, y1, x2, y2, r, color) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    ctx.save();
+    ctx.translate(x1, y1);
+    ctx.rotate(ang);
+    fillRoundRect(-r, -r, len + r * 2, r * 2, r, color);
+    ctx.restore();
+  }
+
+  function fillRing(x, y, outerR, innerR, color) {
+    if (outerR <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, outerR, 0, Math.PI * 2, false);
+    ctx.arc(x, y, Math.max(0.1, innerR), 0, Math.PI * 2, true);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawColorBall(x, y, r, colorIdx, alpha, pulseScale) {
+    const c = COLORS[colorIdx];
+    const sc = pulseScale || 1;
+    const rad = r * sc;
+    ctx.save();
+    if (alpha !== undefined && alpha < 1) ctx.globalAlpha = alpha;
+    fillCircle(x, y + rad * 0.14, rad * 0.98, 'rgba(95, 65, 35, 0.17)');
+    fillCircle(x, y, rad, c.main);
+    fillEllipse(x - rad * 0.30, y - rad * 0.32, rad * 0.34, rad * 0.21, -0.55, c.hi);
+    fillCircle(x - rad * 0.46, y - rad * 0.12, rad * 0.09, c.hi);
+    ctx.restore();
+  }
+
+  function drawPegMark(x, y, r, kind, popScale) {
+    const sc = popScale === undefined ? 1 : popScale;
+    if (sc <= 0.01) return;
+    const rad = r * sc;
+    fillCircle(x, y + 2.2 * sc, rad, 'rgba(65, 45, 25, 0.24)');
+    if (kind === 'black') {
+      fillCircle(x, y, rad, '#222530');
+      fillEllipse(x - rad * 0.28, y - rad * 0.28, rad * 0.32, rad * 0.20, -0.5, '#52586E');
+    } else {
+      fillCircle(x, y, rad, '#EAE2D3');
+      fillCircle(x, y - rad * 0.07, rad * 0.93, '#FFFDF9');
+      fillEllipse(x - rad * 0.26, y - rad * 0.28, rad * 0.30, rad * 0.18, -0.5, '#FFFFFF');
+    }
+  }
+
+  function drawCheckButton(x, y, r, scale, pressed) {
+    if (scale <= 0.01) return;
+    const rad = r * scale * (pressed ? 0.90 : 1);
+    const yy = y + (pressed ? 2 : 0);
+    fillCircle(x, yy + 3 * scale, rad, 'rgba(40, 110, 60, 0.22)');
+    fillCircle(x, yy, rad, '#42C46B');
+    fillEllipse(x - rad * 0.25, yy - rad * 0.32, rad * 0.35, rad * 0.18, -0.4, '#80E49F');
+    const s = rad * 0.48;
+    fillCapsule(x - s * 0.72, yy + s * 0.05, x - s * 0.16, yy + s * 0.62, rad * 0.15, '#FFFFFF');
+    fillCapsule(x - s * 0.16, yy + s * 0.62, x + s * 0.82, yy - s * 0.48, rad * 0.15, '#FFFFFF');
+  }
+
+  function drawCrownIcon(cx, cy, s, color, gemColor) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(cx - s, cy + s * 0.55);
+    ctx.lineTo(cx - s * 0.85, cy - s * 0.35);
+    ctx.lineTo(cx - s * 0.35, cy + s * 0.12);
+    ctx.lineTo(cx, cy - s * 0.62);
+    ctx.lineTo(cx + s * 0.35, cy + s * 0.12);
+    ctx.lineTo(cx + s * 0.85, cy - s * 0.35);
+    ctx.lineTo(cx + s, cy + s * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    fillCircle(cx - s * 0.85, cy - s * 0.40, s * 0.15, color);
+    fillCircle(cx, cy - s * 0.68, s * 0.17, color);
+    fillCircle(cx + s * 0.85, cy - s * 0.40, s * 0.15, color);
+    if (gemColor) {
+      fillCircle(cx, cy + s * 0.18, s * 0.18, gemColor);
+    }
+  }
+
+  // Flat, outline-free chibi Princess (big head, dot eyes, pink dress)
+  function drawPrincess(x, y, scale, state) {
+    ctx.save();
+    ctx.translate(x, y + (state.bounceY || 0));
+    ctx.scale(scale, scale);
+
+    fillEllipse(0, 128, 62, 13, 0, 'rgba(130, 105, 85, 0.15)');
+
+    // Legs & berry-pink shoes
+    fillRoundRect(-25, 92, 16, 30, 8, '#FFE2CE');
+    fillRoundRect(9, 92, 16, 30, 8, '#FFE2CE');
+    fillEllipse(-19, 122, 14, 8, 0, '#C92865');
+    fillEllipse(19, 122, 14, 8, 0, '#C92865');
+
+    // Back chestnut-auburn bob hair
+    ctx.save();
+    ctx.translate(0, -48);
+    ctx.rotate(state.tilt || 0);
+    fillEllipse(0, 10, 74, 65, 0, '#9E462A');
+    fillCircle(-52, 40, 22, '#9E462A');
+    fillCircle(52, 40, 22, '#9E462A');
+    ctx.restore();
+
+    const armLen = 44;
+    const lAngle = state.leftArmAngle !== undefined ? state.leftArmAngle : 2.35;
+    const rAngle = state.rightArmAngle !== undefined ? state.rightArmAngle : 0.92;
+    const lhX = -32 + Math.cos(lAngle) * armLen;
+    const lhY = 16 + Math.sin(lAngle) * armLen;
+    const rhX = 32 + Math.cos(rAngle) * armLen;
+    const rhY = 16 + Math.sin(rAngle) * armLen;
+
+    const clappingFront = state.clapGlow !== undefined && state.isClapping;
+
+    if (!clappingFront) {
+      fillCapsule(-32, 16, lhX, lhY, 10, '#FFE2CE');
+      fillCircle(lhX, lhY, 11.5, '#FFE2CE');
+      fillCapsule(32, 16, rhX, rhY, 10, '#FFE2CE');
+      fillCircle(rhX, rhY, 11.5, '#FFE2CE');
+    }
+
+    // Flared pink dress
+    ctx.fillStyle = '#F45C95';
+    ctx.beginPath();
+    ctx.moveTo(-25, 2);
+    ctx.quadraticCurveTo(-56, 56, -64, 96);
+    ctx.quadraticCurveTo(0, 108, 64, 96);
+    ctx.quadraticCurveTo(56, 56, 25, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft lighter-pink front dress panel
+    ctx.fillStyle = '#FF82B2';
+    ctx.beginPath();
+    ctx.moveTo(-13, 10);
+    ctx.quadraticCurveTo(-26, 56, -30, 98);
+    ctx.quadraticCurveTo(0, 104, 30, 98);
+    ctx.quadraticCurveTo(26, 56, 13, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    for (let i = -2; i <= 2; i++) {
+      fillCircle(i * 23, 95 - Math.abs(i) * 1.3, 14, i === 0 ? '#FFA2C7' : '#FF82B2');
+    }
+
+    if (clappingFront) {
+      fillCapsule(-32, 16, lhX, lhY, 10, '#FFE2CE');
+      fillCircle(lhX, lhY, 11.5, '#FFE2CE');
+      fillCapsule(32, 16, rhX, rhY, 10, '#FFE2CE');
+      fillCircle(rhX, rhY, 11.5, '#FFE2CE');
+    }
+
+    // Puff sleeves layered cleanly over arm roots
+    fillCircle(-32, 15, 19, '#FFA2C8');
+    fillCircle(32, 15, 19, '#FFA2C8');
+
+    // White double-scalloped collar
+    fillEllipse(-13, 6, 16, 10, 0.22, '#FFF8E7');
+    fillEllipse(13, 6, 16, 10, -0.22, '#FFF8E7');
+    fillCircle(0, 9, 6.5, '#D93470');
+
+    // Clapping sparkle bursts
+    if (state.clapGlow > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = state.clapGlow;
+      const cx = (lhX + rhX) * 0.5;
+      const cy = (lhY + rhY) * 0.5 - 12;
+      for (let k = 0; k < 5; k++) {
+        const a = -Math.PI * 0.85 + k * 0.42;
+        const d = 20 + state.clapGlow * 12;
+        fillCircle(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 4.5, '#FFCE34');
+      }
+      ctx.restore();
+    }
+
+    // Large Chibi Head
+    ctx.save();
+    ctx.translate(0, -48);
+    ctx.rotate(state.tilt || 0);
+
+    // Golden 3-peak crown
+    ctx.save();
+    ctx.translate(0, -61);
+    ctx.fillStyle = '#FFCE34';
+    ctx.beginPath();
+    ctx.moveTo(-25, 16);
+    ctx.lineTo(-22, -8);
+    ctx.lineTo(-9, 5);
+    ctx.lineTo(0, -16);
+    ctx.lineTo(9, 5);
+    ctx.lineTo(22, -8);
+    ctx.lineTo(25, 16);
+    ctx.closePath();
+    ctx.fill();
+    fillCircle(-22, -10, 4.2, '#FFF7D6');
+    fillCircle(0, -18, 4.8, '#FFF7D6');
+    fillCircle(22, -10, 4.2, '#FFF7D6');
+    fillCircle(0, 6, 4.6, '#D92B6B');
+    ctx.restore();
+
+    fillCircle(-55, 5, 11, '#FFE2CE');
+    fillCircle(55, 5, 11, '#FFE2CE');
+    fillEllipse(0, 2, 57, 51, 0, '#FFE2CE');
+
+    // Front sculpted bangs
+    ctx.fillStyle = '#9E462A';
+    ctx.beginPath();
+    ctx.ellipse(0, -24, 59, 31, 0, Math.PI, Math.PI * 2);
+    ctx.quadraticCurveTo(60, 0, 54, 10);
+    ctx.quadraticCurveTo(38, -14, 16, -12);
+    ctx.quadraticCurveTo(2, -26, -6, -13);
+    ctx.quadraticCurveTo(-34, -14, -54, 10);
+    ctx.quadraticCurveTo(-60, 0, -59, -24);
+    ctx.closePath();
+    ctx.fill();
+    fillEllipse(-14, -36, 22, 7, -0.18, '#B85838');
+
+    const lx = (state.lookX || 0) * 5.0;
+    const ly = (state.lookY || 0) * 3.5;
+    fillEllipse(-31 + lx * 0.4, 15 + ly * 0.3, 11.5, 6.8, 0, '#FFAEC4');
+    fillEllipse(31 + lx * 0.4, 15 + ly * 0.3, 11.5, 6.8, 0, '#FFAEC4');
+
+    // Dot eyes (点の目)
+    const blink = state.blink ? 0.14 : 1.0;
+    fillEllipse(-20 + lx, 4 + ly, 5.4, 5.4 * blink, 0, '#2A2026');
+    fillEllipse(20 + lx, 4 + ly, 5.4, 5.4 * blink, 0, '#2A2026');
+
+    // Fill-only mouth (zero stroke)
+    const mx = lx * 0.55;
+    const my = 19 + ly * 0.45;
+    if (state.happy > 0.55) {
+      ctx.fillStyle = '#D9486B';
+      ctx.beginPath();
+      ctx.arc(mx, my - 2, 8.2, 0, Math.PI, false);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(mx, my - 2, 8.2, 0, Math.PI, false);
+      ctx.clip();
+      fillCircle(mx, my + 5.2, 5.5, '#FF92AE');
+      ctx.restore();
+    } else {
+      fillCircle(mx, my, 6.8, '#CC4B68');
+      fillCircle(mx, my - 3.3, 7.2, '#FFE2CE');
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawBackground(t) {
+    ctx.fillStyle = '#EAF4FC';
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+    fillRoundRect(855, 64, 235, 250, 117, '#D4EAF8');
+    fillRoundRect(871, 80, 203, 220, 101, '#BEE2FA');
+    const cloudShift = Math.sin(t * 0.35) * 6;
+    fillCircle(926 + cloudShift, 142, 18, '#EBF7FF');
+    fillCircle(946 + cloudShift, 138, 22, '#EBF7FF');
+    fillCircle(966 + cloudShift, 144, 16, '#EBF7FF');
+
+    fillRoundRect(946, 208, 56, 70, 6, '#8AC0EA');
+    fillRoundRect(924, 224, 24, 54, 4, '#79B3E2');
+    fillRoundRect(1000, 224, 24, 54, 4, '#79B3E2');
+    const spires = [
+      { cx: 936, y: 224, w: 28, h: 28, c: '#5B9AD4' },
+      { cx: 974, y: 208, w: 36, h: 38, c: '#4E8EC9' },
+      { cx: 1012, y: 224, w: 28, h: 28, c: '#5B9AD4' }
+    ];
+    for (const sp of spires) {
+      ctx.fillStyle = sp.c;
+      ctx.beginPath();
+      ctx.moveTo(sp.cx - sp.w * 0.5, sp.y);
+      ctx.lineTo(sp.cx, sp.y - sp.h);
+      ctx.lineTo(sp.cx + sp.w * 0.5, sp.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(871, 80, 203, 220, 101);
+    ctx.clip();
+    fillEllipse(930, 305, 110, 44, 0, '#8AD065');
+    fillEllipse(1030, 310, 105, 42, 0, '#78C253');
+    ctx.restore();
+
+    fillRoundRect(0, 560, LOGICAL_W, 270, 0, '#F5E7D3');
+    fillRoundRect(0, 552, LOGICAL_W, 14, 0, '#EBD8BE');
+  }
+
+  function drawSwapArc(x1, x2, y, progressVal, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const midX = (x1 + x2) * 0.5;
+    const N = 9;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      if (u > progressVal) continue;
+      const rx = (x2 - x1) * 0.5;
+      const ry = 28;
+      const angTop = Math.PI + u * Math.PI;
+      fillCircle(midX + Math.cos(angTop) * rx, y - 10 + Math.sin(angTop) * ry, 4.2, '#FF9E3D');
+      const angBot = u * Math.PI;
+      fillCircle(midX + Math.cos(angBot) * rx, y + 10 + Math.sin(angBot) * ry, 4.2, '#FF9E3D');
+    }
+    ctx.restore();
+  }
+
+  function renderBallFlight(t, tStart, dur, fromX, fromY, toX, toY, colorIdx, r, dimAlpha) {
+    if (t < tStart) return;
+    const p = prog(t, tStart, dur);
+    if (p < 1) {
+      const e = easeInOutCubic(p);
+      const x = fromX + (toX - fromX) * e;
+      const arc = Math.sin(p * Math.PI) * 58;
+      const y = fromY + (toY - fromY) * e - arc;
+      const sc = 1 + Math.sin(p * Math.PI) * 0.14;
+      drawColorBall(x, y, r, colorIdx, 1, sc);
+    } else {
+      const landP = prog(t, tStart + dur, 0.22);
+      const bounce = landP < 1 ? 1 + Math.sin(landP * Math.PI) * 0.10 : 1;
+      drawColorBall(toX, toY, r, colorIdx, dimAlpha === undefined ? 1 : dimAlpha, bounce);
+    }
+  }
+
+  function getPrincessPose(t) {
+    const blinkCycle = (t % 3.7);
+    const blink = blinkCycle > 3.48 && blinkCycle < 3.63;
+    let lookX = -0.7;
+    let lookY = 0.0;
+    let happy = 0.2;
+    let tilt = Math.sin(t * 1.6) * 0.03;
+    let bounceY = Math.sin(t * 2.4) * 2.5;
+    let leftArmAngle = 2.35;
+    let rightArmAngle = 0.85;
+    let clapGlow = 0;
+    let isClapping = false;
+
+    if (t < 1.4) {
+      lookX = -0.75;
+      lookY = -0.45;
+      tilt = -0.07 * easeInOutCubic(prog(t, 0.2, 0.9));
+    } else if (t < 4.4) {
+      const step = (t - 1.4) / 3.0;
+      lookX = -0.85;
+      lookY = 0.25 - step * 0.35;
+      leftArmAngle = 2.65 + Math.sin((t - 1.4) * 5.2) * 0.22;
+      rightArmAngle = 0.85;
+    } else if (t < 6.4) {
+      lookX = -0.55;
+      lookY = -0.18;
+      tilt = 0.08;
+      leftArmAngle = 2.45;
+      bounceY = -Math.sin(prog(t, 4.6, 0.8) * Math.PI) * 7;
+    } else if (t < 7.4) {
+      lookX = -0.85;
+      lookY = -0.10;
+      happy = 0.45;
+      tilt = -0.06;
+      leftArmAngle = 2.92;
+      bounceY = -Math.sin(prog(t, 6.5, 0.5) * Math.PI) * 10;
+    } else if (t < 10.3) {
+      lookX = -0.82;
+      lookY = 0.05;
+      leftArmAngle = 2.72 + Math.sin((t - 7.4) * 5.0) * 0.20;
+    } else if (t < 13.0) {
+      lookX = -0.5;
+      lookY = -0.05;
+      happy = 0.9;
+      isClapping = true;
+      const cp = prog(t, 10.8, 1.8);
+      bounceY = -Math.abs(Math.sin(cp * Math.PI * 3)) * 14;
+      const clapWave = Math.abs(Math.sin(cp * Math.PI * 4));
+      leftArmAngle = 0.68 + clapWave * 0.30;
+      rightArmAngle = 2.46 - clapWave * 0.30;
+      clapGlow = cp > 0.05 && cp < 0.92 ? (1 - clapWave) * 0.9 : 0;
+      tilt = Math.sin(cp * Math.PI * 3) * 0.07;
+    } else if (t < 15.6) {
+      lookX = -0.80;
+      lookY = 0.14;
+      happy = 0.5;
+      leftArmAngle = 2.75 + Math.sin((t - 13.0) * 4.8) * 0.18;
+    } else {
+      const wp = prog(t, 16.0, 2.2);
+      lookX = -0.8 + easeInOutCubic(clamp01(wp * 1.4)) * 0.8;
+      lookY = 0.18 - easeInOutCubic(clamp01(wp * 1.4)) * 0.18;
+      happy = 0.85;
+      tilt = 0.07;
+      leftArmAngle = 2.70;
+      rightArmAngle = -0.75 + Math.sin(t * 7.5) * 0.28;
+      bounceY = Math.sin(t * 3.2) * 3.5;
+    }
+
+    return {
+      blink,
+      lookX,
+      lookY,
+      happy,
+      tilt,
+      bounceY,
+      leftArmAngle,
+      rightArmAngle,
+      clapGlow,
+      isClapping
+    };
+  }
+
+  function renderScene(t) {
+    drawBackground(t);
+
+    // Main wooden board
+    fillRoundRect(BOARD.x + 6, BOARD.y + 12, BOARD.w, BOARD.h, BOARD.r, 'rgba(120, 90, 55, 0.15)');
+    fillRoundRect(BOARD.x, BOARD.y, BOARD.w, BOARD.h, BOARD.r, '#EAD7BA');
+    fillRoundRect(BOARD.x + 16, BOARD.y + 16, BOARD.w - 32, BOARD.h - 32, BOARD.r - 10, '#DFC8A5');
+
+    // Top Secret Answer Cover Box symmetrically framing the 4 columns (center x = 365)
+    const lidShimmer = (t > 4.4 && t < 5.3) || (t > 10.2 && t < 11.2)
+      ? Math.sin(t * 18) * 1.8
+      : 0;
+    fillRoundRect(191 + lidShimmer, SECRET_Y - 38, 348, 76, 22, '#C5A882');
+    fillRoundRect(197 + lidShimmer, SECRET_Y - 34, 336, 68, 19, '#F3BE3A');
+    fillRoundRect(203 + lidShimmer, SECRET_Y - 29, 324, 30, 14, '#FFD45E');
+    for (let c = 0; c < 4; c++) {
+      const sx = SLOT_X0 + c * SLOT_DX + lidShimmer;
+      fillCircle(sx, SECRET_Y, 22, '#DDA222');
+      drawCrownIcon(sx, SECRET_Y, 11.5, '#FFF5D1', '#D92B6B');
+    }
+
+    // 5 Guess Rows
+    for (let r = 0; r < NUM_ROWS; r++) {
+      const ry = ROW_START_Y + r * ROW_STEP_Y;
+      const isActiveRow =
+        (r === 0 && t >= 1.2 && t < 6.4) ||
+        (r === 1 && t >= 6.4 && t < 13.0) ||
+        (r === 2 && t >= 13.0);
+
+      fillRoundRect(
+        136,
+        ry - 36,
+        626,
+        72,
+        20,
+        isActiveRow ? '#F6EBDA' : '#E8D5B7'
+      );
+
+      fillCircle(174, ry, 20, isActiveRow ? '#F4649A' : '#CBB28E');
+      ctx.fillStyle = '#FFFDF9';
+      ctx.font = '700 22px "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(r + 1), 174, ry + 1);
+
+      for (let c = 0; c < 4; c++) {
+        const sx = SLOT_X0 + c * SLOT_DX;
+        fillCircle(sx, ry, 26, '#C8B08E');
+        fillCircle(sx, ry + 2, 23, '#B89E7B');
+      }
+
+      fillRoundRect(FEEDBACK_X - 34, ry - 29, 88, 58, 15, '#B79C7B');
+      const pegOffsets = [
+        { dx: -11, dy: -13 },
+        { dx: 31, dy: -13 },
+        { dx: -11, dy: 13 },
+        { dx: 31, dy: 13 }
+      ];
+      for (const po of pegOffsets) {
+        fillCircle(FEEDBACK_X + po.dx, ry + po.dy, 7.5, '#967C5D');
+      }
+    }
+
+    // Symmetrically centered Bottom 5-Color Palette Dock (center x = 450)
+    fillRoundRect(204, PALETTE_Y - 42, 492, 84, 26, '#CEB592');
+    fillRoundRect(210, PALETTE_Y - 37, 480, 74, 22, '#F7ECDC');
+    for (let i = 0; i < 5; i++) {
+      const px = PALETTE_X0 + i * PALETTE_DX;
+      fillCircle(px, PALETTE_Y + 3, 29, '#DFCBB0');
+      if (i === 4 && t >= 15.3) {
+        const pulse = 0.5 + 0.5 * Math.sin((t - 15.3) * 6.0);
+        fillRing(px, PALETTE_Y, 35 + pulse * 3, 28, 'rgba(155, 99, 242, 0.34)');
+      }
+      drawColorBall(px, PALETTE_Y, 26, i, 1, 1);
+    }
+
+    // --- MOVE 1 ---
+    const r1Y = ROW_START_Y;
+    renderBallFlight(t, 1.40, 0.45, PALETTE_X0 + 0 * PALETTE_DX, PALETTE_Y, SLOT_X0 + 0 * SLOT_DX, r1Y, 0, 24);
+    renderBallFlight(t, 1.98, 0.45, PALETTE_X0 + 1 * PALETTE_DX, PALETTE_Y, SLOT_X0 + 1 * SLOT_DX, r1Y, 1, 24);
+    renderBallFlight(t, 2.56, 0.45, PALETTE_X0 + 2 * PALETTE_DX, PALETTE_Y, SLOT_X0 + 2 * SLOT_DX, r1Y, 2, 24);
+    renderBallFlight(t, 3.14, 0.45, PALETTE_X0 + 3 * PALETTE_DX, PALETTE_Y, SLOT_X0 + 3 * SLOT_DX, r1Y, 3, 24);
+
+    if (t >= 3.72 && t < 4.55) {
+      const pop = easeOutBack(prog(t, 3.72, 0.25));
+      const pressed = t >= 4.12 && t < 4.35;
+      drawCheckButton(CHECK_X, r1Y, 22, pop, pressed);
+    }
+
+    const f1Offsets = [
+      { dx: -11, dy: -13, kind: 'black', t0: 4.60 },
+      { dx: 31, dy: -13, kind: 'white', t0: 4.95 },
+      { dx: -11, dy: 13, kind: 'white', t0: 5.30 }
+    ];
+    for (const fp of f1Offsets) {
+      if (t >= fp.t0) {
+        const sc = easeOutBack(prog(t, fp.t0, 0.28));
+        drawPegMark(FEEDBACK_X + fp.dx, r1Y + fp.dy, 9.2, fp.kind, sc);
+      }
+    }
+
+    if (t >= 6.45 && t < 9.1) {
+      const fadeOut = t > 8.5 ? 1 - prog(t, 8.5, 0.6) : 1;
+      const fadeIn = prog(t, 6.45, 0.35);
+      const al = fadeIn * fadeOut;
+      fillRing(SLOT_X0 + 1 * SLOT_DX, r1Y, 32, 26, 'rgba(255, 158, 61, ' + (0.65 * al).toFixed(3) + ')');
+      fillRing(SLOT_X0 + 2 * SLOT_DX, r1Y, 32, 26, 'rgba(255, 158, 61, ' + (0.65 * al).toFixed(3) + ')');
+      drawSwapArc(SLOT_X0 + 1 * SLOT_DX, SLOT_X0 + 2 * SLOT_DX, r1Y, prog(t, 6.55, 0.65), al);
+    }
+
+    // --- MOVE 2 ---
+    const r2Y = ROW_START_Y + ROW_STEP_Y;
+    const greenDim = t >= 15.1 ? 1 - 0.58 * easeOutCubic(prog(t, 15.1, 0.5)) : 1;
+    renderBallFlight(t, 7.40, 0.44, PALETTE_X0 + 0 * PALETTE_DX, PALETTE_Y, SLOT_X0 + 0 * SLOT_DX, r2Y, 0, 24);
+    renderBallFlight(t, 7.98, 0.48, SLOT_X0 + 2 * SLOT_DX, r1Y, SLOT_X0 + 1 * SLOT_DX, r2Y, 2, 24);
+    renderBallFlight(t, 8.48, 0.48, SLOT_X0 + 1 * SLOT_DX, r1Y, SLOT_X0 + 2 * SLOT_DX, r2Y, 1, 24);
+    renderBallFlight(t, 9.04, 0.44, PALETTE_X0 + 3 * PALETTE_DX, PALETTE_Y, SLOT_X0 + 3 * SLOT_DX, r2Y, 3, 24, greenDim);
+
+    if (t >= 9.58 && t < 10.35) {
+      const pop = easeOutBack(prog(t, 9.58, 0.24));
+      const pressed = t >= 9.92 && t < 10.16;
+      drawCheckButton(CHECK_X, r2Y, 22, pop, pressed);
+    }
+
+    const f2Offsets = [
+      { dx: -11, dy: -13, kind: 'black', t0: 10.45 },
+      { dx: 31, dy: -13, kind: 'black', t0: 10.80 },
+      { dx: -11, dy: 13, kind: 'black', t0: 11.15 }
+    ];
+    for (const fp of f2Offsets) {
+      if (t >= fp.t0) {
+        const sc = easeOutBack(prog(t, fp.t0, 0.28));
+        const celebrate = t >= 11.5 && t < 12.8 ? 1 + Math.sin((t - 11.5) * 9) * 0.12 : 1;
+        drawPegMark(FEEDBACK_X + fp.dx, r2Y + fp.dy, 9.2, fp.kind, sc * celebrate);
+      }
+    }
+
+    if (t >= 11.45 && t < 12.95) {
+      const w = Math.sin(prog(t, 11.45, 1.5) * Math.PI);
+      const col = 'rgba(255, 196, 36, ' + (0.65 * w).toFixed(3) + ')';
+      fillRing(SLOT_X0 + 0 * SLOT_DX, r2Y, 33, 26, col);
+      fillRing(SLOT_X0 + 1 * SLOT_DX, r2Y, 33, 26, col);
+      fillRing(SLOT_X0 + 2 * SLOT_DX, r2Y, 33, 26, col);
+      fillRoundRect(FEEDBACK_X - 38, r2Y - 33, 96, 66, 18, 'rgba(255, 206, 52, ' + (0.24 * w).toFixed(3) + ')');
+    }
+
+    // --- MOVE 3 (Partial, Unfinished) ---
+    const r3Y = ROW_START_Y + 2 * ROW_STEP_Y;
+    renderBallFlight(t, 13.20, 0.44, SLOT_X0 + 0 * SLOT_DX, r2Y, SLOT_X0 + 0 * SLOT_DX, r3Y, 0, 24);
+    renderBallFlight(t, 13.80, 0.44, SLOT_X0 + 1 * SLOT_DX, r2Y, SLOT_X0 + 1 * SLOT_DX, r3Y, 2, 24);
+    renderBallFlight(t, 14.40, 0.44, SLOT_X0 + 2 * SLOT_DX, r2Y, SLOT_X0 + 2 * SLOT_DX, r3Y, 1, 24);
+
+    if (t >= 15.65) {
+      const s4X = SLOT_X0 + 3 * SLOT_DX;
+      const liftP = easeOutCubic(prog(t, 15.65, 0.75));
+      const pX = (PALETTE_X0 + 4 * PALETTE_DX) + (s4X - (PALETTE_X0 + 4 * PALETTE_DX)) * liftP;
+      const hoverBob = Math.sin(t * 5.0) * 5.5;
+      const pY = PALETTE_Y + ((r3Y - 36) - PALETTE_Y) * liftP + hoverBob * liftP;
+
+      const ringPulse = 0.5 + 0.5 * Math.sin(t * 5.5);
+      fillRing(s4X, r3Y, 31 + ringPulse * 4, 25, 'rgba(244, 92, 149, ' + (0.45 * liftP).toFixed(3) + ')');
+      fillEllipse(s4X, r3Y + 4, 16 * liftP, 8 * liftP, 0, 'rgba(90, 55, 130, 0.22)');
+      drawColorBall(pX, pY, 24, 4, 1, 1.05);
+    }
+
+    const pose = getPrincessPose(t);
+    drawPrincess(972, 504, 1.24, pose);
+  }
+
+  function resizeCanvas() {
+    const wrap = document.getElementById('stage-wrap');
+    const ww = wrap.clientWidth;
+    const wh = wrap.clientHeight;
+    const scale = Math.min(ww / LOGICAL_W, wh / LOGICAL_H);
+    const cssW = Math.floor(LOGICAL_W * scale);
+    const cssH = Math.floor(LOGICAL_H * scale);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.floor(LOGICAL_W * dpr);
+    canvas.height = Math.floor(LOGICAL_H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderScene(Math.min(timeline, DURATION));
+  }
+
+  let timeline = 0;
+  let playing = true;
+  let lastTs = 0;
+  let rafId = null;
+  let scrubbing = false;
+
+  const btnPlay = document.getElementById('btn-play');
+  const svgPause = document.getElementById('svg-pause');
+  const svgPlay = document.getElementById('svg-play');
+  const btnReplay = document.getElementById('btn-replay');
+  const btnSound = document.getElementById('btn-sound');
+  const svgSoundOff = document.getElementById('svg-sound-off');
+  const svgSoundOn = document.getElementById('svg-sound-on');
+  const scrubTrack = document.getElementById('scrub-track');
+  const scrubFill = document.getElementById('scrub-fill');
+  const scrubKnob = document.getElementById('scrub-knob');
+
+  function syncHud() {
+    const pct = clamp01(timeline / DURATION) * 100;
+    scrubFill.style.width = pct.toFixed(2) + '%';
+    scrubKnob.style.left = pct.toFixed(2) + '%';
+    svgPause.style.display = playing ? 'block' : 'none';
+    svgPlay.style.display = playing ? 'none' : 'block';
+  }
+
+  function checkAudioCues(prevT, currT) {
+    if (!soundEnabled) return;
+    for (let i = 0; i < CUES.length; i++) {
+      const c = CUES[i];
+      if (!firedCues.has(i) && currT >= c.t && prevT <= c.t + 0.25) {
+        firedCues.add(i);
+        c.fn();
+      }
+    }
+  }
+
+  function tick(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min((ts - lastTs) / 1000, 0.08);
+    lastTs = ts;
+
+    if (playing && !scrubbing) {
+      const prevT = timeline;
+      timeline += dt;
+      checkAudioCues(prevT, timeline);
+      if (timeline >= DURATION + LOOP_PAUSE) {
+        timeline = 0;
+        firedCues.clear();
+      }
+    }
+
+    renderScene(Math.min(timeline, DURATION));
+    syncHud();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function seekFromClientX(clientX) {
+    const rect = scrubTrack.getBoundingClientRect();
+    const ratio = clamp01((clientX - rect.left) / Math.max(1, rect.width));
+    timeline = ratio * DURATION;
+    firedCues.clear();
+    for (let i = 0; i < CUES.length; i++) {
+      if (CUES[i].t <= timeline) firedCues.add(i);
+    }
+    renderScene(timeline);
+    syncHud();
+  }
+
+  btnPlay.addEventListener('click', function () {
+    initAudio();
+    if (timeline >= DURATION) {
+      timeline = 0;
+      firedCues.clear();
+      playing = true;
+    } else {
+      playing = !playing;
+    }
+    syncHud();
+  });
+
+  btnReplay.addEventListener('click', function () {
+    initAudio();
+    timeline = 0;
+    firedCues.clear();
+    playing = true;
+    syncHud();
+  });
+
+  btnSound.addEventListener('click', function () {
+    initAudio();
+    soundEnabled = !soundEnabled;
+    btnSound.classList.toggle('muted', !soundEnabled);
+    svgSoundOff.style.display = soundEnabled ? 'none' : 'block';
+    svgSoundOn.style.display = soundEnabled ? 'block' : 'none';
+    if (soundEnabled) {
+      playTone(659.25, 0.14, 'sine', 0.09);
+    }
+  });
+
+  scrubTrack.addEventListener('pointerdown', function (e) {
+    initAudio();
+    scrubbing = true;
+    scrubTrack.setPointerCapture(e.pointerId);
+    seekFromClientX(e.clientX);
+  });
+
+  scrubTrack.addEventListener('pointermove', function (e) {
+    if (!scrubbing) return;
+    seekFromClientX(e.clientX);
+  });
+
+  function endScrub() {
+    scrubbing = false;
+  }
+  scrubTrack.addEventListener('pointerup', endScrub);
+  scrubTrack.addEventListener('pointercancel', endScrub);
+
+  canvas.addEventListener('pointerdown', function () {
+    initAudio();
+    if (timeline >= DURATION - 0.1) {
+      timeline = 0;
+      firedCues.clear();
+      playing = true;
+      syncHud();
+    }
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('load', function () {
+    resizeCanvas();
+    syncHud();
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(tick);
+  });
+})();
+</script>
+</body>
+</html>
