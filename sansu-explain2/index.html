@@ -34,7 +34,7 @@
   <h1>説明動画 作り直し競争（モックアップ）</h1>
   <p>きっかけ：実プレイの実測で「レベル7は即答できるのにレベル8は全然解けない」「今の説明動画が意味をなしていない」ことが分かりました。そこで、概念が難しい6型について、2つの新しい方針でモックアップを作って比べます。</p>
   <p><b>方針A（手順の一端）</b>：実際の問題画面を使い、解く手順の最初の一手〜数手を見せます（最後までは解きません）。／<b>方針B（Lv8準拠の概念）</b>：従来どおり概念だけを描きますが、題材の規模をレベル8の実際の問題に合わせました。</p>
-  <p>制作者は Astra と Opus の2者（各12本）。Carbon は制作済みですが、ファイル回収が済んでいないため、チャットへのリンクを置いています（回収でき次第ここに追加します）。このページではまだ優劣は付けていません。</p>
+  <p>制作者は Astra／Opus／Carbon の3者（各12本）。このページではまだ優劣は付けていません。</p>
 </header>
 <main id="main"></main>
 <script>
@@ -52,19 +52,9 @@ const TYPES = [
   { id: 'stroke', name: 'ひとふでがき（stroke）',
     lv8: 'Lv8の姿：八角形＋弦1〜2本（線9〜10本）。約半分の問題はそもそも一筆書きできない絵で、その場合は左下の赤い✕（できないボタン）を押すのが正解です。Lv7までは全問なぞれる絵だけでした。' },
 ];
-const CARBON = {
-  master: 'https://gemini.google.com/u/1/app/9bf2d66caeffddf8',
-  picross: 'https://gemini.google.com/u/1/app/3262418c0bd99e87',
-  elim: 'https://gemini.google.com/u/1/app/c9e3c77b91ae4ed5',
-  jugs: 'https://gemini.google.com/u/1/app/07a8256fffedfd93',
-  mirror: 'https://gemini.google.com/u/1/app/1547ed0f1ff2dbac',
-  stroke: 'https://gemini.google.com/u/1/app/4c7829f3dd02dd68',
-};
 const frame = src => `<div class="frame"><iframe src="${src}" loading="lazy" title=""></iframe></div>`;
 const card = (title, tag, tagClass, inner) =>
   `<div class="card"><h3>${title}<span class="tag ${tagClass}">${tag}</span></h3>${inner}</div>`;
-const carbonCard = (title, url) => card(title, 'Carbon', 'carbon',
-  `<div class="frame"><div class="pending"><div>制作済み（ファイル回収待ち）</div><a href="${url}" target="_blank" rel="noopener">${url}</a></div></div>`);
 const main = document.getElementById('main');
 for (const t of TYPES) {
   const sec = document.createElement('section');
@@ -75,8 +65,8 @@ for (const t of TYPES) {
   html += card('Astra', '方針B Lv8準拠の概念', 'b', frame(`astra/${t.id}_b.html`));
   html += card('Opus', '方針A 手順の一端', '', frame(`opus/${t.id}_a.html`));
   html += card('Opus', '方針B Lv8準拠の概念', 'b', frame(`opus/${t.id}_b.html`));
-  html += carbonCard('方針A 手順の一端', CARBON[t.id]);
-  html += carbonCard('方針B Lv8準拠の概念', CARBON[t.id]);
+  html += card('Carbon', '方針A 手順の一端', '', frame(`carbon/${t.id}_a.html`));
+  html += card('Carbon', '方針B Lv8準拠の概念', 'b', frame(`carbon/${t.id}_b.html`));
   html += `</div>`;
   if (t.id === 'stroke') {
     html += `<p class="note" style="margin-top:12px">参考：実際のゲーム画面（ひとふでがき）。Lv6 は「2つの輪＋1本の橋」で、娘が即答できた「半円と直線と半円」に最も近い形です。Lv8 だけ左下に赤い✕（できないボタン）があります。</p><div class="grid">`;
