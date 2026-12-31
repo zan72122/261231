@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Stroke Mockup A</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #D9F2EC;
+      touch-action: none;
+    }
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+    .hud-controls {
+      position: absolute;
+      right: 20px;
+      bottom: 20px;
+      display: flex;
+      gap: 12px;
+      z-index: 10;
+    }
+    .icon-btn {
+      width: 54px;
+      height: 54px;
+      border: none;
+      border-radius: 27px;
+      background: #FFFDF7;
+      box-shadow: 0 5px 0 #B6DDD5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.15s ease;
+    }
+    .icon-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 #B6DDD5;
+    }
+    .icon-btn svg {
+      width: 28px;
+      height: 28px;
+      display: block;
+    }
+    .icon-btn.muted {
+      background: #F0ECE3;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="stageCanvas"></canvas>
+    <div class="hud-controls">
+      <button id="btnSound" class="icon-btn muted" type="button" aria-label="sound">
+        <svg id="svgSoundOff" viewBox="0 0 32 32">
+          <path d="M6 12 H11 L18 6 V26 L11 20 H6 Z" fill="#9E9689"/>
+          <path d="M22 11 L24.5 8.5 L27 11 L29.5 8.5 L31 10 L28.5 12.5 L31 15 L29.5 16.5 L27 14 L24.5 16.5 L23 15 L25.5 12.5 Z" fill="#E36D7A" transform="translate(-2, 3.5)"/>
+        </svg>
+        <svg id="svgSoundOn" viewBox="0 0 32 32" style="display:none;">
+          <path d="M6 12 H11 L18 6 V26 L11 20 H6 Z" fill="#FF6B98"/>
+          <circle cx="23" cy="16" r="2.6" fill="#FFB347"/>
+          <circle cx="28" cy="16" r="3.6" fill="#FFCE34"/>
+        </svg>
+      </button>
+      <button id="btnReplay" class="icon-btn" type="button" aria-label="replay">
+        <svg viewBox="0 0 32 32">
+          <path d="M16 6 A10 10 0 1 1 6.8 19.8 L10.4 18.3 A6.2 6.2 0 1 0 16 9.8 V13.5 L9.5 8 L16 2.5 Z" fill="#FF6B98"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById('stageCanvas');
+      const ctx = canvas.getContext('2d');
+      const btnReplay = document.getElementById('btnReplay');
+      const btnSound = document.getElementById('btnSound');
+      const svgSoundOff = document.getElementById('svgSoundOff');
+      const svgSoundOn = document.getElementById('svgSoundOn');
+
+      const W = 1180;
+      const H = 820;
+
+      // 18.0-second cycle (+ 1.4s gentle end hold before auto-loop)
+      const ANIM_DURATION = 18.0;
+      const LOOP_HOLD = 1.4;
+      const TOTAL_CYCLE = ANIM_DURATION + LOOP_HOLD;
+
+      // 6-vertex, 9-edge planar Jewel-House graph (all vertices even degree -> valid Eulerian circuit)
+      // Opening glimpse traces ONLY 3 edges: P1 -> P0 -> P2 -> P1, stopping mid-way with 6 edges untouched!
+      const NODES = [
+        { x: 720, y: 205 }, // 0: Roof Peak
+        { x: 540, y: 350 }, // 1: Left Eave (Start & revisit dot)
+        { x: 900, y: 350 }, // 2: Right Eave
+        { x: 540, y: 585 }, // 3: Bottom Left
+        { x: 720, y: 585 }, // 4: Bottom Center
+        { x: 900, y: 585 }  // 5: Bottom Right
+      ];
+
+      const EDGES = [
+        [1, 0], // 0: Left roof (Traced 1st)
+        [0, 2], // 1: Right roof (Traced 2nd)
+        [2, 1], // 2: Horizontal eave (Traced 3rd)
+        [1, 3], // 3: Left wall (Untraced candidate branch A)
+        [1, 4], // 4: Left inner V-beam (Untraced candidate branch B)
+        [3, 4], // 5: Bottom-left floor
+        [2, 4], // 6: Right inner V-beam
+        [4, 5], // 7: Bottom-right floor
+        [2, 5]  // 8: Right wall
+      ];
+
+      // Timeline segments (seconds)
+      // 0.0 - 1.8: Settle & observe
+      // 1.8 - 3.3: Pen glides in air to Node 1
+      // 3.3 - 4.2: Pen presses down onto Node 1 (ripple + pen-down halo ON)
+      // 4.2 - 7.4: Segment 1: Node 1 -> Node 0 (Edge 0)
+      // 7.4 - 8.1: Corner pause at Node 0 (pen stays DOWN)
+      // 8.1 - 11.3: Segment 2: Node 0 -> Node 2 (Edge 1)
+      // 11.3 - 12.0: Corner pause at Node 2 (pen stays DOWN)
+      // 12.0 - 15.2: Segment 3: Node 2 -> Node 1 (Edge 2)
+      // 15.2 - 18.0: Handoff pause at Node 1 (pen stays DOWN, 6 edges untouched, 2 next branches shimmer!)
+
+      let startTime = performance.now();
+      let animId = null;
+      let particles = [];
+      let ripples = [];
+      let lastTriggeredCue = -1;
+
+      // Procedural WebAudio celesta chimes (unlocked on user tap)
+      let audioCtx = null;
+      let soundEnabled = false;
+
+      function ensureAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      }
+
+      function playChime(freq, dur, vol) {
+        if (!soundEnabled || !audioCtx) return;
+        try {
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(vol || 0.11, now + 0.018);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + (dur || 0.45));
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + (dur || 0.45) + 0.02);
+        } catch (e) {
+          // Ignore audio errors
+        }
+      }
+
+      function updateSoundUI() {
+        if (soundEnabled) {
+          btnSound.classList.remove('muted');
+          svgSoundOff.style.display = 'none';
+          svgSoundOn.style.display = 'block';
+        } else {
+          btnSound.classList.add('muted');
+          svgSoundOff.style.display = 'block';
+          svgSoundOn.style.display = 'none';
+        }
+      }
+
+      function restartAnimation() {
+        startTime = performance.now();
+        particles = [];
+        ripples = [];
+        lastTriggeredCue = -1;
+      }
+
+      btnReplay.addEventListener('click', function (e) {
+        e.stopPropagation();
+        restartAnimation();
+        if (soundEnabled) playChime(659.25, 0.25, 0.08);
+      });
+
+      btnSound.addEventListener('click', function (e) {
+        e.stopPropagation();
+        ensureAudio();
+        soundEnabled = !soundEnabled;
+        updateSoundUI();
+        if (soundEnabled) playChime(783.99, 0.3, 0.09);
+      });
+
+      canvas.addEventListener('pointerdown', function () {
+        if (!audioCtx) {
+          ensureAudio();
+          soundEnabled = true;
+          updateSoundUI();
+        }
+        restartAnimation();
+        playChime(587.33, 0.25, 0.07);
+      });
+
+      function clamp01(v) {
+        return v < 0 ? 0 : v > 1 ? 1 : v;
+      }
+
+      function easeInOutCubic(t) {
+        const x = clamp01(t);
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      }
+
+      function easeOutBack(t) {
+        const x = clamp01(t);
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function fillRoundRect(x, y, w, h, r, color) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+        ctx.fill();
+      }
+
+      function fillCapsuleLine(x1, y1, x2, y2, thickness, color) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        const rad = thickness * 0.5;
+        ctx.fillStyle = color;
+        if (len < 0.001) {
+          ctx.beginPath();
+          ctx.arc(x1, y1, rad, 0, Math.PI * 2);
+          ctx.fill();
+          return;
+        }
+        const angle = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.translate(x1, y1);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, Math.PI * 0.5, Math.PI * 1.5);
+        ctx.lineTo(len, -rad);
+        ctx.arc(len, 0, rad, -Math.PI * 0.5, Math.PI * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function fillRing(cx, cy, outerR, innerR, color) {
+        if (outerR <= 0.1) return;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR, 0, Math.PI * 2, false);
+        if (innerR > 0.1) {
+          ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true);
+        }
+        ctx.fill();
+      }
+
+      function fillStar(cx, cy, spikes, outerR, innerR, rot, color) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+          const r = i % 2 === 0 ? outerR : innerR;
+          const a = rot + (i * Math.PI) / spikes;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function spawnRipple(x, y, color, maxR) {
+        ripples.push({ x: x, y: y, r: 16, maxR: maxR || 64, life: 1.0, color: color });
+      }
+
+      function spawnSparkles(x, y, count) {
+        const palette = ['#FF85A8', '#FFCE34', '#FFA6C1', '#FFE07D'];
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 25 + Math.random() * 55;
+          particles.push({
+            x: x + (Math.random() - 0.5) * 10,
+            y: y + (Math.random() - 0.5) * 10,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 12,
+            size: 4 + Math.random() * 4.5,
+            life: 1.0,
+            color: palette[i % palette.length],
+            star: i % 2 === 0
+          });
+        }
+      }
+
+      // Draw numeral "2" on stage badge using pure flat filled shapes (problem screen stage number)
+      function drawFlatDigit2(cx, cy, s, color) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(s, s);
+        ctx.fillStyle = color;
+        // Top arch
+        ctx.beginPath();
+        ctx.arc(0, -7, 13, Math.PI * 1.08, Math.PI * 0.16, false);
+        ctx.arc(0, -7, 6, Math.PI * 0.16, Math.PI * 1.08, true);
+        ctx.closePath();
+        ctx.fill();
+        // Left cap of arch
+        ctx.beginPath();
+        ctx.arc(-9.2, -9.2, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        // Diagonal sweep down-left
+        fillCapsuleLine(9.2, -3.5, -10.0, 14.0, 7.0, color);
+        // Bottom bar
+        fillCapsuleLine(-10.0, 14.0, 10.5, 14.0, 7.0, color);
+        ctx.restore();
+      }
+
+      // Flat-color Princess (ZERO outlines / ZERO ctx.stroke() — pure filled rounded color planes)
+      function drawPrincess(x, y, scale, state) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+
+        const bob = Math.sin(state.time * 2.8) * 3.2 + (state.bounceOffset || 0);
+        // Floor contact shadow (stays grounded)
+        ctx.fillStyle = 'rgba(116, 158, 148, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(0, 118, 56 - bob * 0.25, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.translate(0, bob);
+
+        // Shoes (peeking beneath pink bell skirt)
+        const stepShift = Math.sin(state.time * 2.8) * 1.5;
+        ctx.fillStyle = '#C92A56';
+        ctx.beginPath();
+        ctx.ellipse(-20, 108 + stepShift * 0.3, 13, 8.5, -0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(20, 108 - stepShift * 0.3, 13, 8.5, 0.08, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Back hair silhouette (chestnut-auburn bob)
+        ctx.save();
+        ctx.translate(0, -34);
+        ctx.rotate(state.headTilt || 0);
+        ctx.fillStyle = '#A34B31';
+        ctx.beginPath();
+        ctx.arc(0, -10, 62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.roundRect(-64, -12, 128, 54, 28);
+        ctx.fill();
+        ctx.restore();
+
+        // Pink bell dress skirt (pure flat color planes)
+        ctx.fillStyle = '#FF6996';
+        ctx.beginPath();
+        ctx.moveTo(-25, 12);
+        ctx.quadraticCurveTo(-56, 62, -60, 98);
+        ctx.quadraticCurveTo(0, 112, 60, 98);
+        ctx.quadraticCurveTo(56, 62, 25, 12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Subtle flat shade panel on dress right side
+        ctx.fillStyle = '#F25382';
+        ctx.beginPath();
+        ctx.moveTo(8, 14);
+        ctx.quadraticCurveTo(26, 62, 22, 103);
+        ctx.quadraticCurveTo(45, 102, 60, 98);
+        ctx.quadraticCurveTo(56, 62, 25, 12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Soft scalloped light-pink hem accents
+        ctx.fillStyle = '#FFA3C0';
+        const hemX = [-44, -22, 0, 22, 44];
+        const hemY = [95, 99.5, 101.5, 99.5, 95];
+        for (let i = 0; i < hemX.length; i++) {
+          ctx.beginPath();
+          ctx.arc(hemX[i], hemY[i], 12.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Left puff sleeve & gentle resting arm
+        ctx.fillStyle = '#FF85AC';
+        ctx.beginPath();
+        ctx.arc(-32, 24, 16, 0, Math.PI * 2);
+        ctx.fill();
+        fillCapsuleLine(-36, 30, -45, 54, 13, '#FFE0CC');
+        ctx.fillStyle = '#FFE0CC';
+        ctx.beginPath();
+        ctx.arc(-46, 56, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Right puff sleeve & expressive guiding arm
+        const armLift = state.armLift || 0; // 0 = down, 1 = pointing/guiding toward board
+        ctx.fillStyle = '#FF85AC';
+        ctx.beginPath();
+        ctx.arc(32, 24 - armLift * 3, 16, 0, Math.PI * 2);
+        ctx.fill();
+        const handX = lerp(45, 64, armLift);
+        const handY = lerp(54, 14, armLift);
+        fillCapsuleLine(35, 28 - armLift * 3, handX, handY, 13, '#FFE0CC');
+        ctx.fillStyle = '#FFE0CC';
+        ctx.beginPath();
+        ctx.arc(handX, handY, 8.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cream double-scalloped collar
+        ctx.fillStyle = '#FFF8E3';
+        ctx.beginPath();
+        ctx.ellipse(-13, 17, 16, 10.5, 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(13, 17, 16, 10.5, -0.22, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Small berry ribbon dot on collar center
+        ctx.fillStyle = '#E63E6D';
+        ctx.beginPath();
+        ctx.arc(0, 18, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Big chibi head (~2.3-head proportions)
+        ctx.save();
+        ctx.translate(0, -36);
+        ctx.rotate(state.headTilt || 0);
+
+        // Bob hair covers ears cleanly (zero outer bumps)
+
+        // Face oval
+        ctx.fillStyle = '#FFE2CE';
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 54, 49, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rosy cheeks
+        ctx.fillStyle = '#FFA4BC';
+        ctx.beginPath();
+        ctx.ellipse(-30, 15, 10.5, 6.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(30, 15, 10.5, 6.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Front bangs & side hair locks (flat warm chestnut)
+        ctx.fillStyle = '#B75736';
+        ctx.beginPath();
+        ctx.arc(0, -13, 55, Math.PI * 1.03, Math.PI * 1.97, false);
+        ctx.quadraticCurveTo(28, -14, 12, -26);
+        ctx.quadraticCurveTo(-4, -10, -24, -22);
+        ctx.quadraticCurveTo(-40, -11, -55, -13);
+        ctx.closePath();
+        ctx.fill();
+
+        // Side locks framing cheeks
+        ctx.beginPath();
+        ctx.ellipse(-51, 8, 9.5, 24, 0.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(51, 8, 9.5, 24, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Dot eyes (strictly flat dark dots, tracking gaze + natural blink)
+        const gx = state.gazeX || 0;
+        const gy = state.gazeY || 0;
+        const blink = state.blink ? 0.18 : 1.0;
+        ctx.fillStyle = '#382328';
+        ctx.beginPath();
+        ctx.ellipse(-20 + gx, 3 + gy, 5.2, 5.4 * blink, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(20 + gx, 3 + gy, 5.2, 5.4 * blink, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Small flat mouth (filled crescent/oval — ZERO stroke)
+        ctx.fillStyle = '#D94B6B';
+        if (state.happyMouth) {
+          ctx.beginPath();
+          ctx.arc(gx * 0.5, 17 + gy * 0.4, 7.2, 0, Math.PI, false);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(gx * 0.5, 15 + gy * 0.4, 5.5, 0.15 * Math.PI, 0.85 * Math.PI, false);
+          ctx.quadraticCurveTo(gx * 0.5, 18.5 + gy * 0.4, gx * 0.5 - 4.4, 15 + gy * 0.4 + 2.3);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Golden 3-peak crown + crimson center jewel
+        ctx.save();
+        ctx.translate(0, -56);
+        ctx.fillStyle = '#FFCE34';
+        ctx.beginPath();
+        ctx.moveTo(-22, 10);
+        ctx.lineTo(-25, -13);
+        ctx.lineTo(-10, -2);
+        ctx.lineTo(0, -19);
+        ctx.lineTo(10, -2);
+        ctx.lineTo(25, -13);
+        ctx.lineTo(22, 10);
+        ctx.closePath();
+        ctx.fill();
+        fillRoundRect(-23, 6, 46, 8, 4, '#FFB921');
+        // Crown peak tips
+        ctx.fillStyle = '#FFE270';
+        ctx.beginPath();
+        ctx.arc(-25, -13, 3.3, 0, Math.PI * 2);
+        ctx.arc(0, -19, 3.8, 0, Math.PI * 2);
+        ctx.arc(25, -13, 3.3, 0, Math.PI * 2);
+        ctx.fill();
+        // Crimson jewel
+        ctx.fillStyle = '#C92352';
+        ctx.beginPath();
+        ctx.arc(0, 2, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.restore(); // head
+        ctx.restore(); // princess
+      }
+
+      // Chunky pastel magic crayon / stylus (flat shapes, clear lift vs pressed-down contact)
+      function drawMagicStylus(tipX, tipY, liftHeight, pulsePhase) {
+        // 1. Surface shadow (separates visibly from tip when lifted!)
+        const lift = Math.max(0, liftHeight);
+        ctx.fillStyle = lift > 2 ? 'rgba(90, 78, 88, 0.16)' : 'rgba(220, 68, 112, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(tipX + 18 + lift * 0.35, tipY + 8 + lift * 0.18, 22 + lift * 0.15, 8 + lift * 0.06, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 2. Continuous Pen-Down Halo when pressed on board (lift === 0)
+        if (lift < 2) {
+          const haloScale = 1 + Math.sin(pulsePhase * 5.2) * 0.12;
+          const fade = 1 - lift / 2;
+          ctx.fillStyle = `rgba(255, 89, 131, ${0.24 * fade})`;
+          ctx.beginPath();
+          ctx.arc(tipX, tipY, 32 * haloScale, 0, Math.PI * 2);
+          ctx.fill();
+          fillRing(tipX, tipY, 38 * haloScale, 33 * haloScale, `rgba(255, 196, 61, ${0.65 * fade})`);
+        }
+
+        // 3. Crayon body (tilted at -50 degrees up-right from tip)
+        ctx.save();
+        ctx.translate(tipX - lift * 0.25, tipY - lift);
+        ctx.rotate(-0.82); // points toward (0,0) from positive X
+
+        // Tip Nib (rose-crimson)
+        ctx.fillStyle = '#E63B6A';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(22, -10);
+        ctx.lineTo(22, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(2.5, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Wooden/cream collar
+        fillRoundRect(19, -11, 14, 22, 4, '#FFE5C4');
+
+        // Main pastel pink barrel
+        fillRoundRect(30, -13, 66, 26, 8, '#FF759F');
+        // Barrel highlight stripe
+        fillRoundRect(36, -9, 54, 7, 3.5, '#FFA3C0');
+
+        // Gold bands
+        fillRoundRect(40, -13, 7, 26, 2, '#FFCE34');
+        fillRoundRect(82, -13, 7, 26, 2, '#FFCE34');
+
+        // Rounded star cap at top of pen
+        ctx.fillStyle = '#FFCE34';
+        ctx.beginPath();
+        ctx.arc(100, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        fillStar(102, 0, 5, 13, 6.5, pulsePhase * 0.8, '#FFE169');
+
+        ctx.restore();
+      }
+
+      function drawBackground() {
+        // Soft pastel mint-sky playtable backdrop (extended horizontally for seamless widescreen)
+        ctx.fillStyle = '#D9F2EC';
+        ctx.fillRect(-500, -200, W + 1000, H + 400);
+
+        // Gentle curved horizon hill shapes (flat castle-town meadow echo)
+        ctx.fillStyle = '#C6E7DF';
+        ctx.beginPath();
+        ctx.ellipse(180, 830, 560, 185, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(1000, 835, 600, 175, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+
+        // Top problem-screen header bar
+        // Stage number medallion ("2" - problem screen number)
+        fillRoundRect(46, 36, 86, 62, 31, '#B5DCD3');
+        fillRoundRect(46, 31, 86, 62, 31, '#FFCE34');
+        fillRoundRect(53, 37, 72, 50, 25, '#FFE37A');
+        drawFlatDigit2(89, 62, 1.05, '#A6522B');
+
+        // 5 problem-screen step progress dots at top-center (wordless UI chrome)
+        const stepStartX = 590 - 2 * 38;
+        for (let i = 0; i < 5; i++) {
+          const sx = stepStartX + i * 38;
+          const sy = 62;
+          if (i === 0) {
+            // Completed step star/dot
+            ctx.fillStyle = '#FFCE34';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+            ctx.fill();
+            fillStar(sx, sy, 5, 7.5, 3.8, -Math.PI * 0.5, '#FFF8DF');
+          } else if (i === 1) {
+            // Current step 2 active pill
+            ctx.fillStyle = '#FF6B98';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFDF7';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = '#B7DDD4';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 10, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Main Puzzle Card Shadow & Surface
+        fillRoundRect(344, 118, 752, 620, 44, '#B6DDD4');
+        fillRoundRect(344, 108, 752, 620, 44, '#FFFDF7');
+        // Subtle inner board mat
+        fillRoundRect(368, 132, 704, 556, 32, '#FAF6EC');
+      }
+
+      function triggerCues(t) {
+        // Sound & visual ripple cues at milestone timestamps
+        const cues = [
+          { time: 3.3, fn: () => { spawnRipple(NODES[1].x, NODES[1].y, 'rgba(255, 107, 152, 0.45)', 72); playChime(523.25, 0.4, 0.11); } },
+          { time: 7.35, fn: () => { spawnRipple(NODES[0].x, NODES[0].y, 'rgba(255, 206, 52, 0.5)', 64); spawnSparkles(NODES[0].x, NODES[0].y, 7); playChime(659.25, 0.4, 0.11); } },
+          { time: 11.25, fn: () => { spawnRipple(NODES[2].x, NODES[2].y, 'rgba(255, 206, 52, 0.5)', 64); spawnSparkles(NODES[2].x, NODES[2].y, 7); playChime(783.99, 0.4, 0.11); } },
+          { time: 15.15, fn: () => {
+            spawnRipple(NODES[1].x, NODES[1].y, 'rgba(255, 107, 152, 0.55)', 82);
+            spawnSparkles(NODES[1].x, NODES[1].y, 10);
+            playChime(1046.5, 0.55, 0.12);
+          } }
+        ];
+        for (let i = 0; i < cues.length; i++) {
+          if (t >= cues[i].time && lastTriggeredCue < i) {
+            lastTriggeredCue = i;
+            cues[i].fn();
+          }
+        }
+      }
+
+      function updateEffects(dt, activePenX, activePenY, isDrawingSegment) {
+        if (isDrawingSegment && Math.random() < 0.35) {
+          particles.push({
+            x: activePenX + (Math.random() - 0.5) * 10,
+            y: activePenY + (Math.random() - 0.5) * 10,
+            vx: (Math.random() - 0.5) * 24,
+            vy: -15 - Math.random() * 25,
+            size: 3.5 + Math.random() * 3.5,
+            life: 1.0,
+            color: Math.random() < 0.5 ? '#FFCE34' : '#FF8FB1',
+            star: Math.random() < 0.5
+          });
+        }
+
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.life -= dt * 1.45;
+          rp.r = lerp(rp.maxR, 16, Math.max(0, rp.life));
+          if (rp.life <= 0) ripples.splice(i, 1);
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.life -= dt * 1.5;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+      }
+
+      let prevNow = performance.now();
+
+      function render(now) {
+        const dt = Math.min(0.05, (now - prevNow) / 1000);
+        prevNow = now;
+
+        const elapsed = (now - startTime) / 1000;
+        if (elapsed >= TOTAL_CYCLE) {
+          restartAnimation();
+        }
+        const t = Math.min(ANIM_DURATION, ((now - startTime) / 1000));
+
+        triggerCues(t);
+
+        // Compute responsive viewport transform
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cw = canvas.clientWidth || window.innerWidth;
+        const ch = canvas.clientHeight || window.innerHeight;
+        if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+          canvas.width = Math.round(cw * dpr);
+          canvas.height = Math.round(ch * dpr);
+        }
+
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#D9F2EC';
+        ctx.fillRect(0, 0, cw, ch);
+
+        const scale = Math.min(cw / W, ch / H);
+        const ox = (cw - W * scale) * 0.5;
+        const oy = (ch - H * scale) * 0.5;
+        ctx.translate(ox, oy);
+        ctx.scale(scale, scale);
+
+        drawBackground();
+
+        // Compute animation progress for the 3 opening segments
+        const pSeg1 = easeInOutCubic((t - 4.2) / (7.4 - 4.2));
+        const pSeg2 = easeInOutCubic((t - 8.1) / (11.3 - 8.1));
+        const pSeg3 = easeInOutCubic((t - 12.0) / (15.2 - 12.0));
+
+        // Stylus position & lift state
+        let penX = 455;
+        let penY = 265;
+        let penLift = 38;
+        let isMovingEdge = false;
+
+        if (t < 1.8) {
+          // Hovering gently near top-left of board while Princess inspects shape
+          penX = 455 + Math.sin(t * 2.4) * 6;
+          penY = 268 + Math.cos(t * 2.4) * 5;
+          penLift = 38;
+        } else if (t < 3.3) {
+          // Gliding in the air over to starting dot NODES[1]
+          const u = easeInOutCubic((t - 1.8) / 1.5);
+          penX = lerp(455, NODES[1].x, u);
+          penY = lerp(268, NODES[1].y, u);
+          penLift = lerp(38, 30, u);
+        } else if (t < 4.2) {
+          // Pressing down onto NODES[1] and holding contact!
+          const u = easeOutBack((t - 3.3) / 0.55);
+          penX = NODES[1].x;
+          penY = NODES[1].y;
+          penLift = Math.max(0, lerp(30, 0, clamp01(u)));
+        } else if (t < 7.4) {
+          penX = lerp(NODES[1].x, NODES[0].x, pSeg1);
+          penY = lerp(NODES[1].y, NODES[0].y, pSeg1);
+          penLift = 0;
+          isMovingEdge = true;
+        } else if (t < 8.1) {
+          penX = NODES[0].x;
+          penY = NODES[0].y;
+          penLift = 0;
+        } else if (t < 11.3) {
+          penX = lerp(NODES[0].x, NODES[2].x, pSeg2);
+          penY = lerp(NODES[0].y, NODES[2].y, pSeg2);
+          penLift = 0;
+          isMovingEdge = true;
+        } else if (t < 12.0) {
+          penX = NODES[2].x;
+          penY = NODES[2].y;
+          penLift = 0;
+        } else if (t < 15.2) {
+          penX = lerp(NODES[2].x, NODES[1].x, pSeg3);
+          penY = lerp(NODES[2].y, NODES[1].y, pSeg3);
+          penLift = 0;
+          isMovingEdge = true;
+        } else {
+          // Handoff state: stays pressed down on NODES[1] without finishing!
+          penX = NODES[1].x;
+          penY = NODES[1].y;
+          penLift = 0;
+        }
+
+        updateEffects(dt, penX, penY, isMovingEdge);
+
+        // 1. Draw all 9 base untraced track lines
+        for (let i = 0; i < EDGES.length; i++) {
+          const a = NODES[EDGES[i][0]];
+          const b = NODES[EDGES[i][1]];
+          fillCapsuleLine(a.x, a.y, b.x, b.y, 20, '#E3DDD1');
+          fillCapsuleLine(a.x, a.y, b.x, b.y, 12, '#EDE8DE');
+        }
+
+        // 2. During handoff (t >= 15.2s), softly shimmer the two next candidate untraced branches from Node 1
+        //    (Edges [1,3] and [1,4]) so the viewer sees how the stroke could continue, while 6 edges remain!
+        if (t >= 15.2) {
+          const handoffPhase = t - 15.2;
+          const candidateEdges = [
+            [NODES[1], NODES[3]],
+            [NODES[1], NODES[4]]
+          ];
+          for (let c = 0; c < candidateEdges.length; c++) {
+            const pA = candidateEdges[c][0];
+            const pB = candidateEdges[c][1];
+            const glowAlpha = 0.22 + 0.16 * Math.sin(handoffPhase * 4.5 + c * 1.4);
+            fillCapsuleLine(pA.x, pA.y, pB.x, pB.y, 22, `rgba(255, 198, 66, ${glowAlpha})`);
+
+            // Soft traveling invitation beads flowing down both candidate branches
+            for (let b = 0; b < 3; b++) {
+              const prog = ((handoffPhase * 0.55 + b * 0.33 + c * 0.16) % 1);
+              const bx = lerp(pA.x, pB.x, prog);
+              const by = lerp(pA.y, pB.y, prog);
+              const bAlpha = Math.sin(prog * Math.PI) * 0.85;
+              ctx.fillStyle = `rgba(255, 179, 56, ${bAlpha})`;
+              ctx.beginPath();
+              ctx.arc(bx, by, 6.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
+        // 3. Draw traced coral-pink stroke segments (ONLY first 3 of 9 edges!)
+        const traceSegments = [
+          { a: NODES[1], b: NODES[0], prog: t >= 4.2 ? pSeg1 : 0 },
+          { a: NODES[0], b: NODES[2], prog: t >= 8.1 ? pSeg2 : 0 },
+          { a: NODES[2], b: NODES[1], prog: t >= 12.0 ? pSeg3 : 0 }
+        ];
+
+        for (let s = 0; s < traceSegments.length; s++) {
+          const seg = traceSegments[s];
+          if (seg.prog > 0.001) {
+            const tx = lerp(seg.a.x, seg.b.x, seg.prog);
+            const ty = lerp(seg.a.y, seg.b.y, seg.prog);
+            fillCapsuleLine(seg.a.x, seg.a.y, tx, ty, 24, '#FF5783');
+            fillCapsuleLine(seg.a.x, seg.a.y, tx, ty, 11, '#FF8FB0');
+          }
+        }
+
+        // 4. Starting-point invitation ring before touchdown (1.6s - 3.4s)
+        if (t >= 1.5 && t < 3.6) {
+          const pulse = 0.5 + 0.5 * Math.sin((t - 1.5) * 6.5);
+          fillRing(NODES[1].x, NODES[1].y, 33 + pulse * 8, 26 + pulse * 8, 'rgba(255, 194, 52, 0.55)');
+        }
+
+        // 5. Draw ripples
+        for (let i = 0; i < ripples.length; i++) {
+          const rp = ripples[i];
+          fillRing(rp.x, rp.y, rp.r, Math.max(0, rp.r - 6), rp.color.replace(/[\d.]+\)$/, (rp.life * 0.55).toFixed(2) + ')'));
+        }
+
+        // 6. Draw all 6 vertex dots
+        for (let i = 0; i < NODES.length; i++) {
+          const nd = NODES[i];
+          let visited = false;
+          if (i === 1 && t >= 3.35) visited = true;
+          if (i === 0 && t >= 7.35) visited = true;
+          if (i === 2 && t >= 11.25) visited = true;
+
+          if (visited) {
+            ctx.fillStyle = '#FF4777';
+            ctx.beginPath();
+            ctx.arc(nd.x, nd.y, 21, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFF7EA';
+            ctx.beginPath();
+            ctx.arc(nd.x, nd.y, 9.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = '#C7BFB0';
+            ctx.beginPath();
+            ctx.arc(nd.x, nd.y, 19, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFDF7';
+            ctx.beginPath();
+            ctx.arc(nd.x, nd.y, 8.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 7. Draw floating sparkles
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          ctx.globalAlpha = clamp01(p.life);
+          if (p.star) {
+            fillStar(p.x, p.y, 4, p.size * 1.35, p.size * 0.55, p.life * 3, p.color);
+          } else {
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.globalAlpha = 1;
+
+        // 8. Draw Princess watching & guiding beside the puzzle card
+        const blinkCycle = (t % 4.1);
+        const isBlinking = (blinkCycle > 3.85 && blinkCycle < 4.02);
+        const gazeTargetX = t < 15.4 ? clamp01((penX - 450) / 500) * 5.2 : 0;
+        const gazeTargetY = t < 15.4 ? ((penY - 400) / 300) * 2.8 : 0;
+        const armGuiding = t >= 1.6 && t < 15.5
+          ? clamp01(Math.min((t - 1.6) / 0.6, (15.5 - t) / 0.6))
+          : 0;
+        const handoffBounce = t >= 15.3
+          ? -Math.abs(Math.sin((t - 15.3) * 4.2)) * 8 * Math.exp(-(t - 15.3) * 0.55)
+          : 0;
+        const headTilt = t < 1.8
+          ? -0.07 * Math.sin(t * 2.2)
+          : t >= 15.3
+            ? 0.08 * Math.sin((t - 15.3) * 3.2)
+            : 0.04;
+
+        drawPrincess(182, 520, 1.36, {
+          time: t,
+          gazeX: gazeTargetX,
+          gazeY: gazeTargetY,
+          blink: isBlinking,
+          armLift: armGuiding,
+          headTilt: headTilt,
+          bounceOffset: handoffBounce,
+          happyMouth: t >= 15.15
+        });
+
+        // 9. Draw Magic Stylus (crayon)
+        drawMagicStylus(penX, penY, penLift, t);
+
+        // 10. Sleek wordless timeline progress pill along bottom of card
+        const barX = 480;
+        const barY = 702;
+        const barW = 480;
+        fillRoundRect(barX, barY, barW, 10, 5, '#EAE3D5');
+        const fillW = Math.max(10, barW * (t / ANIM_DURATION));
+        fillRoundRect(barX, barY, fillW, 10, 5, '#FF85A8');
+
+        // Gentle fade overlay right before loop restart
+        if (elapsed > ANIM_DURATION + LOOP_HOLD - 0.45) {
+          const fadeOut = clamp01((elapsed - (ANIM_DURATION + LOOP_HOLD - 0.45)) / 0.45);
+          ctx.fillStyle = `rgba(217, 242, 236, ${fadeOut})`;
+          ctx.fillRect(0, 0, W, H);
+        }
+
+        ctx.restore();
+        animId = requestAnimationFrame(render);
+      }
+
+      window.addEventListener('load', function () {
+        if (animId) cancelAnimationFrame(animId);
+        startTime = performance.now();
+        prevNow = startTime;
+        animId = requestAnimationFrame(render);
+      });
+    })();
+  </script>
+</body>
+</html>
