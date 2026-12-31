@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>&#8203;</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#E0F5FF}body{display:grid;place-items:center}svg{display:block;width:min(100vw,177.778vh);height:min(100vh,56.25vw);touch-action:manipulation}</style></head>
+<body><svg id="s" viewBox="0 0 960 540" aria-hidden="true"></svg>
+<script>
+'use strict';
+// ===== 共通部品 =====
+const S=document.getElementById('s');
+const G=(h='',p=S)=>{const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.innerHTML=h;p.appendChild(g);return g};
+const C=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),L=(a,b,p)=>a+(b-a)*p,E=p=>p*p*(3-2*p);
+const R=(t,a,b)=>E(C((t-a)/(b-a))),W=(t,a,b,d=.25)=>R(t,a,a+d)-R(t,b-d,b);
+const K=(t,k)=>{for(let i=1;i<k.length;i++)if(t<k[i][0])return L(k[i-1][1],k[i][1],R(t,k[i-1][0],k[i][0]));return k[k.length-1][1]};
+const pop=(t,a,d=.4)=>{const p=C((t-a)/d),q=p-1;return p?1+q*q*(2.7*q+1.7):0};
+const hop=(t,a,b,n,h)=>t<a||t>b?0:Math.abs(Math.sin((t-a)/(b-a)*n*Math.PI))*h;
+const at=(g,x,y,s=1,r=0,sy=s)=>g.setAttribute('transform',`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${r.toFixed(2)}) scale(${s.toFixed(4)} ${sy.toFixed(4)})`);
+const op=(g,v)=>{g.style.display=v>.004?'':'none';g.style.opacity=v>.996?'':v};
+const el=(x,y,a,b,f)=>`<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${f}"/>`,ci=(x,y,r,f)=>el(x,y,r,r,f);
+const re=(x,y,w,h,r,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}"/>`;
+const pa=(d,f)=>`<path d="${d}" fill="${f}"/>`,ln=(d,c,w)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const gg=(x,y,s,h,r=0)=>`<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})">${h}</g>`;
+// お姫様（足元が原点。L・R は腕の角度で 0=下 90=横 180=上）
+function Princess(p,c='#F5445D'){
+ const sh=G('<ellipse rx="58" ry="7" fill="#1F3B6E" opacity=".16"/>',p),o=G('',p),SK='#FFCB89';
+ const back=G(pa('M-69 90C-69 56-37 35 0 35S69 53 69 92V122C69 134 76 138 76 143C76 158 52 168 40 162Q0 176-40 162C-52 168-76 158-76 143C-76 138-69 134-69 122Z','#8E3F2C'),o);
+ const ft=[-1,1].map(m=>G(`<g transform="scale(${m} 1)">`+pa('M5 228H33V258H5Z','#FFE8CD')+pa('M5 253V265Q5 270 11 270H37Q47 270 46 262C45 255 38 252 33 252Q21 258 5 253','#BD214B')+'</g>',o));
+ G(pa('M-30 144Q-22 138 0 138T30 144L25 178C47 189 64 215 67 233Q69 239 61 241C31 250-31 250-61 241Q-69 239-67 233C-64 215-47 189-25 178Z',c)+ci(0,156,7.5,'#FFCA39'),o);
+ const hd=G(ci(-52,103,11,'#FFBD80')+ci(52,103,11,'#FFBD80')+pa('M0 43C-37 43-54 65-54 100C-54 128-32 146 0 146S54 128 54 100C54 65 37 43 0 43','#FFD798'),o);
+ const lk=G('',hd),ey=G(el(-24,0,6.8,10,'#301E2B')+el(24,0,6.8,10,'#301E2B'),lk),mo=G('',lk);
+ G(pa('M-69.700 100C-73 55-45 24 0 24C42 24 73 53 69.700 100Q64 90 54 92C48 76 31 75 20 50C4 68-22 72-45 74Q-51 81-54 92Q-64 90-69 100','#A34B31')+pa('M-34 14L-16.500 22Q-14 23-12.500 20L0 4L12.500 20Q14 23 16.500 22L34 14L28 39Q0 32-28 39Z','#FFCE34')+ci(0,5,5,'#FFCE34')+ci(-33.500,14.500,4.700,'#FFCE34')+ci(33.500,14.500,4.700,'#FFCE34')+el(0,23,5.500,7.500,'#BD214B'),hd);
+ const ar=[-1,1].map(m=>{const r=G('',o);return{r,l:G(ln('M0 8V40',SK,17),r).firstChild,h:G(ci(0,0,12.500,SK),r),s:G(el(0,6,17,20,c),r)}});
+ const M={smile:ln('M-12 122Q0 132 12 122','#632D32',4),big:pa('M-14 119H14C13 139-13 139-14 119Z','#632D32'),o:el(0,126,6,7.500,'#632D32'),sad:ln('M-10 129Q0 120 10 129','#632D32',4)};
+ let q={},lm='';
+ const me={set(n){q=Object.assign({x:0,y:500,s:1,h:0,L:28,R:28,eL:0,eR:0,tilt:0,look:0,up:0,m:'smile',step:0,t:0},n);
+  at(sh,q.x,q.y,q.s*(1-q.h*.004));at(o,q.x,q.y-q.h-270*q.s,q.s);
+  const T=`rotate(${q.tilt.toFixed(2)} 0 145)`;back.setAttribute('transform',T);hd.setAttribute('transform',T);
+  at(lk,q.look*9,-q.up*6);at(ey,0,101,1,0,q.t%3.3>3.14?.12:1);if(lm!==q.m)mo.innerHTML=M[lm=q.m];
+  ft.forEach((g,i)=>at(g,0,-9*Math.max(0,Math.sin(q.step+i*Math.PI))));
+  ar.forEach((a,i)=>{const m=i?1:-1,l=44+(i?q.eR:q.eL);at(a.r,m*36,157,1,-m*(i?q.R:q.L));a.l.setAttribute('d',`M0 8V${(l-4).toFixed(1)}`);at(a.h,0,l)})}};
+ return me}
+// ゆびさす手（指先が原点）。k=[[時刻,x,y]…] taps=[押す時刻…]
+function Hand(p){const r=G(ci(0,0,34,'#FFFFFF'),p),g=G(ln('M0 9L13 36','#FFCB89',19)+ci(24,53,21,'#FFCB89')+ln('M8 50L2 41','#FFCB89',13)+ln('M35 77L39 86','#F5445D',34),p);
+ return(t,k,taps,v=1)=>{const x=K(t,k.map(a=>[a[0],a[1]])),y=K(t,k.map(a=>[a[0],a[2]]));let q=0,w=0;for(const a of taps){q=Math.max(q,1-Math.abs(t-a)/.17);if(t>=a&&t<a+.45)w=(t-a)/.45}
+  at(g,x+(1-q)*7,y+(1-q)*16,1.25-.1*q);op(g,v);at(r,x,y,.4+w);op(r,w?.75*(1-w):0);return[x,y]}}
+function run(D,draw,bg){const v=G(re(0,0,960,540,0,bg));let T=0,z=0,hold=false;
+ const show=t=>{draw(Math.min(t,D));op(v,t<.4?1-t/.4:t>D?(t-D)/.4:0)};
+ const f=n=>{if(!hold){if(z)T+=Math.min((n-z)/1000,.1);if(T>D+.4)T=0;show(T)}z=n;requestAnimationFrame(f)};
+ show(0);requestAnimationFrame(f);addEventListener('pointerdown',()=>{T=0});window.__D=D+.4;window.__seek=t=>{hold=true;show(t)}}
+
+// ===== ピクロス 方針A：「5」の行をぜんぶ → たての「2」が きまる → 「1 1」は はしとはし =====
+let bg=re(0,0,960,540,0,'#E0F5FF');for(let x=8;x<960;x+=36)bg+=re(x,0,2,540,0,'#C7E8FA');for(let y=20;y<540;y+=36)bg+=re(0,y,960,2,0,'#C7E8FA');
+const pencil=(c,l)=>re(-23,-72,46,158,8,c)+re(-14,-68,10,150,5,l)+re(-23,72,46,36,11,'#FF9598')+re(-24,58,48,24,4,'#C5D6EE')+pa('M-23-66L0-135L23-66Q12-78 7-67Q0-78-7-67Q-14-78-23-66Z','#FFE4AD')+pa('M-8-110L0-135L8-110Q0-106-8-110Z',c);
+G(bg+gg(905,75,.8,pencil('#FFB322','#FFE666'),162)+gg(588,95,.62,pencil('#20B896','#75E8C7'),-16));
+const B=G();at(B,-132,-38,.7); // 実画面の座標
+const INK='#F4447D',CX=c=>459.6+103.9*c,CY=r=>304+103.9*r;
+G(re(229,84,722,723,48,'#3B6ABA')+re(229,70,722,725,48,'#6E9FEA')+re(248,94,685,683,27,'#447AC0')+re(252,98,677,675,24,'#E3F1FF')
+ +ci(326,171,56,'#BAD8F3')+ci(326,171,52,'#FFF')+gg(332,161,1,pa('M-9 6Q-20-66 0-68Q20-66 9 6Z','#FFBF46')+pa('M0 17Q30 29 1 50L-13 59Q-11 52-15 42Q-24 24 0 17',INK)+re(-14,-4,28,26,5,'#BBD2ED'),38)
+ +re(404,248,526,526,13,'#7F9FC8'),B);
+const wash=[],mk=(x,y)=>{const g=G(re(x-51,y-51,102,102,5,'#FFF1A0'),B);return g};
+const cellBase=[];for(let r=0;r<5;r++)for(let c=0;c<5;c++)G(re(CX(c)-50.5,CY(r)-50.5,101,101,5,'#FFFEFA'),B);
+for(let r=0;r<5;r++){wash.push([]);for(let c=0;c<5;c++)wash[r].push(mk(CX(c),CY(r)))}
+// はじめからある しるし（実画面と同じ）
+const cross=(c,w,z)=>ln(`M${-z}-${z}L${z} ${z}M${-z} ${z}L${z}-${z}`,c,w);
+G(gg(CX(0),CY(0),1,cross('#C0CFE3',4.500,7))+[[1,1],[2,2],[1,3]].map(([c,r])=>ci(CX(c),CY(r),8.500,INK)).join(''),B);
+// 手がかり
+const U=26.5,rowH=[[1,1],[5],[5],[3],[1]],colH=[[2],[4],[4],[4],[2]];
+function chips(h,row,k){const out=[];let e=0;[...h].reverse().forEach(n=>{const w=n*U+10.6,g=G('',B),i=e+w/2;e+=w+6.4;
+  const cx=row?396-i:CX(k),cy=row?CY(k):240-i,box=(f,d=0)=>row?re(-w/2+d,-23+d,w-2*d,46-2*d,17-d,f):re(-23+d,-w/2+d,46-2*d,w-2*d,17-d,f);
+  const a=G(box('#82A8D9')+box('#FDFDFF',2.5),g),b=G(box('#36B996')+box('#C6F6DF',2.5),g);
+  const dots=[...Array(n)].map((_,j)=>{const o=(j-(n-1)/2)*U,d=G(ci(0,0,9.500,INK),g);return{d,x:row?o:0,y:row?0:o}});out.unshift({g,a,b,cx,cy,dots})});return out}
+const rc=rowH.map((h,i)=>chips(h,1,i)),cc=colH.map((h,i)=>chips(h,0,i));
+// ぬる じゅんばん
+const T1=[3,3.4,3.8,4.2,4.6],T2=[6.4,6.7,7,7.3,7.6],TX=[9.6,9.95],T3=[12.6,13.4];
+const PAINT=[...T1.map((t,c)=>[1,c,t]),...T2.map((t,c)=>[2,c,t]),[0,1,T3[0]],[0,3,T3[1]]];
+const cells=PAINT.map(([r,c,t])=>({r,c,t,g:G(re(-48,-48,96,96,9,'#D42A64')+re(-45,-45,90,90,7,INK),B)}));
+const X=G(cross('#809BB8',7,14),B);
+const doneR=[13.65,4.85,7.85,99,99],doneC=[7.85,99,99,99,7.85];
+const P=Princess(G()),hand=Hand(B);
+const path=[[0,900,860],[.8,900,860],[1.3,275,440],[2.2,380,440],[2.8,CX(0),CY(1)],[3.05,CX(0),CY(1)],[3.35,CX(1),CY(1)],[3.75,CX(2),CY(1)],[4.15,CX(3),CY(1)],[4.55,CX(4),CY(1)],[4.7,CX(4),CY(1)],[5.4,275,545],[5.9,380,545],[6.3,CX(0),CY(2)],[6.45,CX(0),CY(2)],[6.65,CX(1),CY(2)],[6.95,CX(2),CY(2)],[7.25,CX(3),CY(2)],[7.55,CX(4),CY(2)],[7.7,CX(4),CY(2)],[8.2,985,470],[8.9,985,470],[9.5,CX(4),CY(0)],[10,CX(4),CY(0)],[10.7,340,345],[11.8,340,345],[12.5,CX(1),CY(0)],[12.7,CX(1),CY(0)],[13.3,CX(3),CY(0)],[13.5,CX(3),CY(0)],[14.2,985,470]];
+const taps=[...T1,...T2,...TX,...T3];
+run(16,t=>{
+ // 数の まるが 1つずつ はずむと、同じ数だけ マスも 光る
+ const cue=[[1,1.2,2.5],[2,5.3,6.2]];
+ wash.forEach((w,r)=>w.forEach((g,c)=>{let v=0;cue.forEach(([k,a,b])=>{if(r===k)v=Math.max(v,W(t,a+c*(b-a-.3)/5,b+.4,.15))});
+  if((c===0||c===4)&&(r===1||r===2))v=Math.max(v,0);if(r===0&&(c===1||c===3))v=Math.max(v,W(t,11.1+(c-1)*.25,14.1));op(g,v)}));
+ const bump=(r,c)=>{let v=0;if(c===0||c===4)v=W(t,8,9.1)*(r<3&&r>0?1:0);if(r===0&&t>13.7)v=W(t,13.8,14.9);return v};
+ cells.forEach(o=>{const p=pop(t,o.t,.32);at(o.g,CX(o.c),CY(o.r),p*(1+.09*Math.abs(Math.sin(t*6))*bump(o.r,o.c)))});
+ op(X,t>TX[1]?1:0);at(X,CX(4),CY(0),pop(t,TX[1],.3)||.001);
+ const chip=(arr,done,pulse)=>arr.forEach((o,i)=>{const s=1+.13*pulse(i);at(o.g,o.cx,o.cy,s);const d=R(t,done,done+.2);op(o.b,d);
+  o.dots.forEach((q,j)=>at(q.d,q.x,q.y,1+.35*o.k(j)))});
+ rc.forEach((arr,r)=>{arr.forEach((o,i)=>o.k=j=>{let v=0;cue.forEach(([k,a,b])=>{if(k===r)v=Math.sin(Math.PI*C((t-a-j*(b-a-.3)/5)/.35))});return v>0?v:0});
+  chip(arr,doneR[r],i=>r===0?Math.sin(Math.PI*C((t-10.9-i*.5)/.5))+.6*W(t,13.7,14.4):.6*W(t,doneR[r],doneR[r]+.6))});
+ cc.forEach((arr,c)=>{arr.forEach(o=>o.k=()=>0);chip(arr,doneC[c],()=>(c===0||c===4)?W(t,7.9,9)*Math.abs(Math.sin(t*6)):0)});
+ hand(t,path,taps,W(t,.7,14.8));
+ let m='smile',tilt=0,l=28,h=0,r=28;
+ const n1=W(t,7.9,9.2);if(n1>.2){m='o';l=L(28,115,n1);tilt=-5*n1}
+ const n2=W(t,10.7,12.2);if(n2>0){tilt=6*n2;l=L(28,100,n2)}
+ if(t>13.8){const v=R(t,13.8,14.1);m='big';l=r=L(28,140,v);h=hop(t,14,15.8,3,18)}
+ P.set({x:752,y:514,s:1.34,t,look:-.8,up:t>10&&t<13?.5:.1,m,tilt,L:l,R:r,h});
+},'#E0F5FF');
+</script></body></html>
