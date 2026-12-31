@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>elim - A</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #EFE5D4;
+    touch-action: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #stage-wrap {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas {
+    display: block;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <canvas id="stage"></canvas>
+</div>
+<script>
+(() => {
+  'use strict';
+
+  const LOGICAL_W = 1180;
+  const LOGICAL_H = 820;
+  const DURATION = 18.0; // 18.0 seconds (~15-20s requirement)
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+
+  let scale = 1;
+  let dpr = 1;
+
+  // Playback state
+  let currentTime = 0;
+  let isPlaying = true;
+  let lastTimestamp = null;
+  let isScrubbing = false;
+  let soundEnabled = true;
+  let audioCtx = null;
+  let triggeredCues = new Set();
+
+  // Hit areas in logical coordinates (1180x820)
+  const UI_CONTROLS = {
+    playBtn: { x: 430, y: 778, r: 18 },
+    bar: { x: 468, y: 768, w: 236, h: 20 },
+    replayBtn: { x: 724, y: 778, r: 18 },
+    soundBtn: { x: 768, y: 778, r: 18 }
+  };
+
+  // Board geometry (generous breathing room between plate tray and stamp buttons)
+  const BOARD = {
+    x: 318,
+    y: 88,
+    w: 804,
+    h: 650,
+    colX: [535, 667, 799],
+    rowY: [298, 424, 550],
+    cellSize: 108,
+    animalX: 404,
+    headerY: 172,
+    plateX: 968,
+    btnCircle: { x: 958, y: 678, r: 33 },
+    btnCross: { x: 1044, y: 678, r: 33 }
+  };
+
+  // Easing utilities
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const invLerp = (a, b, v) => clamp((v - a) / (b - a), 0, 1);
+  const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+  const easeInOutCubic = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const easeOutBack = t => {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  };
+
+  // WebAudio procedural celesta/woodblock cues (unlocked on gesture)
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freq, dur = 0.25, type = 'sine', gainPeak = 0.08) {
+    if (!soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  const SOUND_SCHEDULE = [
+    { t: 2.3, fn: () => playTone(523.25, 0.22, 'sine', 0.06) },
+    { t: 4.1, fn: () => playTone(659.25, 0.26, 'sine', 0.07) },
+    { t: 6.2, fn: () => { playTone(783.99, 0.28, 'triangle', 0.09); setTimeout(() => playTone(1046.5, 0.32, 'sine', 0.08), 90); } },
+    { t: 9.8, fn: () => playTone(587.33, 0.16, 'triangle', 0.06) },
+    { t: 11.2, fn: () => playTone(440.0, 0.18, 'triangle', 0.07) },
+    { t: 12.7, fn: () => playTone(415.3, 0.18, 'triangle', 0.07) },
+    { t: 14.3, fn: () => { playTone(659.25, 0.25, 'sine', 0.06); setTimeout(() => playTone(783.99, 0.35, 'sine', 0.06), 140); } }
+  ];
+
+  function checkAudioCues(prevT, currT) {
+    for (let i = 0; i < SOUND_SCHEDULE.length; i++) {
+      const cue = SOUND_SCHEDULE[i];
+      if (!triggeredCues.has(i) && prevT <= cue.t && currT >= cue.t) {
+        triggeredCues.add(i);
+        cue.fn();
+      }
+    }
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    scale = Math.min(vw / LOGICAL_W, vh / LOGICAL_H);
+    const cssW = Math.round(LOGICAL_W * scale);
+    const cssH = Math.round(LOGICAL_H * scale);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    render(currentTime);
+  }
+
+  // Flat vector helpers (ZERO stroke outlines!)
+  function fillRoundRect(x, y, w, h, r, color) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillCircle(x, y, r, color) {
+    if (r <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillEllipse(x, y, rx, ry, rot, color) {
+    if (rx <= 0 || ry <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillRing(x, y, rOuter, rInner, color) {
+    if (rOuter <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, rOuter, 0, Math.PI * 2, false);
+    ctx.arc(x, y, Math.max(0.1, rInner), 0, Math.PI * 2, true);
+    ctx.fill('evenodd');
+  }
+
+  function fillCapsule(x1, y1, x2, y2, radius, color) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    ctx.save();
+    ctx.translate(x1, y1);
+    ctx.rotate(ang);
+    fillRoundRect(-radius, -radius, len + radius * 2, radius * 2, radius, color);
+    ctx.restore();
+  }
+
+  function drawFlatSmile(x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, w, 0.12 * Math.PI, 0.88 * Math.PI, false);
+    ctx.quadraticCurveTo(x, y + h * 0.35, x - w * Math.cos(0.12 * Math.PI), y + w * Math.sin(0.12 * Math.PI));
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawFlatCross(x, y, size, thickness, color) {
+    const d = size * 0.5;
+    fillCapsule(x - d, y - d, x + d, y + d, thickness * 0.5, color);
+    fillCapsule(x + d, y - d, x - d, y + d, thickness * 0.5, color);
+  }
+
+  // Flat number "1" for puzzle level badge
+  function drawFlatDigitOne(cx, cy, s, color) {
+    fillRoundRect(cx - s * 0.16, cy - s * 0.46, s * 0.32, s * 0.92, s * 0.14, color);
+    fillCapsule(cx - s * 0.30, cy - s * 0.24, cx - s * 0.04, cy - s * 0.40, s * 0.13, color);
+    fillRoundRect(cx - s * 0.36, cy + s * 0.28, s * 0.72, s * 0.22, s * 0.11, color);
+  }
+
+  // ----- CHARACTERS (100% Flat Color Planes, Zero Outlines, Dot Eyes) -----
+
+  function drawAnimal(type, cx, cy, s = 1, happy = 0, shakeX = 0) {
+    ctx.save();
+    ctx.translate(cx + shakeX, cy);
+    ctx.scale(s, s);
+
+    const bounceY = -Math.sin(happy * Math.PI) * 6;
+    ctx.translate(0, bounceY);
+
+    if (type === 0) {
+      // Honey Bear
+      fillCircle(-26, -24, 14, '#DE9B48');
+      fillCircle(26, -24, 14, '#DE9B48');
+      fillCircle(-25, -23, 7.5, '#FCE8C5');
+      fillCircle(25, -23, 7.5, '#FCE8C5');
+      fillEllipse(0, 2, 36, 33, 0, '#F2B05E');
+      fillEllipse(0, 10, 16, 12.5, 0, '#FFF3D6');
+      fillEllipse(0, 5, 5.5, 4, 0, '#6E4528');
+      fillEllipse(-21, 8, 6.5, 4.2, 0, '#F78C7A');
+      fillEllipse(21, 8, 6.5, 4.2, 0, '#F78C7A');
+      fillCircle(-13, -4, 3.6, '#2A211D');
+      fillCircle(13, -4, 3.6, '#2A211D');
+      drawFlatSmile(0, 9 + (happy > 0.2 ? 1 : 0), happy > 0.2 ? 7.5 : 5, happy > 0.2 ? 7 : 3.5, '#6E4528');
+    } else if (type === 1) {
+      // Orange Tabby Cat
+      ctx.fillStyle = '#E5883E';
+      ctx.beginPath();
+      ctx.moveTo(-33, -8); ctx.lineTo(-27, -37); ctx.lineTo(-7, -23); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(33, -8); ctx.lineTo(27, -37); ctx.lineTo(7, -23); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#FFC2B8';
+      ctx.beginPath();
+      ctx.moveTo(-28, -12); ctx.lineTo(-24, -30); ctx.lineTo(-12, -21); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(28, -12); ctx.lineTo(24, -30); ctx.lineTo(12, -21); ctx.closePath(); ctx.fill();
+
+      fillEllipse(0, 3, 35, 31, 0, '#F49D52');
+      fillRoundRect(-3, -25, 6, 11, 3, '#D9772E');
+      fillRoundRect(-11, -23, 5, 8, 2.5, '#D9772E');
+      fillRoundRect(6, -23, 5, 8, 2.5, '#D9772E');
+      fillEllipse(-6, 10, 9, 7.5, 0, '#FFF5E4');
+      fillEllipse(6, 10, 9, 7.5, 0, '#FFF5E4');
+      fillEllipse(0, 5, 4.6, 3.3, 0, '#E05D6F');
+      fillEllipse(-21, 9, 6.2, 4, 0, '#FF8585');
+      fillEllipse(21, 9, 6.2, 4, 0, '#FF8585');
+      fillCircle(-13, -3, 3.6, '#2A211D');
+      fillCircle(13, -3, 3.6, '#2A211D');
+      drawFlatSmile(0, 10, happy > 0.2 ? 7 : 4.8, happy > 0.2 ? 6 : 3.2, '#7A4322');
+    } else {
+      // Cream Rabbit
+      fillEllipse(-14, -31, 8.5, 22, -0.1, '#FFFFFF');
+      fillEllipse(14, -31, 8.5, 22, 0.1, '#FFFFFF');
+      fillEllipse(-14, -30, 4.5, 14, -0.1, '#FFADC0');
+      fillEllipse(14, -30, 4.5, 14, 0.1, '#FFADC0');
+      fillEllipse(0, 6, 34, 30, 0, '#FFFFFF');
+      fillEllipse(-20, 11, 6.5, 4.2, 0, '#FFA8BA');
+      fillEllipse(20, 11, 6.5, 4.2, 0, '#FFA8BA');
+      fillEllipse(0, 6, 4.2, 3, 0, '#F47C98');
+      fillCircle(-12.5, 0, 3.5, '#2A211D');
+      fillCircle(12.5, 0, 3.5, '#2A211D');
+      drawFlatSmile(0, 11, happy > 0.2 ? 6.8 : 4.6, happy > 0.2 ? 6 : 3.2, '#9A5B66');
+    }
+
+    ctx.restore();
+  }
+
+  // ----- FOODS (100% Flat Color Planes, Zero Outlines) -----
+
+  function drawFood(type, cx, cy, s = 1) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+
+    if (type === 0) {
+      // Strawberry
+      ctx.fillStyle = '#F5445D';
+      ctx.beginPath();
+      ctx.moveTo(0, 28);
+      ctx.bezierCurveTo(-24, 18, -28, -8, -14, -18);
+      ctx.quadraticCurveTo(0, -23, 14, -18);
+      ctx.bezierCurveTo(28, -8, 24, 18, 0, 28);
+      ctx.closePath();
+      ctx.fill();
+      const seeds = [[-9, -3], [9, -3], [0, 3], [-10, 10], [10, 10], [0, 16]];
+      for (const [sx, sy] of seeds) {
+        fillEllipse(sx, sy, 2.2, 3.2, 0, '#FFE4EC');
+      }
+      fillEllipse(-10, -19, 10, 5, -0.35, '#63C252');
+      fillEllipse(10, -19, 10, 5, 0.35, '#63C252');
+      fillEllipse(0, -20, 8, 5.5, 0, '#74D161');
+      fillRoundRect(-2.5, -28, 5, 9, 2.5, '#63C252');
+    } else if (type === 1) {
+      // Pudding
+      fillEllipse(0, 22, 30, 8, 0, '#FFF5E1');
+      ctx.fillStyle = '#FFD24C';
+      ctx.beginPath();
+      ctx.moveTo(-16, -12);
+      ctx.lineTo(16, -12);
+      ctx.lineTo(23, 19);
+      ctx.quadraticCurveTo(0, 25, -23, 19);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#824120';
+      ctx.beginPath();
+      ctx.moveTo(-16, -12);
+      ctx.quadraticCurveTo(0, -18, 16, -12);
+      ctx.lineTo(18, -3);
+      ctx.quadraticCurveTo(12, 2, 8, -4);
+      ctx.quadraticCurveTo(3, 4, -2, -3);
+      ctx.quadraticCurveTo(-8, 3, -13, -4);
+      ctx.lineTo(-18, -3);
+      ctx.closePath();
+      ctx.fill();
+      fillEllipse(0, -16, 9, 5.5, 0, '#FFFDF8');
+      fillCircle(0, -22, 5.5, '#F03E58');
+    } else {
+      // Strawberry-glazed Donut
+      fillRing(0, 2, 26, 10, '#D98F4E');
+      fillRing(0, 0, 24, 10.5, '#FF82B2');
+      const sp = [
+        [-14, -10, 0.4, '#FFE156'],
+        [12, -13, -0.5, '#7FE3F5'],
+        [16, 4, 0.8, '#FFFDF8'],
+        [-16, 7, -0.6, '#90E36D'],
+        [2, -17, 0.1, '#FFFDF8'],
+        [-4, 16, 0.3, '#FFE156']
+      ];
+      for (const [x, y, r, col] of sp) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(r);
+        fillRoundRect(-3.5, -1.6, 7, 3.2, 1.6, col);
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // ----- PRINCESS (Large Head, Dot Eyes, Pink Dress, Zero Outlines) -----
+
+  function drawPrincess(t) {
+    const cx = 166;
+    const baseY = 508;
+
+    const breath = Math.sin(t * 2.4) * 2.5;
+    let celebrateBounce = 0;
+    if (t > 6.2 && t < 7.6) {
+      celebrateBounce = -Math.sin(invLerp(6.2, 7.6, t) * Math.PI * 2) * 5 * (1 - invLerp(6.2, 7.6, t));
+    }
+
+    let headTilt = Math.sin(t * 1.4) * 0.03;
+    let rightArmAngle = -0.35;
+    let leftArmAngle = 0.28;
+
+    const pRow0 = invLerp(2.1, 2.8, t) * (1 - invLerp(7.6, 8.4, t));
+    const pCol1 = invLerp(8.4, 9.1, t) * (1 - invLerp(13.2, 13.9, t));
+    const pWave = invLerp(14.0, 14.6, t);
+
+    rightArmAngle = lerp(-0.32, -1.05, Math.max(pRow0, pCol1 * 0.85));
+    if (pWave > 0) {
+      const waveOsc = Math.sin((t - 14.0) * 6.5) * 0.26 * (1 - invLerp(16.8, 17.8, t));
+      leftArmAngle = lerp(0.28, 2.35 + waveOsc, easeOutCubic(pWave));
+      headTilt += 0.08 * easeOutCubic(pWave);
+    } else if (pRow0 > 0.2) {
+      headTilt -= 0.05 * pRow0;
+    }
+
+    ctx.save();
+    ctx.translate(cx, baseY + breath + celebrateBounce);
+
+    fillEllipse(0, 146 - breath - celebrateBounce, 66, 15, 0, 'rgba(175, 152, 122, 0.26)');
+
+    // Legs & crimson-pink flat shoes
+    fillRoundRect(-23, 98, 15, 38, 7, '#FFE2CE');
+    fillRoundRect(8, 98, 15, 38, 7, '#FFE2CE');
+    fillEllipse(-16, 138, 15, 8.5, 0, '#D43766');
+    fillEllipse(16, 138, 15, 8.5, 0, '#D43766');
+
+    // Back hair (chestnut-auburn rounded bob)
+    fillEllipse(0, -68, 75, 68, 0, '#A34B31');
+
+    // Left Arm
+    ctx.save();
+    ctx.translate(-36, 16);
+    ctx.rotate(leftArmAngle);
+    fillCapsule(0, 0, -24, 34, 8.5, '#FFE2CE');
+    fillCircle(-25, 35, 9.5, '#FFE2CE');
+    ctx.restore();
+
+    // Right Arm
+    ctx.save();
+    ctx.translate(36, 16);
+    ctx.rotate(rightArmAngle);
+    fillCapsule(0, 0, 30, 34, 8.5, '#FFE2CE');
+    fillCircle(31, 35, 9.5, '#FFE2CE');
+    ctx.restore();
+
+    // Pink Dress Skirt
+    ctx.fillStyle = '#F56489';
+    ctx.beginPath();
+    ctx.moveTo(-30, 10);
+    ctx.quadraticCurveTo(-66, 62, -70, 106);
+    ctx.quadraticCurveTo(0, 122, 70, 106);
+    ctx.quadraticCurveTo(66, 62, 30, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#FF8FA9';
+    ctx.beginPath();
+    ctx.moveTo(-16, 18);
+    ctx.quadraticCurveTo(-34, 64, -36, 108);
+    ctx.quadraticCurveTo(0, 116, 36, 108);
+    ctx.quadraticCurveTo(34, 64, 16, 18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bodice & Puff Sleeves
+    fillCircle(-35, 14, 18, '#FF8FA9');
+    fillCircle(35, 14, 18, '#FF8FA9');
+    fillRoundRect(-30, -2, 60, 34, 14, '#F56489');
+
+    // White double-scalloped collar
+    fillEllipse(-13, 2, 16, 11, 0.2, '#FFF9EA');
+    fillEllipse(13, 2, 16, 11, -0.2, '#FFF9EA');
+    fillCircle(0, 5, 6, '#FFCE34');
+
+    // Large Chibi Head
+    ctx.save();
+    ctx.translate(0, -64);
+    ctx.rotate(headTilt);
+
+    // Golden 3-peak Crown
+    ctx.fillStyle = '#FFCE34';
+    ctx.beginPath();
+    ctx.moveTo(-28, -58);
+    ctx.lineTo(-32, -88);
+    ctx.lineTo(-14, -72);
+    ctx.lineTo(0, -96);
+    ctx.lineTo(14, -72);
+    ctx.lineTo(32, -88);
+    ctx.lineTo(28, -58);
+    ctx.closePath();
+    ctx.fill();
+    fillCircle(-32, -89, 4.5, '#FFE47A');
+    fillCircle(0, -97, 5.2, '#FFE47A');
+    fillCircle(32, -89, 4.5, '#FFE47A');
+    fillCircle(0, -72, 5.5, '#D43766');
+
+    fillEllipse(-58, 4, 18, 40, 0.12, '#A34B31');
+    fillEllipse(58, 4, 18, 40, -0.12, '#A34B31');
+    fillEllipse(0, 0, 62, 56, 0, '#FFE3CF');
+
+    // Bangs
+    ctx.fillStyle = '#B75730';
+    ctx.beginPath();
+    ctx.moveTo(-62, -10);
+    ctx.quadraticCurveTo(-56, -64, 0, -64);
+    ctx.quadraticCurveTo(56, -64, 62, -10);
+    ctx.quadraticCurveTo(36, -28, 18, -14);
+    ctx.quadraticCurveTo(0, -30, -18, -14);
+    ctx.quadraticCurveTo(-36, -28, -62, -10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cheeks & pure flat dot eyes
+    fillEllipse(-34, 13, 11, 6.8, 0, '#FFB5C2');
+    fillEllipse(34, 13, 11, 6.8, 0, '#FFB5C2');
+    fillCircle(-21, 1, 5.4, '#2A2123');
+    fillCircle(21, 1, 5.4, '#2A2123');
+
+    const extraHappy = (t > 6.2 && t < 8.2) || pWave > 0.3;
+    drawFlatSmile(0, 14, extraHappy ? 10 : 7.5, extraHappy ? 8.5 : 5.5, '#C95A6B');
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // ----- TOUCH / POINTER INDICATOR -----
+
+  function getPointerState(t) {
+    if (t < 4.8 || t > 13.7) return { visible: 0, x: 0, y: 0, press: 0 };
+
+    let alpha = 1;
+    if (t < 5.2) alpha = invLerp(4.8, 5.2, t);
+    if (t > 13.1) alpha = 1 - invLerp(13.1, 13.7, t);
+
+    let x = BOARD.btnCircle.x;
+    let y = BOARD.btnCircle.y;
+    let press = 0;
+
+    const c01x = BOARD.colX[1], c01y = BOARD.rowY[0];
+    const c11x = BOARD.colX[1], c11y = BOARD.rowY[1];
+    const c21x = BOARD.colX[1], c21y = BOARD.rowY[2];
+
+    if (t < 5.2) {
+      x = BOARD.btnCircle.x; y = BOARD.btnCircle.y;
+    } else if (t < 6.05) {
+      const k = easeInOutCubic(invLerp(5.2, 6.05, t));
+      x = lerp(BOARD.btnCircle.x, c01x, k);
+      y = lerp(BOARD.btnCircle.y, c01y, k);
+    } else if (t < 6.45) {
+      x = c01x; y = c01y;
+      press = Math.sin(invLerp(6.05, 6.45, t) * Math.PI);
+    } else if (t < 8.7) {
+      const k = easeOutCubic(invLerp(6.45, 7.1, t));
+      x = lerp(c01x, c01x + 56, k);
+      y = lerp(c01y, c01y + 42, k);
+    } else if (t < 9.65) {
+      const k = easeInOutCubic(invLerp(8.7, 9.65, t));
+      x = lerp(c01x + 56, BOARD.btnCross.x, k);
+      y = lerp(c01y + 42, BOARD.btnCross.y, k);
+    } else if (t < 10.05) {
+      x = BOARD.btnCross.x; y = BOARD.btnCross.y;
+      press = Math.sin(invLerp(9.65, 10.05, t) * Math.PI);
+    } else if (t < 11.05) {
+      const k = easeInOutCubic(invLerp(10.05, 11.05, t));
+      x = lerp(BOARD.btnCross.x, c11x, k);
+      y = lerp(BOARD.btnCross.y, c11y, k);
+    } else if (t < 11.45) {
+      x = c11x; y = c11y;
+      press = Math.sin(invLerp(11.05, 11.45, t) * Math.PI);
+    } else if (t < 12.55) {
+      const k = easeInOutCubic(invLerp(11.45, 12.55, t));
+      x = lerp(c11x, c21x, k);
+      y = lerp(c11y, c21y, k);
+    } else {
+      x = c21x; y = c21y;
+      if (t < 12.95) press = Math.sin(invLerp(12.55, 12.95, t) * Math.PI);
+    }
+
+    return { visible: alpha, x, y, press };
+  }
+
+  function drawPointerHand(ptr) {
+    if (ptr.visible <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = ptr.visible;
+    ctx.translate(ptr.x + 8, ptr.y + 10);
+    const sc = 1 - ptr.press * 0.12;
+    ctx.scale(sc, sc);
+
+    fillCircle(-8, -10, 24 + ptr.press * 8, 'rgba(255, 206, 52, 0.28)');
+
+    ctx.rotate(-0.35);
+    fillRoundRect(-11, 2, 28, 32, 13, 'rgba(130, 100, 75, 0.18)');
+    fillRoundRect(-8, -18, 13, 30, 6.5, '#FFF5EA');
+    fillRoundRect(-12, 0, 28, 28, 12, '#FFF5EA');
+    fillRoundRect(-19, 6, 12, 16, 6, '#FFF5EA');
+    ctx.restore();
+  }
+
+  function drawTapRipple(cx, cy, t, startT) {
+    const p = invLerp(startT, startT + 0.65, t);
+    if (p <= 0 || p >= 1) return;
+    ctx.save();
+    ctx.globalAlpha = (1 - p) * 0.65;
+    fillRing(cx, cy, lerp(14, 58, easeOutCubic(p)), lerp(8, 52, easeOutCubic(p)), '#FFCE34');
+    ctx.restore();
+  }
+
+  // ----- MAIN SCENE RENDER -----
+
+  function render(t) {
+    ctx.save();
+    ctx.scale(dpr * scale, dpr * scale);
+
+    // 1. Soft Puzzle-Screen Background
+    fillRoundRect(0, 0, LOGICAL_W, LOGICAL_H, 0, '#F5EDE0');
+    fillCircle(120, 90, 170, '#EFE4D2');
+    fillCircle(1090, 740, 210, '#EFE4D2');
+
+    // 2. Top Puzzle Screen HUD (Stage number badge "1" + 5 stage progress dots, ZERO words)
+    fillCircle(66, 44, 23, '#E5D8C3');
+    ctx.fillStyle = '#9C8970';
+    ctx.beginPath();
+    ctx.moveTo(57, 44); ctx.lineTo(71, 34); ctx.lineTo(71, 54); ctx.closePath(); ctx.fill();
+
+    fillRoundRect(108, 21, 60, 46, 17, '#FFCE34');
+    drawFlatDigitOne(138, 44, 25, '#7A4C18');
+
+    for (let i = 0; i < 5; i++) {
+      const dx = 510 + i * 40;
+      fillCircle(dx, 44, i === 0 ? 10.5 : 8, i === 0 ? '#F56489' : '#DFD2BC');
+    }
+
+    // 3. Puzzle Board Frame
+    fillRoundRect(BOARD.x, BOARD.y + 8, BOARD.w, BOARD.h, 36, '#DFD0B8');
+    fillRoundRect(BOARD.x, BOARD.y, BOARD.w, BOARD.h, 36, '#FFFBF4');
+
+    // Soft serving table mat on the right column (for the 3 plates, cleanly above stamp buttons)
+    fillRoundRect(906, 236, 124, 378, 28, '#FFEAE2');
+
+    // 4. Row & Column Highlight Bands
+    const row0Hi = invLerp(2.2, 2.8, t) * (1 - invLerp(7.4, 8.1, t));
+    if (row0Hi > 0) {
+      ctx.save();
+      ctx.globalAlpha = row0Hi * 0.45;
+      fillRoundRect(346, BOARD.rowY[0] - 59, 674, 118, 25, '#FFE680');
+      ctx.restore();
+    }
+
+    const col1Hi = invLerp(8.3, 8.9, t) * (1 - invLerp(13.0, 13.7, t));
+    if (col1Hi > 0) {
+      ctx.save();
+      ctx.globalAlpha = col1Hi * 0.42;
+      fillRoundRect(BOARD.colX[1] - 59, 120, 118, 492, 25, '#CBEFFA');
+      ctx.restore();
+    }
+
+    const row1Tease = invLerp(14.1, 14.8, t);
+    if (row1Tease > 0) {
+      const pulse = 0.34 + 0.14 * Math.sin((t - 14.1) * 3.6);
+      ctx.save();
+      ctx.globalAlpha = row1Tease * pulse;
+      fillRoundRect(346, BOARD.rowY[1] - 59, 674, 118, 25, '#FFE680');
+      ctx.restore();
+    }
+
+    // 5. Top Food Headers (3 Foods)
+    for (let c = 0; c < 3; c++) {
+      const fx = BOARD.colX[c];
+      const fy = BOARD.headerY;
+      fillCircle(fx, fy, 45, '#F2E7D8');
+      const servedDim = (c === 1 && t >= 6.4) ? lerp(1, 0.38, invLerp(6.4, 7.2, t)) : 1;
+      ctx.save();
+      ctx.globalAlpha = servedDim;
+      drawFood(c, fx, fy, 1.0);
+      ctx.restore();
+    }
+
+    // 6. Left Animal Portraits & Right Serving Plates
+    const bearHappy = invLerp(6.8, 7.3, t);
+    const bearShake = (t > 2.6 && t < 3.6) ? Math.sin((t - 2.6) * Math.PI * 6) * 4 * (1 - invLerp(2.6, 3.6, t)) : 0;
+
+    for (let r = 0; r < 3; r++) {
+      const ry = BOARD.rowY[r];
+
+      for (let d = 0; d < 3; d++) {
+        fillCircle(868 + d * 15, ry, 3.5, '#E5D6C3');
+      }
+
+      fillCircle(BOARD.animalX, ry, 47, '#EDE0CF');
+      drawAnimal(r, BOARD.animalX, ry + 2, 0.94, r === 0 ? bearHappy : 0, r === 0 ? bearShake : 0);
+
+      fillCircle(BOARD.plateX, ry + 4, 42, 'rgba(180, 145, 125, 0.18)');
+      fillCircle(BOARD.plateX, ry, 42, '#FFFFFF');
+      fillCircle(BOARD.plateX, ry, 29, '#F5EDE4');
+    }
+
+    // 7. 3x3 Elimination Grid Cells
+    const fixedClues = new Set(['0,0', '0,2', '1,2']);
+
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const cx = BOARD.colX[c];
+        const cy = BOARD.rowY[r];
+        const key = `${r},${c}`;
+        const half = BOARD.cellSize * 0.5;
+        const isClue = fixedClues.has(key);
+
+        fillRoundRect(cx - half, cy - half + 4, BOARD.cellSize, BOARD.cellSize, 21, '#E4D7C5');
+        fillRoundRect(cx - half, cy - half, BOARD.cellSize, BOARD.cellSize, 21, isClue ? '#EFE5D6' : '#FFFDF9');
+
+        if (isClue) {
+          fillCircle(cx - half + 12, cy - half + 12, 3.5, '#CBBBA4');
+          fillCircle(cx + half - 12, cy - half + 12, 3.5, '#CBBBA4');
+
+          let clueScale = 1;
+          if (t > 0.7 && t < 1.7) {
+            clueScale = 1 + 0.10 * Math.sin(invLerp(0.7, 1.7, t) * Math.PI);
+          } else if (r === 0 && t > 2.6 && t < 3.6) {
+            clueScale = 1 + 0.14 * Math.sin(invLerp(2.6, 3.6, t) * Math.PI);
+          }
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(clueScale, clueScale);
+          drawFlatCross(0, 0, 40, 10.5, '#C85E67');
+          ctx.restore();
+        }
+
+        if (r === 0 && c === 1 && t > 3.7 && t < 6.25) {
+          const glow = invLerp(3.7, 4.2, t);
+          const pulse = 0.55 + 0.35 * Math.sin((t - 3.7) * 5.0);
+          ctx.save();
+          ctx.globalAlpha = glow * pulse;
+          fillRing(cx, cy, 38, 29, '#FFCE34');
+          ctx.restore();
+        }
+
+        if (r === 0 && c === 1 && t >= 6.2) {
+          const pop = easeOutBack(invLerp(6.2, 6.6, t));
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(pop, pop);
+          fillRoundRect(-half + 6, -half + 6, BOARD.cellSize - 12, BOARD.cellSize - 12, 17, '#E7F8E9');
+          fillRing(0, 0, 31, 19.5, '#4BBF6B');
+          ctx.restore();
+        }
+
+        if (r === 1 && c === 1 && t >= 11.2) {
+          const pop = easeOutBack(invLerp(11.2, 11.55, t));
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(pop, pop);
+          drawFlatCross(0, 0, 37, 9.8, '#F0717E');
+          ctx.restore();
+        }
+
+        if (r === 2 && c === 1 && t >= 12.7) {
+          const pop = easeOutBack(invLerp(12.7, 13.05, t));
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(pop, pop);
+          drawFlatCross(0, 0, 37, 9.8, '#F0717E');
+          ctx.restore();
+        }
+
+        if (r === 1 && c === 0 && t >= 14.4) {
+          const fade = invLerp(14.4, 15.0, t);
+          const breathe = 1 + 0.08 * Math.sin((t - 14.4) * 4.2);
+          ctx.save();
+          ctx.globalAlpha = fade * (0.55 + 0.25 * Math.sin((t - 14.4) * 4.2));
+          ctx.translate(cx, cy);
+          ctx.scale(breathe, breathe);
+          fillRing(0, 0, 37, 29, '#FFB830');
+          ctx.restore();
+        }
+      }
+    }
+
+    // 8. Pudding Flying onto Bear's Plate (6.35s -> 7.35s)
+    if (t >= 6.35) {
+      const flyP = easeInOutCubic(invLerp(6.35, 7.35, t));
+      const startX = BOARD.colX[1];
+      const startY = BOARD.headerY;
+      const endX = BOARD.plateX;
+      const endY = BOARD.rowY[0] - 4;
+      const fx = lerp(startX, endX, flyP);
+      const fy = lerp(startY, endY, flyP) - Math.sin(flyP * Math.PI) * 66;
+      const sc = 0.96 + Math.sin(flyP * Math.PI) * 0.16;
+      drawFood(1, fx, fy, sc);
+
+      if (t > 7.3 && t < 8.4) {
+        const sp = invLerp(7.3, 8.4, t);
+        ctx.save();
+        ctx.globalAlpha = 1 - sp;
+        for (let a = 0; a < 5; a++) {
+          const ang = (a / 5) * Math.PI * 2 - 0.3;
+          const dist = lerp(32, 60, easeOutCubic(sp));
+          fillCircle(endX + Math.cos(ang) * dist, endY + Math.sin(ang) * dist, 5 * (1 - sp * 0.5), '#FFCE34');
+        }
+        ctx.restore();
+      }
+    }
+
+    // 9. Bottom-Right Mode Stamp Buttons ([ O ] and [ X ])
+    const isCrossMode = t >= 9.85;
+    const drawStampButton = (btn, isCircle, active, tapStart) => {
+      const tapP = (t >= tapStart && t <= tapStart + 0.35) ? Math.sin(invLerp(tapStart, tapStart + 0.35, t) * Math.PI) : 0;
+      const sc = (active ? 1.06 : 0.96) - tapP * 0.1;
+      ctx.save();
+      ctx.translate(btn.x, btn.y);
+      ctx.scale(sc, sc);
+      if (active) {
+        fillCircle(0, 0, btn.r + 7, '#FFE27A');
+      }
+      fillCircle(0, 3, btn.r, '#DACBB5');
+      fillCircle(0, 0, btn.r, active ? '#FFFFFF' : '#F3ECE0');
+      if (isCircle) {
+        fillRing(0, 0, 16.5, 10, active ? '#4BBF6B' : '#9EB8A3');
+      } else {
+        drawFlatCross(0, 0, 20, 6.2, active ? '#F0717E' : '#C7A9AC');
+      }
+      ctx.restore();
+    };
+
+    drawStampButton(BOARD.btnCircle, true, !isCrossMode, -10);
+    drawStampButton(BOARD.btnCross, false, isCrossMode, 9.7);
+
+    // 10. Tap Ripples & Pointer Hand
+    drawTapRipple(BOARD.colX[1], BOARD.rowY[0], t, 6.18);
+    drawTapRipple(BOARD.btnCross.x, BOARD.btnCross.y, t, 9.8);
+    drawTapRipple(BOARD.colX[1], BOARD.rowY[1], t, 11.18);
+    drawTapRipple(BOARD.colX[1], BOARD.rowY[2], t, 12.68);
+    drawPointerHand(getPointerState(t));
+
+    // 11. Princess Guide on Left
+    drawPrincess(t);
+
+    // 12. Minimal Wordless Playback Bar
+    drawWordlessControls(t);
+
+    ctx.restore();
+  }
+
+  function drawWordlessControls(t) {
+    fillRoundRect(402, 756, 396, 44, 22, 'rgba(226, 212, 190, 0.85)');
+
+    const pb = UI_CONTROLS.playBtn;
+    fillCircle(pb.x, pb.y, pb.r, '#FFFDF9');
+    if (isPlaying && currentTime < DURATION) {
+      fillRoundRect(pb.x - 6, pb.y - 7, 4.3, 14, 2, '#7D6B57');
+      fillRoundRect(pb.x + 1.8, pb.y - 7, 4.3, 14, 2, '#7D6B57');
+    } else {
+      ctx.fillStyle = '#F56489';
+      ctx.beginPath();
+      ctx.moveTo(pb.x - 4, pb.y - 8);
+      ctx.lineTo(pb.x + 8, pb.y);
+      ctx.lineTo(pb.x - 4, pb.y + 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    const bar = UI_CONTROLS.bar;
+    const progress = clamp(t / DURATION, 0, 1);
+    fillRoundRect(bar.x, bar.y + 6, bar.w, 8, 4, '#D5C5AE');
+    if (progress > 0) {
+      fillRoundRect(bar.x, bar.y + 6, Math.max(8, bar.w * progress), 8, 4, '#F56489');
+    }
+    fillCircle(bar.x + bar.w * progress, bar.y + 10, 8.2, '#FFFFFF');
+    fillCircle(bar.x + bar.w * progress, bar.y + 10, 4.8, '#F56489');
+
+    const rb = UI_CONTROLS.replayBtn;
+    const finishedPulse = (!isPlaying && currentTime >= DURATION - 0.02) ? 1 + 0.08 * Math.sin(performance.now() * 0.006) : 1;
+    ctx.save();
+    ctx.translate(rb.x, rb.y);
+    ctx.scale(finishedPulse, finishedPulse);
+    fillCircle(0, 0, rb.r, finishedPulse > 1 ? '#FFCE34' : '#FFFDF9');
+    ctx.fillStyle = finishedPulse > 1 ? '#7A4C18' : '#7D6B57';
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.2, 0.35 * Math.PI, 1.85 * Math.PI, false);
+    ctx.arc(0, 0, 5.0, 1.85 * Math.PI, 0.35 * Math.PI, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(3.8, -9.2);
+    ctx.lineTo(11, -5.2);
+    ctx.lineTo(3.3, -1.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    const sb = UI_CONTROLS.soundBtn;
+    fillCircle(sb.x, sb.y, sb.r, '#FFFDF9');
+    const sCol = soundEnabled ? '#7D6B57' : '#C2B4A2';
+    fillRoundRect(sb.x - 7.5, sb.y - 3.8, 4.8, 7.6, 1.5, sCol);
+    ctx.fillStyle = sCol;
+    ctx.beginPath();
+    ctx.moveTo(sb.x - 3.8, sb.y - 3.8);
+    ctx.lineTo(sb.x + 2, sb.y - 8.2);
+    ctx.lineTo(sb.x + 2, sb.y + 8.2);
+    ctx.lineTo(sb.x - 3.8, sb.y + 3.8);
+    ctx.closePath();
+    ctx.fill();
+    if (soundEnabled) {
+      fillRoundRect(sb.x + 4.8, sb.y - 4.8, 2.5, 9.6, 1.2, '#F56489');
+      fillRoundRect(sb.x + 8.6, sb.y - 7.2, 2.5, 14.4, 1.2, '#F56489');
+    } else {
+      drawFlatCross(sb.x + 6.8, sb.y, 6.8, 2.3, '#E06A76');
+    }
+  }
+
+  // ----- INTERACTION & ANIMATION LOOP -----
+
+  function toLogicalCoords(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left) / scale,
+      y: (clientY - rect.top) / scale
+    };
+  }
+
+  function hitCircle(pt, c) {
+    return Math.hypot(pt.x - c.x, pt.y - c.y) <= c.r + 6;
+  }
+
+  function hitRect(pt, r) {
+    return pt.x >= r.x - 8 && pt.x <= r.x + r.w + 8 && pt.y >= r.y - 10 && pt.y <= r.y + r.h + 10;
+  }
+
+  function restartFromBeginning() {
+    currentTime = 0;
+    triggeredCues.clear();
+    isPlaying = true;
+    lastTimestamp = null;
+  }
+
+  function seekToPoint(pt) {
+    const bar = UI_CONTROLS.bar;
+    const ratio = clamp((pt.x - bar.x) / bar.w, 0, 1);
+    currentTime = ratio * DURATION;
+    triggeredCues.clear();
+    for (let i = 0; i < SOUND_SCHEDULE.length; i++) {
+      if (SOUND_SCHEDULE[i].t <= currentTime) triggeredCues.add(i);
+    }
+    render(currentTime);
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    ensureAudio();
+    const pt = toLogicalCoords(e.clientX, e.clientY);
+
+    if (hitCircle(pt, UI_CONTROLS.replayBtn)) {
+      restartFromBeginning();
+      return;
+    }
+    if (hitCircle(pt, UI_CONTROLS.soundBtn)) {
+      soundEnabled = !soundEnabled;
+      if (soundEnabled) playTone(659.25, 0.14, 'sine', 0.06);
+      render(currentTime);
+      return;
+    }
+    if (hitCircle(pt, UI_CONTROLS.playBtn)) {
+      if (currentTime >= DURATION - 0.02) {
+        restartFromBeginning();
+      } else {
+        isPlaying = !isPlaying;
+        lastTimestamp = null;
+      }
+      render(currentTime);
+      return;
+    }
+    if (hitRect(pt, UI_CONTROLS.bar)) {
+      isScrubbing = true;
+      isPlaying = false;
+      canvas.setPointerCapture(e.pointerId);
+      seekToPoint(pt);
+      return;
+    }
+
+    if (currentTime >= DURATION - 0.02) {
+      restartFromBeginning();
+    } else {
+      isPlaying = !isPlaying;
+      lastTimestamp = null;
+      render(currentTime);
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!isScrubbing) return;
+    seekToPoint(toLogicalCoords(e.clientX, e.clientY));
+  });
+
+  const endScrub = () => {
+    if (isScrubbing) isScrubbing = false;
+  };
+  canvas.addEventListener('pointerup', endScrub);
+  canvas.addEventListener('pointercancel', endScrub);
+
+  function tick(ts) {
+    if (isPlaying) {
+      if (lastTimestamp === null) lastTimestamp = ts;
+      const dt = Math.min((ts - lastTimestamp) / 1000, 0.05);
+      lastTimestamp = ts;
+      const prev = currentTime;
+      currentTime = Math.min(DURATION, currentTime + dt);
+      checkAudioCues(prev, currentTime);
+      if (currentTime >= DURATION) {
+        isPlaying = false;
+      }
+    }
+    render(currentTime);
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', resize);
+  window.onload = () => {
+    resize();
+    requestAnimationFrame(tick);
+  };
+})();
+</script>
+</body>
+</html>
