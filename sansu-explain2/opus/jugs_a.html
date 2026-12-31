@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>&#8203;</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#BEEBF5}body{display:grid;place-items:center}svg{display:block;width:min(100vw,177.778vh);height:min(100vh,56.25vw);touch-action:manipulation}</style></head>
+<body><svg id="s" viewBox="0 0 960 540" aria-hidden="true"></svg>
+<script>
+'use strict';
+// ===== 共通部品 =====
+const S=document.getElementById('s');
+const G=(h='',p=S)=>{const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.innerHTML=h;p.appendChild(g);return g};
+const C=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),L=(a,b,p)=>a+(b-a)*p,E=p=>p*p*(3-2*p);
+const R=(t,a,b)=>E(C((t-a)/(b-a))),W=(t,a,b,d=.25)=>R(t,a,a+d)-R(t,b-d,b);
+const K=(t,k)=>{for(let i=1;i<k.length;i++)if(t<k[i][0])return L(k[i-1][1],k[i][1],R(t,k[i-1][0],k[i][0]));return k[k.length-1][1]};
+const hop=(t,a,b,n,h)=>t<a||t>b?0:Math.abs(Math.sin((t-a)/(b-a)*n*Math.PI))*h;
+const at=(g,x,y,s=1,r=0,sy=s)=>g.setAttribute('transform',`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${r.toFixed(2)}) scale(${s.toFixed(4)} ${sy.toFixed(4)})`);
+const op=(g,v)=>{g.style.display=v>.004?'':'none';g.style.opacity=v>.996?'':v};
+const el=(x,y,a,b,f)=>`<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${f}"/>`,ci=(x,y,r,f)=>el(x,y,r,r,f);
+const re=(x,y,w,h,r,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}"/>`;
+const pa=(d,f)=>`<path d="${d}" fill="${f}"/>`,ln=(d,c,w)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const gg=(x,y,s,h,r=0)=>`<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})">${h}</g>`;
+const star=(r,k=.52)=>{let d='';for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,q=i%2?r*k:r;d+=(i?'L':'M')+(Math.cos(a)*q).toFixed(1)+' '+(Math.sin(a)*q).toFixed(1)}return d+'Z'};
+// お姫様（足元が原点。L・R は腕の角度で 0=下 90=横 180=上）
+function Princess(p,c='#F5445D'){
+ const sh=G('<ellipse rx="58" ry="7" fill="#1F3B6E" opacity=".16"/>',p),o=G('',p),SK='#FFCB89';
+ const back=G(pa('M-69 90C-69 56-37 35 0 35S69 53 69 92V122C69 134 76 138 76 143C76 158 52 168 40 162Q0 176-40 162C-52 168-76 158-76 143C-76 138-69 134-69 122Z','#8E3F2C'),o);
+ const ft=[-1,1].map(m=>G(`<g transform="scale(${m} 1)">`+pa('M5 228H33V258H5Z','#FFE8CD')+pa('M5 253V265Q5 270 11 270H37Q47 270 46 262C45 255 38 252 33 252Q21 258 5 253','#BD214B')+'</g>',o));
+ G(pa('M-30 144Q-22 138 0 138T30 144L25 178C47 189 64 215 67 233Q69 239 61 241C31 250-31 250-61 241Q-69 239-67 233C-64 215-47 189-25 178Z',c)+ci(0,156,7.5,'#FFCA39'),o);
+ const hd=G(ci(-52,103,11,'#FFBD80')+ci(52,103,11,'#FFBD80')+pa('M0 43C-37 43-54 65-54 100C-54 128-32 146 0 146S54 128 54 100C54 65 37 43 0 43','#FFD798'),o);
+ const lk=G('',hd),ey=G(el(-24,0,6.8,10,'#301E2B')+el(24,0,6.8,10,'#301E2B'),lk),mo=G('',lk);
+ G(pa('M-69.700 100C-73 55-45 24 0 24C42 24 73 53 69.700 100Q64 90 54 92C48 76 31 75 20 50C4 68-22 72-45 74Q-51 81-54 92Q-64 90-69 100','#A34B31')+pa('M-34 14L-16.500 22Q-14 23-12.500 20L0 4L12.500 20Q14 23 16.500 22L34 14L28 39Q0 32-28 39Z','#FFCE34')+ci(0,5,5,'#FFCE34')+ci(-33.500,14.500,4.700,'#FFCE34')+ci(33.500,14.500,4.700,'#FFCE34')+el(0,23,5.500,7.500,'#BD214B'),hd);
+ const ar=[-1,1].map(m=>{const r=G('',o);return{r,l:G(ln('M0 8V40',SK,17),r).firstChild,h:G(ci(0,0,12.500,SK),r),s:G(el(0,6,17,20,c),r)}});
+ const M={smile:ln('M-12 122Q0 132 12 122','#632D32',4),big:pa('M-14 119H14C13 139-13 139-14 119Z','#632D32'),o:el(0,126,6,7.500,'#632D32'),sad:ln('M-10 129Q0 120 10 129','#632D32',4)};
+ let q={},lm='';
+ const me={set(n){q=Object.assign({x:0,y:500,s:1,h:0,L:28,R:28,eL:0,eR:0,tilt:0,look:0,up:0,m:'smile',step:0,t:0},n);
+  at(sh,q.x,q.y,q.s*(1-q.h*.004));at(o,q.x,q.y-q.h-270*q.s,q.s);
+  const T=`rotate(${q.tilt.toFixed(2)} 0 145)`;back.setAttribute('transform',T);hd.setAttribute('transform',T);
+  at(lk,q.look*9,-q.up*6);at(ey,0,101,1,0,q.t%3.3>3.14?.12:1);if(lm!==q.m)mo.innerHTML=M[lm=q.m];
+  ft.forEach((g,i)=>at(g,0,-9*Math.max(0,Math.sin(q.step+i*Math.PI))));
+  ar.forEach((a,i)=>{const m=i?1:-1,l=44+(i?q.eR:q.eL);at(a.r,m*36,157,1,-m*(i?q.R:q.L));a.l.setAttribute('d',`M0 8V${(l-4).toFixed(1)}`);at(a.h,0,l)})}};
+ return me}
+// ゆびさす手（指先が原点）。k=[[時刻,x,y]…] taps=[押す時刻…]
+function Hand(p){const r=G(ci(0,0,34,'#FFFFFF'),p),g=G(ln('M0 9L13 36','#FFCB89',19)+ci(24,53,21,'#FFCB89')+ln('M8 50L2 41','#FFCB89',13)+ln('M35 77L39 86','#F5445D',34),p);
+ return(t,k,taps,v=1)=>{const x=K(t,k.map(a=>[a[0],a[1]])),y=K(t,k.map(a=>[a[0],a[2]]));let q=0,w=0;for(const a of taps){q=Math.max(q,1-Math.abs(t-a)/.17);if(t>=a&&t<a+.45)w=(t-a)/.45}
+  at(g,x+(1-q)*7,y+(1-q)*16,1.25-.1*q);op(g,v);at(r,x,y,.4+w);op(r,w?.75*(1-w):0);return[x,y]}}
+function run(D,draw,bg){const v=G(re(0,0,960,540,0,bg));let T=0,z=0,hold=false;
+ const show=t=>{draw(Math.min(t,D));op(v,t<.4?1-t/.4:t>D?(t-D)/.4:0)};
+ const f=n=>{if(!hold){if(z)T+=Math.min((n-z)/1000,.1);if(T>D+.4)T=0;show(T)}z=n;requestAnimationFrame(f)};
+ show(0);requestAnimationFrame(f);addEventListener('pointerdown',()=>{T=0});window.__D=D+.4;window.__seek=t=>{hold=true;show(t)}}
+
+// ===== みずを はかる 方針A：容量6・4・3、めあて5。6を いっぱい → 4へ うつす → のこりは 6−4 =====
+const B=G();at(B,-52,-40,.7); // 実画面の座標
+let tiles='';for(let x=-1;x<12;x++)for(let y=0;y<4;y++)tiles+=re(61+x*129.5,57+y*129.5,127,127,16,'#E1FBFF');
+G(re(60,40,1420,520,0,'#BEEBF5')+tiles+re(60,536,1420,300,0,'#A9E8F2')+re(60,536,1420,10,0,'#FFF')+re(60,628,1420,8,0,'#EFFFFF')+re(60,636,1420,200,0,'#7FD6E8')+re(60,635,1420,8,0,'#439DC6')
+ +[[112,149,28],[158,105,12],[1262,250,34],[1330,190,14]].map(([x,y,r])=>ci(x,y,r,'#F3FDFF')).join(''),B);
+const U=56.95,FL=562,CUP=[{x:933,c:6},{x:590,c:4},{x:247,c:3}],WAT='#33C1F8',GL='#3888AC';
+const drop='M0-17C-5-8-14 0-14 7A14 14 0 0 0 14 7C14 0 5-8 0-17Z';
+// じゃぐち（えらばれている 大きい うつわの 上）
+G(gg(933,144,1.06,re(-128,-60,42,80,13,'#407A9E')+re(-122,-54,30,68,9,'#C1E1EE')+pa('M-104-39H-20Q25-39 25 4H-22Q-22 2-30 2H-104Z','#407A9E')+pa('M-104-33H-20Q19-33 19-2H-104Z','#C1E1EE')+re(-29,-8,58,26,8,'#407A9E')+re(-23,-3,46,16,5,'#DDF0F7')+re(-78,-64,20,30,5,'#407A9E')+re(-101,-79,69,26,13,'#BC4E5E')+re(-96,-75,59,17,9,'#FF7B7F')),B);
+const cups=CUP.map(({x,c},i)=>{const h=c*U+12.7,o=G('',B);G(el(0,579,158,34,'#6DBAD6')+el(0,570,153,34,i?'#56ABCA':'#E2A126')+el(0,570,148,30,i?'#ECFEFF':'#FFDA62')+el(0,568,136,24,i?'#B4E7F3':'#FFF4AC'),o);
+ const lit=G(re(-158,FL-h-40,316,h+88,40,'#FFAA36')+re(-151,FL-h-33,302,h+74,34,'#FFF7AB'),o);
+ G(el(0,FL-h,125,14,GL)+pa(`M-116 ${FL-h}V538Q-116 566-88 566H88Q116 566 116 538V${FL-h}Z`,GL)+pa(`M-108 ${FL-h}V537Q-108 558-86 558H86Q108 558 108 537V${FL-h}Z`,'#EFFBFE')+el(0,FL-h,119,9,'#DCF9FF'),o);
+ G(`<clipPath id="k${i}"><path d="M-108 100V537Q-108 558-86 558H86Q108 558 108 537V100Z"/></clipPath>`,o);
+ const w=G(re(-108,0,216,500,0,WAT)+re(-108,0,216,7,0,'#AFFAFF'),G('',o)),wp=w.parentNode;wp.setAttribute('clip-path',`url(#k${i})`);
+ const gh=G(re(-108,0,216,4*U,0,'#FFE680'),wp);const gw=G(re(-108,0,216,2*U,0,'#8BE4FF'),wp);
+ if(i===0){let d='';for(let k=0;k<8;k++)d+=re(-104+k*27,-3,18,6,3,'#E35182');G(gg(0,FL-5*U,1,re(-108,-6,216,12,6,'#FFFFFF')+d+gg(128,0,1,pa(star(33,.55),'#D37353')+pa(star(27,.55),'#FFD43B'))),o)}
+ at(o,x,0);return{o,lit,w,gh,gw,h}});
+const stream=G(re(-9,0,18,400,9,WAT),B);
+// 操作のボタン（実画面のまま）
+const BX=[268,483,697,911],cup=pa('M-29-36H29L23 26Q23 34 14 34H-14Q-23 34-23 26Z','#356F96')+pa('M-22-31H22L17 24Q17 28 12 28H-12Q-17 28-17 24Z','#D7F7FF')+pa('M-18-6H18L16 23Q16 27 11 27H-11Q-16 27-16 23Z','#3ECBFF');
+const tap=gg(28,8,.74,re(-122,-54,34,72,10,'#4A86A8')+pa('M-104-36H-20Q22-36 22 2H-104Z','#8FC1D8')+re(-26,-5,52,20,6,'#4A86A8')+re(-75,-58,16,24,4,'#4A86A8')+re(-98,-76,63,21,10,'#FF7B7F'))+gg(33,38,.7,pa(drop,'#1F9FE8'));
+const art=[tap,gg(-18,-16,1,cup,75)+gg(24,16,.7,pa(drop,'#1F9FE8'))+gg(39,3,.45,pa(drop,'#1F9FE8'))+el(0,41,46,11,'#397F98')+el(0,41,41,7,'#9FCDD8'),gg(-34,-18,.9,cup,62)+gg(20,-18,.6,pa(drop,'#1F9FE8'))+gg(34,22,.9,cup),ln('M-26-13A30 30 0 1 1-29 10','#3286B0',11)+pa('M-40-39L-38-4L-4-14Z','#3286B0')];
+const btn=art.map((a,i)=>{const o=G('',B);G(re(-91,-61,182,139,54,'#2779A1'),o);const f=G(re(-91,-66,182,132,54,'#2779A1')+re(-85,-60,170,120,48,'#F3FCFD'),o),hot=G(re(-85,-60,170,120,48,'#FFF39A'),f);G(a,f);at(o,BX[i],717);return{f,hot}});
+const arr=G(ln('M65 0H-65M-48-17L-65 0L-48 17','#208CCE',12)+pa(drop,'#33C1F8'),B),drops=[...Array(9)].map(()=>G(pa(drop,'#33C1F8'),B));
+const P=Princess(G()),hand=Hand(B);
+const path=[[0,760,960],[.7,760,960],[1.6,268,722],[1.9,268,722],[2.5,430,840],[4.4,430,840],[5.1,697,722],[5.4,697,722],[6.2,590,470],[6.5,590,470],[7.2,440,640],[9.8,440,640]],taps=[1.75,5.25,6.35];
+run(15.4,t=>{
+ const fill=C((t-2.2)/1.9),pour=C((t-6.900)/2.300),v=[6*fill-4*pour,4*pour,0];
+ cups.forEach((k,i)=>{at(k.w,0,FL-v[i]*U+(v[i]>.01?0:90)+(pour>0&&pour<1&&i<2?2*Math.sin(t*14):0));op(k.lit,i?W(t,5.35,6.6):0);
+  // うつった分（小さい うつわ 1ぱい分）と のこりを 見くらべる
+  const mv=i===0?W(t,10,12.3)*(.55+.45*Math.cos((t-10.2)*5)):0;op(k.gh,mv*.8);at(k.gh,0,FL-6*U);
+  op(k.gw,i===0?W(t,11.9,15.2)*(.5-.5*Math.cos((t-11.900)*5)):0);at(k.gw,0,FL-2*U)});
+ at(cups[1].o,CUP[1].x,0);
+ const beat=W(t,10,12.3)*(.55+.45*Math.cos((t-10.2)*5));op(cups[1].gw,beat*.9);at(cups[1].gw,0,FL-4*U,1,0,2);
+ op(stream,t>2.05&&t<4.15?1:0);at(stream,933,162,1,0,Math.max(.05,Math.min(R(t,2.05,2.3)*1,(FL-v[0]*U-162)/400)));
+ btn.forEach((b,i)=>{let p=0;taps.slice(0,2).forEach((a,j)=>{if((j?2:0)===i)p=Math.max(p,1-Math.abs(t-a)/.17)});at(b.f,0,8*Math.max(0,p));op(b.hot,i===2?W(t,5.3,6.500):0)});
+ op(arr,W(t,6.500,9.4));at(arr,716-6*Math.sin(t*6),136,1.06);
+ drops.forEach((g,i)=>{const a=6.65+i*.26,u=C((t-a)/.55);op(g,u>0&&u<1?1:0);at(g,L(860,600,u),L(FL-6*U+30,FL-4*U-14,u)-130*Math.sin(Math.PI*u),1.25)});
+ hand(t,path,taps,W(t,.7,9.6));
+ let m='smile',tilt=0,l=28,r=28,h=0,up=.2,look=-.85;
+ if(t>2.1&&t<4.2)up=.6;
+ if(t>9.5&&t<12){m='o';tilt=-5*W(t,9.5,12);l=L(28,112,W(t,9.8,12));up=.3}
+ if(t>=12){const v2=R(t,12.3,12.6);m='big';l=L(28,112,v2);r=L(28,140,v2);h=hop(t,12.6,14.6,4,16);up=0}
+ P.set({x:838,y:518,s:1.2,t,look,up,m,tilt,L:l,R:r,h,eL:t>9.8?16*W(t,9.8,15.3):0});
+},'#BEEBF5');
+</script></body></html>
