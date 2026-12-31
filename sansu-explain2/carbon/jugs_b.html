@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Jugs - B</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #9BE0F8;
+    display: flex; align-items: center; justify-content: center;
+    touch-action: manipulation;
+    font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Yu Gothic", system-ui, sans-serif;
+  }
+  #wrap {
+    position: relative;
+    width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas {
+    display: block;
+    max-width: 100%; max-height: 100%;
+    border-radius: 18px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="stage"></canvas>
+</div>
+<script>
+(function() {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+
+  const W = 1180;
+  const H = 820;
+  const DURATION = 15.0; // ~15 seconds
+
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const scale = Math.min(vw / W, vh / H);
+    canvas.style.width = Math.floor(W * scale) + 'px';
+    canvas.style.height = Math.floor(H * scale) + 'px';
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Gentle WebAudio chime after first tap
+  let audioCtx = null;
+  let lastChime = -1;
+  function unlockAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function playChime(freqs, dur, vol) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime;
+    freqs.forEach((f, idx) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + idx * 0.07);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.07);
+      gain.gain.exponentialRampToValueAtTime(vol || 0.06, now + idx * 0.07 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.07 + (dur || 0.45));
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + idx * 0.07);
+      osc.stop(now + idx * 0.07 + (dur || 0.45) + 0.03);
+    });
+  }
+
+  // Math & easing helpers
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function easeInOut(t) { t = clamp(t, 0, 1); return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+  function easeOutBack(t) {
+    t = clamp(t, 0, 1);
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+  function prog(t, s, e) { return clamp((t - s) / (e - s), 0, 1); }
+
+  // Strict Flat Vector Primitives (zero stroke() calls anywhere)
+  function fillRoundRect(x, y, w, h, r, color) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillCircle(x, y, r, color) {
+    if (r <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillEllipse(x, y, rx, ry, color) {
+    if (rx <= 0 || ry <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawStar(x, y, r, rot, color) {
+    if (r <= 0) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 === 0 ? r : r * 0.45;
+      const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+      if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Castle-Town & Picnic World Scenery (spacious wide stage for Level 8 3-vessel concept)
+  function drawScenery(t) {
+    // Sky
+    ctx.fillStyle = '#9BE0F8';
+    ctx.fillRect(0, 0, W, H);
+
+    // Gentle sun glow top-left
+    fillCircle(120, 105, 62, 'rgba(255, 248, 210, 0.55)');
+    fillCircle(120, 105, 42, '#FFF5C0');
+
+    // Clouds
+    drawCloud(310 + Math.sin(t * 0.35) * 14, 105, 0.95);
+    drawCloud(760 + Math.cos(t * 0.3) * 12, 85, 0.82);
+    drawCloud(1045 + Math.sin(t * 0.4) * 10, 130, 0.78);
+
+    // Distant blue castle
+    drawCastle(985, 385, 0.88);
+
+    // Cerulean rolling hills
+    ctx.fillStyle = '#6CC2EA';
+    ctx.beginPath();
+    ctx.moveTo(0, 470);
+    ctx.quadraticCurveTo(290, 390, 610, 465);
+    ctx.quadraticCurveTo(910, 535, W, 430);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cobalt mid hill
+    ctx.fillStyle = '#57B2DF';
+    ctx.beginPath();
+    ctx.moveTo(0, 520);
+    ctx.quadraticCurveTo(450, 465, 850, 505);
+    ctx.quadraticCurveTo(1040, 525, W, 495);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Green daisy meadow
+    ctx.fillStyle = '#82CC57';
+    ctx.beginPath();
+    ctx.moveTo(0, 540);
+    ctx.quadraticCurveTo(420, 498, 830, 532);
+    ctx.quadraticCurveTo(1030, 550, W, 525);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Foreground darker lawn strip
+    ctx.fillStyle = '#73BE48';
+    ctx.fillRect(0, 742, W, 78);
+
+    // Daisies on meadow
+    const flowers = [[80, 610], [1085, 615], [1125, 675], [65, 695], [995, 712]];
+    for (let i = 0; i < flowers.length; i++) {
+      const fx = flowers[i][0], fy = flowers[i][1];
+      for (let p = 0; p < 5; p++) {
+        const a = (p / 5) * Math.PI * 2 + i;
+        fillCircle(fx + Math.cos(a) * 6, fy + Math.sin(a) * 6, 4.5, '#FFFDF5');
+      }
+      fillCircle(fx, fy, 4, '#FFCE34');
+    }
+
+    // Wide Level-8 Grand Picnic Pedestal Table (holds 3 large vessels: 12, 8, 5)
+    // Soft shadow under table
+    fillEllipse(655, 706, 425, 22, '#63AE3B');
+    // Table legs
+    fillRoundRect(320, 650, 34, 54, 12, '#D9A166');
+    fillRoundRect(956, 650, 34, 54, 12, '#D9A166');
+    // Table top
+    fillRoundRect(250, 626, 810, 34, 17, '#F5CA93');
+    // Gingham pastel cloth runner across center (#FFD8C9 / #FFF5EE)
+    fillRoundRect(280, 626, 750, 22, 10, '#FFE4D8');
+    for (let gx = 300; gx < 1010; gx += 48) {
+      fillRoundRect(gx, 626, 24, 22, 4, '#FFD0BE');
+    }
+  }
+
+  function drawCloud(x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    fillCircle(0, 0, 32, '#EAF9FF');
+    fillCircle(-30, 8, 24, '#EAF9FF');
+    fillCircle(30, 8, 25, '#EAF9FF');
+    fillRoundRect(-34, 8, 68, 25, 12, '#EAF9FF');
+    ctx.restore();
+  }
+
+  function drawCastle(x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    fillRoundRect(-55, -20, 110, 85, 8, '#BCE6FA');
+    fillRoundRect(-66, -55, 32, 115, 6, '#D2F0FC');
+    fillRoundRect(-18, -82, 36, 142, 6, '#DFF5FE');
+    fillRoundRect(34, -55, 32, 115, 6, '#D2F0FC');
+    // 3 blue spires
+    ctx.fillStyle = '#4A9FD8';
+    ctx.beginPath(); ctx.moveTo(-50, -92); ctx.lineTo(-30, -52); ctx.lineTo(-70, -52); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(50, -92); ctx.lineTo(70, -52); ctx.lineTo(30, -52); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#3B8EC8';
+    ctx.beginPath(); ctx.moveTo(0, -126); ctx.lineTo(23, -78); ctx.lineTo(-23, -78); ctx.closePath(); ctx.fill();
+    fillRoundRect(-1, -140, 14, 9, 3, '#FF7772');
+    fillRoundRect(-6, -56, 12, 20, 6, '#7EC5EB');
+    ctx.restore();
+  }
+
+  // Princess Character (Strict Flat Style: large head, dot eyes, small arc mouth, pink dress, zero outlines)
+  function drawPrincess(x, y, scale, pose) {
+    ctx.save();
+    ctx.translate(x, y + (pose.bounce || 0));
+    ctx.scale(scale, scale);
+    ctx.rotate(pose.tilt || 0);
+
+    // Shadow
+    fillEllipse(0, 136, 52, 12, '#63AE3B');
+
+    // Back hair
+    fillRoundRect(-56, -78, 112, 94, 44, '#A34B31');
+
+    // Crimson shoes
+    fillEllipse(-20, 130, 16, 9, '#BD214B');
+    fillEllipse(20, 130, 16, 9, '#BD214B');
+
+    // Legs
+    fillRoundRect(-26, 95, 12, 34, 6, '#FFE3D3');
+    fillRoundRect(14, 95, 12, 34, 6, '#FFE3D3');
+
+    // Left arm
+    ctx.save();
+    ctx.translate(-34, 18);
+    ctx.rotate(0.28 + (pose.leftRaise || 0) * 1.9);
+    fillRoundRect(-12, 0, 14, 44, 7, '#FFE3D3');
+    fillCircle(-5, 44, 8, '#FFE3D3');
+    ctx.restore();
+
+    // Right arm
+    ctx.save();
+    ctx.translate(34, 18);
+    ctx.rotate(-0.32 - (pose.rightRaise || 0) * 1.9);
+    fillRoundRect(-2, 0, 14, 46, 7, '#FFE3D3');
+    fillCircle(5, 46, 8, '#FFE3D3');
+    ctx.restore();
+
+    // Pink dress bell skirt (no outlines)
+    ctx.fillStyle = '#FF6F8E';
+    ctx.beginPath();
+    ctx.moveTo(-26, 12);
+    ctx.quadraticCurveTo(-56, 65, -62, 108);
+    ctx.quadraticCurveTo(0, 120, 62, 108);
+    ctx.quadraticCurveTo(56, 65, 26, 12);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#FF8DA6';
+    ctx.beginPath();
+    ctx.moveTo(-13, 16);
+    ctx.quadraticCurveTo(-24, 66, -26, 110);
+    ctx.quadraticCurveTo(0, 115, 26, 110);
+    ctx.quadraticCurveTo(24, 66, 13, 16);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bodice & coral puff sleeves
+    fillRoundRect(-27, -2, 54, 34, 14, '#F54E74');
+    fillCircle(-33, 10, 16, '#FF7772');
+    fillCircle(33, 10, 16, '#FF7772');
+
+    // White double-scalloped collar
+    fillEllipse(-12, 2, 15, 10, '#FFF8DF');
+    fillEllipse(12, 2, 15, 10, '#FFF8DF');
+
+    // Neck & Large Chibi Head
+    fillRoundRect(-10, -16, 20, 18, 8, '#FFE3D3');
+    fillRoundRect(-50, -98, 100, 88, 43, '#FFE3D3');
+
+    // Rosy cheeks
+    fillEllipse(-30, -40, 10, 6, '#FFB3BA');
+    fillEllipse(30, -40, 10, 6, '#FFB3BA');
+
+    // Hair bangs & side bobs
+    fillRoundRect(-56, -92, 20, 74, 10, '#B75730');
+    fillRoundRect(36, -92, 20, 74, 10, '#B75730');
+    ctx.fillStyle = '#B75730';
+    ctx.beginPath();
+    ctx.arc(0, -68, 53, Math.PI, Math.PI * 2);
+    ctx.fill();
+    fillCircle(-26, -78, 22, '#B75730');
+    fillCircle(4, -81, 24, '#B75730');
+    fillCircle(30, -77, 20, '#B75730');
+
+    // Golden 3-peak crown + crimson jewel
+    ctx.fillStyle = '#FFCE34';
+    ctx.beginPath();
+    ctx.moveTo(-24, -100);
+    ctx.lineTo(-27, -124);
+    ctx.lineTo(-11, -111);
+    ctx.lineTo(0, -130);
+    ctx.lineTo(11, -111);
+    ctx.lineTo(27, -124);
+    ctx.lineTo(24, -100);
+    ctx.closePath();
+    ctx.fill();
+    fillRoundRect(-25, -105, 50, 10, 4, '#FFCE34');
+    fillCircle(0, -108, 4.5, '#BD214B');
+
+    // Dot eyes + small arc mouth
+    const lx = (pose.lookX || 0) * 5;
+    const ly = (pose.lookY || 0) * 3;
+    fillCircle(-18 + lx, -52 + ly, 5.2, '#3B2322');
+    fillCircle(18 + lx, -52 + ly, 5.2, '#3B2322');
+
+    ctx.fillStyle = '#D9536F';
+    ctx.beginPath();
+    ctx.arc(lx * 0.6, -38 + ly * 0.5, 8 + (pose.joy || 0) * 3, 0.12 * Math.PI, 0.88 * Math.PI, false);
+    ctx.quadraticCurveTo(lx * 0.6, -31 + (pose.joy || 0) * 6, -(8 + (pose.joy || 0) * 3) * 0.9 + lx * 0.6, -35 + ly * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // Level 8 Large Vessel (3 large containers: capacities 12, 10, 7; target volume = 9)
+  // Zero text labels! Visualizes volume purely via proportional height, segmented water blocks/ticks, and a glowing target band!
+  function drawLargeJug(opts) {
+    const {
+      x, y, capacity, amount, unitH, width,
+      tilt, targetLevel, targetMatch, wavePhase, showCapNum
+    } = opts;
+    const innerW = width;
+    const innerH = capacity * unitH;
+    const wall = 13;
+    const outerW = innerW + wall * 2;
+    const outerH = innerH + wall + 12;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(tilt || 0);
+
+    // Celebration aura when exact target amount is reached!
+    if (targetMatch > 0) {
+      const p = 14 + targetMatch * 10;
+      fillRoundRect(-outerW / 2 - p, -outerH - p + 4, outerW + p * 2, outerH + p * 2, 34, 'rgba(255, 214, 70, ' + (0.42 * targetMatch) + ')');
+    }
+
+    // Side handle (flat shapes)
+    fillRoundRect(outerW / 2 - 6, -outerH + 40, 32, Math.min(126, outerH * 0.46), 17, '#FFFDF7');
+    fillRoundRect(outerW / 2 + 3, -outerH + 55, 13, Math.min(96, outerH * 0.46 - 30), 7, '#82CC57');
+    // Re-cover handle hole cleanly with glass tint
+    fillRoundRect(outerW / 2 - 6, -outerH + 40, 32, Math.min(126, outerH * 0.46), 17, '#C5E9F8');
+    fillRoundRect(outerW / 2 + 3, -outerH + 55, 13, Math.min(96, outerH * 0.46 - 30), 7, 'rgba(155, 224, 248, 0.55)');
+
+    // Glass body
+    fillRoundRect(-outerW / 2, -outerH, outerW, outerH, 24, '#C6EAF9');
+    fillRoundRect(-outerW / 2 - 9, -outerH, outerW + 18, 16, 8, '#C6EAF9');
+
+    // Inner chamber
+    const ix = -innerW / 2;
+    const iy = -wall - innerH;
+    fillRoundRect(ix, iy, innerW, innerH, 15, '#ECF9FF');
+
+    // If this vessel displays the target goal line (or across the main vessel), show soft coral/gold target marker band BEFORE/OVER water
+    // Water fill
+    if (amount > 0.005) {
+      ctx.save();
+      ctx.beginPath();
+      const rr = 15;
+      ctx.moveTo(ix + rr, iy);
+      ctx.arcTo(ix + innerW, iy, ix + innerW, iy + innerH, rr);
+      ctx.arcTo(ix + innerW, iy + innerH, ix, iy + innerH, rr);
+      ctx.arcTo(ix, iy + innerH, ix, iy, rr);
+      ctx.arcTo(ix, iy, ix + innerW, iy, rr);
+      ctx.closePath();
+      ctx.clip();
+
+      const ratio = clamp(amount / capacity, 0, 1);
+      const fillH = ratio * innerH;
+      // When tilted right (tilt > 0), gravity pulls water toward the right wall (+x) and up toward the right spout lip!
+      const absTilt = Math.abs(tilt || 0);
+      const pourShiftY = absTilt > 0.05 ? -(1 - ratio) * innerH * Math.min(0.72, absTilt * 1.05) : 0;
+      const topY = iy + innerH - fillH + pourShiftY;
+      const slosh = Math.sin(wavePhase || 0) * 3.5;
+      const slopeY = Math.tan(tilt || 0) * (innerW * 0.52);
+
+      // Water color brightens warmly when matching target!
+      ctx.fillStyle = targetMatch > 0.3 ? '#29C5F6' : '#35B3F1';
+      ctx.beginPath();
+      ctx.moveTo(ix - 30, topY + slopeY);
+      ctx.quadraticCurveTo(ix + innerW * 0.35, topY + slopeY * 0.3 + slosh, ix + innerW * 0.65, topY - slopeY * 0.3 - slosh);
+      ctx.lineTo(ix + innerW + 30, topY - slopeY);
+      ctx.lineTo(ix + innerW + 30, iy + innerH + 40);
+      ctx.lineTo(ix - 30, iy + innerH + 40);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle horizontal unit strata inside the water so 5yo clearly sees discrete quantity blocks changing!
+      const wholeUnits = Math.floor(amount + 0.02);
+      for (let u = 1; u <= wholeUnits && u < capacity; u++) {
+        const uy = -wall - u * unitH;
+        if (uy > topY + 5) {
+          fillRoundRect(ix + 6, uy - 1.5, innerW - 12, 3, 1.5, 'rgba(255, 255, 255, 0.28)');
+        }
+      }
+
+      // Surface highlight ellipse
+      ctx.fillStyle = '#7AD8FF';
+      ctx.beginPath();
+      ctx.ellipse(0, topY, innerW * 0.45, 6, -(tilt || 0) * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // Unit tick marks on glass (12, 10, 7 — Level 8 large scale!)
+    for (let u = 1; u < capacity; u++) {
+      const ty = -wall - u * unitH;
+      const isMajor = (u % 5 === 0);
+      const tickW = isMajor ? 28 : 16;
+      const tickH = isMajor ? 5 : 3.5;
+      fillRoundRect(ix + 7, ty - tickH / 2, tickW, tickH, tickH / 2, 'rgba(255, 255, 255, 0.82)');
+      fillRoundRect(ix + innerW - 7 - tickW, ty - tickH / 2, tickW, tickH, tickH / 2, 'rgba(255, 255, 255, 0.55)');
+    }
+
+    // Glowing Golden/Coral Target Level Marker on the large target-capable vessel(s)
+    if (targetLevel && targetLevel <= capacity) {
+      const gy = -wall - targetLevel * unitH;
+      const glowScale = 1 + (targetMatch || 0) * 0.18;
+      const bandColor = targetMatch > 0.2 ? '#FFCE34' : '#FF7772';
+      fillRoundRect(-outerW / 2 - 8, gy - 4 * glowScale, outerW + 16, 8 * glowScale, 4, bandColor);
+      // Left & right star/gem markers on the target line so "exact level" is unmistakable without words
+      drawStar(-outerW / 2 - 14, gy, 11 * glowScale, (targetMatch || 0) * 0.6, '#FFCE34');
+      drawStar(outerW / 2 + 14, gy, 11 * glowScale, -(targetMatch || 0) * 0.6, '#FFCE34');
+    }
+
+    // Glass vertical highlight
+    fillRoundRect(ix + 10, iy + 16, 9, innerH - 32, 4.5, 'rgba(255, 255, 255, 0.42)');
+
+    // Built-in capacity number badge on front of vessel (kept upright even while tilting)
+    if (showCapNum) {
+      ctx.save();
+      ctx.translate(0, -outerH * 0.45);
+      ctx.rotate(-(tilt || 0));
+      fillCircle(0, 0, 23, 'rgba(255, 255, 255, 0.9)');
+      ctx.fillStyle = '#2A78A5';
+      ctx.font = '800 27px "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Arial Rounded MT Bold", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(capacity), 0, 1);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // Pouring arc stream
+  function drawStream(x1, y1, x2, y2, thickness, t) {
+    if (thickness <= 0.2) return;
+    ctx.fillStyle = '#3EC0F8';
+    ctx.beginPath();
+    const midX = (x1 + x2) / 2;
+    const midY = Math.min(y1, y2) - 18;
+    ctx.moveTo(x1 - thickness * 0.5, y1);
+    ctx.quadraticCurveTo(midX - thickness * 0.45, midY, x2 - thickness * 0.65, y2);
+    ctx.lineTo(x2 + thickness * 0.65, y2);
+    ctx.quadraticCurveTo(midX + thickness * 0.45, midY, x1 + thickness * 0.5, y1);
+    ctx.closePath();
+    ctx.fill();
+
+    for (let i = 0; i < 3; i++) {
+      const ph = (t * 7.5 + i * 0.33) % 1;
+      const dx = (i - 1) * 16 * ph;
+      const dy = -Math.sin(ph * Math.PI) * 17;
+      fillCircle(x2 + dx, y2 + dy, 4.8 * (1 - ph * 0.5), '#8CE1FF');
+    }
+  }
+
+  // Top Floating Goal Banner (Level 8 Large Target Volume = 9, purely visual vessel + number 9 + golden star)
+  function drawConceptGoalCard(t, matchGlow) {
+    const pulse = 1 + Math.sin(t * 3.5) * 0.015 + matchGlow * 0.09;
+    ctx.save();
+    ctx.translate(650, 108);
+    ctx.scale(pulse, pulse);
+
+    fillRoundRect(-130, -54, 260, 108, 34, matchGlow > 0.2 ? '#FFCE34' : '#FFE8B0');
+    fillRoundRect(-121, -45, 242, 90, 28, '#FFF9E6');
+
+    // Mini 9-level glowing water block tower icon
+    fillRoundRect(-86, -32, 48, 64, 11, '#D2EEF9');
+    fillRoundRect(-80, -14, 36, 41, 7, '#35B3F1');
+    // Golden target line on mini icon
+    fillRoundRect(-90, -16, 56, 5, 2.5, '#FF7772');
+    drawStar(-93, -13.5, 7, 0, '#FFCE34');
+
+    // Large target number "9" (Level 8 large target volume)
+    ctx.fillStyle = '#E85A70';
+    ctx.font = '800 56px "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Arial Rounded MT Bold", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('9', 16, 3);
+
+    // 3x3 grid of 9 water droplets/blocks beside "9" so 5yo sees large quantity 9 visually
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        fillRoundRect(58 + c * 15, -18 + r * 14, 11, 10, 4, '#35B3F1');
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // Timeline for Approach B (15.0 seconds — Level 8 Scale Concept ONLY, does NOT teach a puzzle solution!)
+  // Concept: "When you pour water between containers, the amounts change — make the exact target amount!"
+  // Vessels (3 large Level-8 vessels):
+  //   Left Vessel A: capacity 12 (starts with 11 units — TOO MUCH, above the 9-star target line!)
+  //   Middle Vessel B: capacity 9-marked? No: let's put the 9-star target line on the Grand Center Vessel!
+  //   Wait — let's make it crystal clear and physically honest (conservation of volume!):
+  //   - Left Large Vessel (capacity 10): starts with 6 units
+  //   - Center Grand Vessel (capacity 12, with glowing 9-unit star target line!): starts with 6 units (TOO LOW — below the 9 line!)
+  //   - Right Large Vessel (capacity 7): starts with 5 units
+  //   Watch how "moving water changes levels, too much vs just right":
+  //   1) (0.0 - 2.4s): Show the 3 big vessels (6, 6, 5) and the big Target "9" line on the Center 12-vessel. Center has 6 (below the 9-star line).
+  //   2) (2.4 - 6.8s): Left 10-vessel lifts and pours ALL 6 units into Center 12-vessel!
+  //      - Left goes DOWN (6 -> 0), Center goes UP (6 -> 12)!
+  //      - Look! 12 overshoots above the 9-star target line! ("Moving changes levels — oops, more than 9!")
+  //   3) (7.2 - 11.4s): Center 12-vessel lifts and pours into Right 7-vessel until Right 7-vessel is topped up (5 -> 8? Wait: capacity 8!).
+  //      Let's make Right Vessel capacity = 8, starting with 5 units!
+  //      When Center (at 12) pours into Right (capacity 8, currently 5), Right takes 3 units (5 -> 8, full!), and Center drops by 3 units: 12 - 3 = 9!!
+  //      EXACT MATCH (9) right on the star line!
+  //      Notice WHY this is pure concept and NOT a puzzle spoilers/walkthrough:
+  //      It starts from arbitrary pre-filled colorful amounts (6, 6, 5) with no UI buttons/cursors, showing:
+  //      - Pouring in makes water rise (6 -> 12, passes 9)
+  //      - Pouring out into another vessel makes one fall and the other rise (12 -> 9 while 5 -> 8)
+  //      - Landing right on the target line 9 lights up with stars and makes the Princess cheer!
+  function renderScene(t) {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    const unitH = 27; // 12 * 27 = 324px tall grand vessel — leaves generous headroom below top goal card!
+    const shelfY = 632;
+
+    const baseAX = 375, capA = 10; // Left large vessel (10)
+    const baseBX = 650, capB = 12; // Center grand vessel (12) with target = 9 line
+    const baseCX = 920, capC = 8;  // Right large vessel (8)
+
+    let amtA = 6.0;
+    let amtB = 6.0;
+    let amtC = 5.0;
+
+    let xA = baseAX, yA = shelfY, tiltA = 0;
+    let xB = baseBX, yB = shelfY, tiltB = 0;
+    let xC = baseCX, yC = shelfY, tiltC = 0;
+
+    let streamAB = 0;
+    let streamBC = 0;
+    let matchGlow = 0;
+
+    // Gentle sound cues on state milestones (if unlocked by tap)
+    let phaseSound = 0;
+    if (t >= 3.2 && t < 7.8) phaseSound = 1;
+    else if (t >= 8.2 && t < 11.1) phaseSound = 2;
+    else if (t >= 11.1) phaseSound = 3;
+    if (phaseSound !== lastChime) {
+      if (phaseSound === 1) playChime([440, 523.25], 0.35, 0.05);
+      if (phaseSound === 2) playChime([523.25, 587.33], 0.35, 0.05);
+      if (phaseSound === 3) playChime([523.25, 659.25, 783.99, 1046.5], 0.6, 0.07);
+      lastChime = phaseSound;
+    }
+
+    // Phase 1 (0.0 - 2.3s): Establish 3 large vessels (6, 6, 5) & target 9 line
+    // Phase 2 (2.3 - 6.9s): Left (10-cap, has 6) pours into Center (12-cap, has 6 -> 12)
+    if (t >= 2.3 && t < 6.9) {
+      if (t < 3.2) {
+        const p = easeInOut(prog(t, 2.3, 3.2));
+        xA = lerp(baseAX, baseBX - 245, p);
+        yA = lerp(shelfY, shelfY - 168, p);
+        tiltA = lerp(0, 0.62, p);
+      } else if (t < 5.7) {
+        xA = baseBX - 245;
+        yA = shelfY - 168;
+        tiltA = 0.62;
+        const pp = easeInOut(prog(t, 3.3, 5.5));
+        amtA = 6.0 * (1 - pp);       // 6 -> 0
+        amtB = 6.0 + 6.0 * pp;       // 6 -> 12 (rises past 9!)
+        streamAB = Math.sin(clamp(prog(t, 3.2, 3.5), 0, 1) * Math.PI * 0.5) * (1 - prog(t, 5.4, 5.7));
+      } else {
+        amtA = 0.0;
+        amtB = 12.0;
+        const p = easeInOut(prog(t, 5.7, 6.8));
+        xA = lerp(baseBX - 245, baseAX, p);
+        yA = lerp(shelfY - 168, shelfY, p);
+        tiltA = lerp(0.62, 0, p);
+      }
+    } else if (t >= 6.9 && t < 7.4) {
+      amtA = 0.0;
+      amtB = 12.0;
+      amtC = 5.0;
+    } else if (t >= 7.4 && t < 11.8) {
+      // Phase 3 (7.4 - 11.8s): Center (at 12) pours 3 units into Right (8-cap, 5 -> 8 full), leaving exact 9 in Center!
+      amtA = 0.0;
+      if (t < 8.3) {
+        const p = easeInOut(prog(t, 7.4, 8.3));
+        xB = lerp(baseBX, baseCX - 250, p);
+        yB = lerp(shelfY, shelfY - 125, p);
+        tiltB = lerp(0, 0.56, p);
+        amtB = 12.0;
+        amtC = 5.0;
+      } else if (t < 10.6) {
+        xB = baseCX - 250;
+        yB = shelfY - 125;
+        tiltB = 0.56;
+        const pp = easeInOut(prog(t, 8.4, 10.4));
+        amtB = 12.0 - 3.0 * pp;      // 12 -> 9!
+        amtC = 5.0 + 3.0 * pp;       // 5 -> 8 (full)!
+        streamBC = Math.sin(clamp(prog(t, 8.3, 8.55), 0, 1) * Math.PI * 0.5) * (1 - prog(t, 10.3, 10.6));
+      } else {
+        amtB = 9.0;
+        amtC = 8.0;
+        const p = easeInOut(prog(t, 10.6, 11.6));
+        xB = lerp(baseCX - 250, baseBX, p);
+        yB = lerp(shelfY - 125, shelfY, p);
+        tiltB = lerp(0.56, 0, p);
+        matchGlow = easeInOut(prog(t, 11.1, 11.8));
+      }
+    } else if (t >= 11.8) {
+      // Phase 4 (11.8 - 15.0s): Exact target 9 achieved! Sparkle & Princess celebration!
+      amtA = 0.0;
+      amtB = 9.0;
+      amtC = 8.0;
+      matchGlow = 0.75 + Math.sin((t - 11.8) * 6) * 0.25;
+    }
+
+    drawScenery(t);
+    drawConceptGoalCard(t, clamp(matchGlow, 0, 1));
+
+    // Draw stationary / receiving vessels first, pouring vessel on top
+    const bIsPouring = (t >= 7.4 && t < 11.6);
+    const aIsPouring = (t >= 2.3 && t < 6.8);
+
+    // Right vessel C (capacity 8)
+    drawLargeJug({
+      x: xC, y: yC, capacity: capC, amount: amtC,
+      unitH: unitH, width: 124, tilt: tiltC,
+      targetLevel: 0, targetMatch: 0,
+      wavePhase: t * 5.0 + 2.1, showCapNum: true
+    });
+
+    // If A is pouring into B, draw B before A; if B is pouring into C, draw A before B
+    if (!bIsPouring) {
+      drawLargeJug({
+        x: xB, y: yB, capacity: capB, amount: amtB,
+        unitH: unitH, width: 144, tilt: tiltB,
+        targetLevel: 9, targetMatch: clamp(matchGlow, 0, 1),
+        wavePhase: t * 4.6 + 0.8, showCapNum: true
+      });
+    }
+
+    if (!aIsPouring) {
+      drawLargeJug({
+        x: xA, y: yA, capacity: capA, amount: amtA,
+        unitH: unitH, width: 132, tilt: tiltA,
+        targetLevel: 0, targetMatch: 0,
+        wavePhase: t * 4.8, showCapNum: true
+      });
+    }
+
+    // Active pouring streams & foreground pouring vessel (using exact rotated top-right spout coordinates)
+    if (aIsPouring) {
+      if (streamAB > 0.02) {
+        const oWA = 132 + 26, oHA = capA * unitH + 25;
+        const lx = oWA / 2, ly = -oHA + 10;
+        const spoutX = xA + lx * Math.cos(tiltA) - ly * Math.sin(tiltA);
+        const spoutY = yA + lx * Math.sin(tiltA) + ly * Math.cos(tiltA);
+        const surfBY = shelfY - 13 - amtB * unitH;
+        drawStream(spoutX, spoutY, baseBX - 16, surfBY, 15 * streamAB, t);
+      }
+      drawLargeJug({
+        x: xA, y: yA, capacity: capA, amount: amtA,
+        unitH: unitH, width: 132, tilt: tiltA,
+        targetLevel: 0, targetMatch: 0,
+        wavePhase: t * 5.4, showCapNum: true
+      });
+    }
+
+    if (bIsPouring) {
+      if (streamBC > 0.02) {
+        const oWB = 144 + 26, oHB = capB * unitH + 25;
+        const lx = oWB / 2, ly = -oHB + 10;
+        const spoutX = xB + lx * Math.cos(tiltB) - ly * Math.sin(tiltB);
+        const spoutY = yB + lx * Math.sin(tiltB) + ly * Math.cos(tiltB);
+        const surfCY = shelfY - 13 - amtC * unitH;
+        drawStream(spoutX, spoutY, baseCX - 16, surfCY, 15 * streamBC, t);
+      }
+      drawLargeJug({
+        x: xB, y: yB, capacity: capB, amount: amtB,
+        unitH: unitH, width: 144, tilt: tiltB,
+        targetLevel: 9, targetMatch: clamp(matchGlow, 0, 1),
+        wavePhase: t * 5.2, showCapNum: true
+      });
+    }
+
+    // Celebration stars & exact-9 indicator burst (11.3 - 14.5s)
+    if (t >= 11.2 && t < 14.5) {
+      const sp = prog(t, 11.2, 14.4);
+      const targetY = shelfY - 13 - 9 * unitH;
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + sp * 1.4;
+        const dist = 105 + Math.sin(sp * Math.PI) * 42;
+        const sx = baseBX + Math.cos(ang) * dist;
+        const sy = targetY + Math.sin(ang) * (dist * 0.45);
+        const sr = 13 * Math.sin(clamp(sp * 1.2, 0, 1) * Math.PI);
+        drawStar(sx, sy, sr, sp * 3 + i, i % 2 === 0 ? '#FFCE34' : '#FF8DA6');
+      }
+    }
+
+    // Princess watching & reacting on the left meadow
+    const pose = {
+      bounce: Math.sin(t * 2.8) * 3,
+      lookX: 0.85,
+      lookY: -0.15,
+      leftRaise: 0,
+      rightRaise: 0,
+      tilt: 0,
+      joy: 0
+    };
+
+    if (t >= 3.2 && t < 6.4) {
+      // Watching water rise high in Center vessel
+      const rp = prog(t, 3.2, 5.5);
+      pose.lookY = lerp(0.1, -0.65, rp);
+      pose.rightRaise = Math.sin(rp * Math.PI) * 0.45;
+    } else if (t >= 6.4 && t < 7.5) {
+      // Slight "ooh, it's higher than the star line!" reaction
+      pose.tilt = -0.06;
+      pose.lookY = -0.55;
+    } else if (t >= 8.2 && t < 11.0) {
+      // Following pour to Right vessel
+      pose.lookX = 1.0;
+      pose.rightRaise = 0.4;
+    } else if (t >= 11.1) {
+      // Joyful celebration when water lands right on 9!
+      const jp = clamp(prog(t, 11.1, 11.7), 0, 1);
+      pose.leftRaise = jp * 0.92;
+      pose.rightRaise = jp * 0.92;
+      pose.joy = jp;
+      pose.bounce = -Math.abs(Math.sin((t - 11.1) * 7.5)) * 14 * (1 - prog(t, 13.8, 14.7));
+    }
+
+    drawPrincess(142, 578, 1.06, pose);
+
+    // Smooth loop seam fade
+    let seamAlpha = 0;
+    if (t < 0.35) seamAlpha = 1 - t / 0.35;
+    else if (t > DURATION - 0.5) seamAlpha = (t - (DURATION - 0.5)) / 0.5;
+    if (seamAlpha > 0) {
+      ctx.fillStyle = 'rgba(155, 224, 248, ' + (clamp(seamAlpha, 0, 1) * 0.65) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Subtle bottom timeline bar (pure shape, zero text)
+    fillRoundRect(362, 782, 456, 10, 5, 'rgba(255, 255, 255, 0.38)');
+    fillRoundRect(362, 782, Math.max(10, 456 * (t / DURATION)), 10, 5, '#FFFDF7');
+
+    ctx.restore();
+  }
+
+  // Smooth loop + tap to replay from 0
+  let startTime = null;
+  let rafId = null;
+
+  function tick(ts) {
+    if (startTime === null) startTime = ts;
+    const elapsed = ((ts - startTime) / 1000) % DURATION;
+    renderScene(elapsed);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  canvas.addEventListener('pointerdown', function() {
+    unlockAudio();
+    startTime = performance.now();
+    lastChime = -1;
+    playChime([523.25, 659.25], 0.25, 0.06);
+  });
+
+  window.onload = function() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(tick);
+  };
+})();
+</script>
+</body>
+</html>
