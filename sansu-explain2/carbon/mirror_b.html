@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Mirror Puzzle - Plan B</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #8AD5F6;
+    display: flex; align-items: center; justify-content: center;
+    touch-action: manipulation;
+  }
+  #stage-wrap {
+    position: relative;
+    width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas {
+    display: block;
+    max-width: 100%; max-height: 100%;
+    border-radius: 20px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <canvas id="c" width="1280" height="800"></canvas>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const W = 1280, H = 800;
+
+  function fitCanvas() {
+    const ww = window.innerWidth, wh = window.innerHeight;
+    const scale = Math.min(ww / W, wh / H);
+    canvas.style.width = Math.floor(W * scale) + 'px';
+    canvas.style.height = Math.floor(H * scale) + 'px';
+  }
+  window.addEventListener('resize', fitCanvas);
+  fitCanvas();
+
+  // Gentle synthesized celesta-like chime on tap (optional, non-intrusive)
+  let audioCtx = null;
+  let triggered = new Set();
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function chime(freq, dur = 0.25, vol = 0.055) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(vol, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  // Flat shape helpers (STRICTLY ZERO stroke() calls anywhere!)
+  function fillRoundRect(x, y, w, h, r, color) {
+    if (w <= 0 || h <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillCircle(x, y, r, color) {
+    if (r <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillEllipse(x, y, rx, ry, rot, color) {
+    if (rx <= 0 || ry <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillTriangle(x1, y1, x2, y2, x3, y3, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x3, y3);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillStar(cx, cy, outerR, innerR, points, rot, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    const total = points * 2;
+    for (let i = 0; i < total; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = rot + (i * Math.PI) / points;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function easeInOutCubic(t) {
+    t = clamp01(t);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+  function easeOutBack(t) {
+    t = clamp01(t);
+    const c1 = 1.65, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+  function darkenHex(hex, factor) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.round(((n >> 16) & 255) * factor);
+    const g = Math.round(((n >> 8) & 255) * factor);
+    const b = Math.round((n & 255) * factor);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  // =========================================================================
+  // LEVEL 8 SCALE CONCEPT STAGE (Pure concept, ZERO UI, ZERO text/numbers, ZERO solving)
+  // Large 8 cols x 9 rows floor tile plaza on EACH side of a giant Grand Royal Mirror!
+  // A large, intricate 22-part asymmetric Royal Parade Float (Castle-Clockwork Swan Ship)
+  // and the Princess stand on the LEFT side.
+  // The giant mirror reveals that EVERYTHING in the mirror world has LEFT & RIGHT reversed:
+  //   - Things close to the mirror (distance 1..2) appear close inside the mirror!
+  //   - Things far from the mirror (distance 6..8) appear far inside the mirror!
+  //   - Asymmetric parts (golden trumpet bow facing toward mirror, tall clock tower at rear,
+  //     spinning pinwheel, waving pennant, and Princess raising one hand & stepping toward/away)
+  //     reverse left-to-right dynamically in real time!
+  // =========================================================================
+
+  const MIRROR_X = W * 0.5; // 640
+  const COLS = 8, ROWS = 9;
+  const TILE = 52, GAP = 6, PITCH = 58; // 8 * 58 - 6 = 458px wide per side, 9 * 58 - 6 = 516px tall
+  const PLAZA_TOP = 134;
+  const MIRROR_HALF_GAP = 32;
+
+  // Distance index d = 0..7 (0 = closest column to mirror, 7 = farthest outer column!)
+  function plazaPos(side, r, d) {
+    // side: -1 for real left world, +1 for mirror right world
+    const distPx = MIRROR_HALF_GAP + d * PITCH + TILE * 0.5;
+    return {
+      x: MIRROR_X + side * distPx,
+      y: PLAZA_TOP + r * PITCH + TILE * 0.5
+    };
+  }
+
+  // Palette for the 22-part Level-8 asymmetric sculpture
+  const C = {
+    coral: '#FF6B78',
+    rose: '#E84A67',
+    gold: '#FFCE34',
+    amber: '#F4A62A',
+    teal: '#33C4B8',
+    sky: '#5AB6F2',
+    cobalt: '#4A7FE0',
+    plum: '#9B72F2',
+    ivory: '#FFF7E4',
+    mint: '#6CD47E'
+  };
+
+  // 22 distinct parts organized on the 8x9 grid (r: 0..8, d: 0..7 from mirror)
+  // Designed to be strongly asymmetric from d=0 (nose right near mirror) to d=7 (tail banner far out)!
+  // shape types: 'block', 'spire', 'arch', 'wheel', 'gem', 'horn', 'flag', 'pinwheel', 'window'
+  const COMPLEX_PARTS = [
+    // Front prow near mirror (d = 0, 1) — Golden Horn & Teal Figurehead facing the mirror!
+    { r: 4, d: 0, color: C.gold,   kind: 'horn',     group: 'near' }, // 1: Trumpet nose pointing toward mirror
+    { r: 3, d: 0, color: C.teal,   kind: 'gem',      group: 'near' }, // 2: Crowned swan figurehead gem
+    { r: 5, d: 0, color: C.coral,  kind: 'block',    group: 'near' }, // 3: Front bumper block
+    { r: 6, d: 1, color: C.cobalt, kind: 'wheel',    group: 'near' }, // 4: Front wheel
+    { r: 4, d: 1, color: C.teal,   kind: 'block',    group: 'near' }, // 5: Front hull
+    { r: 5, d: 1, color: C.coral,  kind: 'block',    group: 'near' }, // 6: Lower front hull
+
+    // Mid-section cabin & spinning pinwheel (d = 2, 3, 4)
+    { r: 2, d: 2, color: C.mint,   kind: 'pinwheel', group: 'mid'  }, // 7: Spinning 4-blade pinwheel!
+    { r: 3, d: 2, color: C.ivory,  kind: 'window',   group: 'mid'  }, // 8: Arched cabin window
+    { r: 4, d: 2, color: C.plum,   kind: 'block',    group: 'mid'  }, // 9: Mid deck plum
+    { r: 5, d: 2, color: C.coral,  kind: 'block',    group: 'mid'  }, // 10: Mid hull coral
+    { r: 3, d: 3, color: C.gold,   kind: 'arch',     group: 'mid'  }, // 11: Golden canopy arch
+    { r: 4, d: 3, color: C.plum,   kind: 'block',    group: 'mid'  }, // 12: Mid deck 2
+    { r: 5, d: 3, color: C.coral,  kind: 'block',    group: 'mid'  }, // 13: Mid hull 2
+    { r: 6, d: 3, color: C.cobalt, kind: 'wheel',    group: 'mid'  }, // 14: Center wheel
+    { r: 4, d: 4, color: C.sky,    kind: 'block',    group: 'mid'  }, // 15: Bridge connector
+
+    // Tall asymmetric rear Castle Clock-Tower & trailing pennant far from mirror (d = 5, 6, 7)!
+    { r: 0, d: 5, color: C.rose,   kind: 'spire',    group: 'far'  }, // 16: High tower roof spire (top row!)
+    { r: 1, d: 5, color: C.ivory,  kind: 'window',   group: 'far'  }, // 17: High belfry window
+    { r: 2, d: 5, color: C.sky,    kind: 'block',    group: 'far'  }, // 18: Tower shaft upper
+    { r: 3, d: 5, color: C.cobalt, kind: 'block',    group: 'far'  }, // 19: Tower shaft lower
+    { r: 4, d: 5, color: C.amber,  kind: 'block',    group: 'far'  }, // 20: Rear hull deck
+    { r: 5, d: 5, color: C.coral,  kind: 'block',    group: 'far'  }, // 21: Rear hull base
+    { r: 6, d: 6, color: C.cobalt, kind: 'wheel',    group: 'far'  }, // 22: Rear wheel
+    { r: 1, d: 6, color: C.gold,   kind: 'flag',     group: 'far'  }, // 23: Streaming rear pennant Part A
+    { r: 1, d: 7, color: C.coral,  kind: 'flagTip',  group: 'far'  }  // 24: Far outermost pennant tail (d=7!)
+  ];
+
+  const DURATION = 15.0; // Exact 15.0 seconds per loop
+  let startTime = performance.now();
+
+  // Draw sky, hills, clouds (symmetric pastel stage so the mirror illusion pops clearly)
+  function drawWorldBackdrop(t) {
+    // Sky split subtly across the Grand Mirror: warm daylight left, crystalline mirror-tint right
+    ctx.fillStyle = '#9BE0F8';
+    ctx.fillRect(0, 0, MIRROR_X, H);
+    ctx.fillStyle = '#A9E6FC';
+    ctx.fillRect(MIRROR_X, 0, W - MIRROR_X, H);
+
+    // Symmetric drifting clouds (mirrored horizontally!)
+    const drift = Math.sin(t * 0.4) * 14;
+    drawCloud(210 + drift, 86, 0.95, '#E9F8FF');
+    drawCloud(W - (210 + drift), 86, 0.95, '#EFFAFF');
+
+    drawCloud(460 - drift * 0.6, 72, 0.72, '#E9F8FF');
+    drawCloud(W - (460 - drift * 0.6), 72, 0.72, '#EFFAFF');
+
+    // Rolling lawn hills
+    fillEllipse(300, 740, 440, 145, 0, '#7ED065');
+    fillEllipse(W - 300, 740, 440, 145, 0, '#88D672');
+    ctx.fillStyle = '#82CC57';
+    ctx.fillRect(0, 700, MIRROR_X, 100);
+    ctx.fillStyle = '#8BD263';
+    ctx.fillRect(MIRROR_X, 700, W - MIRROR_X, 100);
+
+    // Royal Plaza Stone Terrace holding the two large 8x9 grids
+    // Left real terrace
+    fillRoundRect(MIRROR_X - MIRROR_HALF_GAP - COLS * PITCH - 20, PLAZA_TOP - 22, COLS * PITCH + 22, ROWS * PITCH + 38, 28, '#D9C7A8');
+    fillRoundRect(MIRROR_X - MIRROR_HALF_GAP - COLS * PITCH - 14, PLAZA_TOP - 16, COLS * PITCH + 16, ROWS * PITCH + 26, 24, '#FFFDF6');
+
+    // Right mirror-world terrace (slightly icy crystal cream)
+    fillRoundRect(MIRROR_X + MIRROR_HALF_GAP - 2, PLAZA_TOP - 22, COLS * PITCH + 22, ROWS * PITCH + 38, 28, '#BDD7E8');
+    fillRoundRect(MIRROR_X + MIRROR_HALF_GAP - 2, PLAZA_TOP - 16, COLS * PITCH + 16, ROWS * PITCH + 26, 24, '#F4FBFF');
+  }
+
+  function drawCloud(cx, cy, s, col) {
+    fillCircle(cx, cy, 32 * s, col);
+    fillCircle(cx - 28 * s, cy + 8 * s, 23 * s, col);
+    fillCircle(cx + 28 * s, cy + 8 * s, 23 * s, col);
+    fillRoundRect(cx - 42 * s, cy + 8 * s, 84 * s, 24 * s, 12 * s, col);
+  }
+
+  // Draw the two large 8x9 tiled grids + subtle color-coded distance bands during wave phase
+  function drawLargeGrids(waveCol, waveStrength) {
+    for (let r = 0; r < ROWS; r++) {
+      for (let d = 0; d < COLS; d++) {
+        const L = plazaPos(-1, r, d);
+        const R = plazaPos(+1, r, d);
+
+        // Distance-wave highlight showing d steps left == d steps right!
+        const distDiff = Math.abs(d - waveCol);
+        const glow = waveStrength > 0 && distDiff < 1.15 ? (1 - distDiff / 1.15) * waveStrength : 0;
+
+        // Left real cell
+        fillRoundRect(L.x - TILE * 0.5, L.y - TILE * 0.5, TILE, TILE, 11, (r + d) % 2 === 0 ? '#EFE8D8' : '#F6F1E4');
+        if (glow > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = glow * 0.55;
+          fillRoundRect(L.x - TILE * 0.5, L.y - TILE * 0.5, TILE, TILE, 11, '#FFE47A');
+          ctx.restore();
+        }
+
+        // Right mirror-world cell
+        fillRoundRect(R.x - TILE * 0.5, R.y - TILE * 0.5, TILE, TILE, 11, (r + d) % 2 === 0 ? '#E1F0FA' : '#EAF5FC');
+        if (glow > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = glow * 0.55;
+          fillRoundRect(R.x - TILE * 0.5, R.y - TILE * 0.5, TILE, TILE, 11, '#84E3FF');
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  // Draw one intricate mechanical/architectural component at (cx, cy)
+  // `side` = -1 for real left object, +1 for mirrored right reflection!
+  // Notice: multiplying horizontal offsets by `(-side)` flips every asymmetric shape across the mirror!
+  function drawPart(part, side, t, shiftCols, mirrorReveal, highlightBoost) {
+    const effectiveD = part.d + shiftCols;
+    const distPx = MIRROR_HALF_GAP + effectiveD * PITCH + TILE * 0.5;
+    const cx = MIRROR_X + side * distPx;
+    const cy = PLAZA_TOP + part.r * PITCH + TILE * 0.5;
+
+    ctx.save();
+    if (side === +1) {
+      ctx.globalAlpha = mirrorReveal * 0.92;
+    }
+    ctx.translate(cx, cy);
+    // Flip horizontally when side === +1 so every asymmetric detail reverses Left <-> Right!
+    // In real world (side = -1), +X points TOWARD the mirror.
+    // In mirror world (side = +1), scale(-1, 1) makes +X ALSO point TOWARD the mirror!
+    if (side === +1) {
+      ctx.scale(-1, 1);
+    }
+
+    const s = 1 + highlightBoost * 0.14;
+    ctx.scale(s, s);
+
+    const S = TILE - 2; // 50
+    const half = S * 0.5;
+    const col = part.color;
+    const dark = darkenHex(col, 0.8);
+
+    if (highlightBoost > 0.02) {
+      ctx.save();
+      ctx.globalAlpha *= highlightBoost * 0.65;
+      fillRoundRect(-half - 6, -half - 6, S + 12, S + 12, 16, '#FFF394');
+      ctx.restore();
+    }
+
+    switch (part.kind) {
+      case 'block': {
+        fillRoundRect(-half, -half + 4, S, S - 2, 12, dark);
+        fillRoundRect(-half, -half, S, S - 5, 12, col);
+        fillCircle(-half + 12, -half + 12, 4.5, 'rgba(255,255,255,0.42)');
+        break;
+      }
+      case 'window': {
+        fillRoundRect(-half, -half + 4, S, S - 2, 12, dark);
+        fillRoundRect(-half, -half, S, S - 5, 12, col);
+        // Asymmetric arched window + tiny flower box
+        fillRoundRect(-12, -14, 24, 28, 12, '#5579A6');
+        fillRoundRect(-15, 10, 30, 7, 3.5, '#FF778E');
+        fillCircle(-7, 8, 4, '#FFCE34');
+        fillCircle(5, 8, 4, '#6CD47E');
+        break;
+      }
+      case 'arch': {
+        fillRoundRect(-half, -half + 3, S, S - 3, 14, dark);
+        fillRoundRect(-half, -half, S, S - 6, 14, col);
+        fillCircle(0, 14, 15, '#FFF7E4');
+        fillStar(-10, -10, 7, 3.5, 5, 0, '#FFF9D2');
+        break;
+      }
+      case 'spire': {
+        // Tall pointed castle turret cap leaning slightly with asymmetric side pennant!
+        fillTriangle(-half - 3, half, 0, -half - 16, half + 3, half, col);
+        fillTriangle(0, -half - 16, half + 3, half, 4, half, dark);
+        fillCircle(0, -half - 17, 6, '#FFCE34');
+        break;
+      }
+      case 'horn': {
+        // Golden trumpet prow pointing RIGHT (+X, directly toward the mirror!)
+        fillRoundRect(-half, -12, 26, 24, 8, dark);
+        fillTriangle(-8, -9, half + 10, -21, half + 10, 21, col);
+        fillTriangle(-8, 9, -8, -9, half + 10, 21, col);
+        fillEllipse(half + 10, 0, 5, 21, 0, '#FFE885');
+        fillCircle(half + 10, 0, 5, '#D98A1C');
+        break;
+      }
+      case 'gem': {
+        // Swan-neck curved figurehead facing toward the mirror (+X)!
+        fillRoundRect(-16, -6, 24, 30, 12, col);
+        fillCircle(4, -12, 14, col);
+        // Orange beak pointing toward mirror (+X)
+        fillTriangle(14, -16, 29, -11, 14, -5, '#FFA73B');
+        // Dot eye on swan
+        fillCircle(7, -14, 3.2, '#3B282A');
+        // Tiny crown on swan
+        fillTriangle(-4, -24, 3, -34, 10, -24, '#FFCE34');
+        break;
+      }
+      case 'wheel': {
+        // Rolling parade wheel (rotates forward toward mirror when shifting!)
+        const spin = t * 1.8;
+        fillCircle(0, 3, 24, '#365D9E');
+        fillCircle(0, 0, 24, col);
+        fillCircle(0, 0, 15, '#FFF7E4');
+        for (let k = 0; k < 4; k++) {
+          const a = spin + (k * Math.PI) / 2;
+          fillCircle(Math.cos(a) * 9, Math.sin(a) * 9, 3.5, '#FFCE34');
+        }
+        fillCircle(0, 0, 5.5, '#FF6B78');
+        break;
+      }
+      case 'pinwheel': {
+        // Asymmetric 4-color spinning pinwheel (notice mirror reverses spin direction automatically!)
+        fillRoundRect(-4, 0, 8, 28, 4, '#D9B382');
+        ctx.save();
+        ctx.rotate(t * 2.6);
+        const bladeCols = ['#FF6B78', '#FFCE34', '#33C4B8', '#9B72F2'];
+        for (let b = 0; b < 4; b++) {
+          ctx.save();
+          ctx.rotate((b * Math.PI) / 2);
+          fillTriangle(0, 0, 22, -4, 14, -18, bladeCols[b]);
+          ctx.restore();
+        }
+        fillCircle(0, 0, 6, '#FFFDF7');
+        ctx.restore();
+        break;
+      }
+      case 'flag': {
+        // Rear streaming banner Part A (streams away from mirror toward -X)
+        const wave = Math.sin(t * 5) * 3;
+        fillRoundRect(14, -20, 7, 46, 3.5, '#C9975B'); // mast on +X side
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(16, -18);
+        ctx.quadraticCurveTo(-6, -22 + wave, -half - 4, -14 + wave);
+        ctx.lineTo(-half - 4, 12 + wave);
+        ctx.quadraticCurveTo(-6, 6 + wave, 16, 12);
+        ctx.closePath();
+        ctx.fill();
+        fillStar(-4, -3 + wave * 0.5, 9, 4.5, 5, -0.2, '#FFF9D2');
+        break;
+      }
+      case 'flagTip': {
+        // Far outermost swallowtail pennant tip (d = 7, streams toward -X!)
+        const wave2 = Math.sin(t * 5 - 0.9) * 4.5;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(half + 4, -14 + wave2 * 0.6);
+        ctx.lineTo(-half + 2, -18 + wave2);
+        ctx.lineTo(-10, -1 + wave2);
+        ctx.lineTo(-half + 2, 16 + wave2);
+        ctx.lineTo(half + 4, 12 + wave2 * 0.6);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // Draw the Grand Level-8 Royal Standing Mirror down the center of the world
+  function drawGrandMirror(t, pulse) {
+    const mx = MIRROR_X;
+    const topY = 74;
+    const botY = 742;
+    const mh = botY - topY;
+
+    // Soft magical reflection aura
+    if (pulse > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = 0.26 * pulse;
+      fillRoundRect(mx - 36, topY - 12, 72, mh + 24, 36, '#7EE8FF');
+      ctx.restore();
+    }
+
+    // Ornate flat golden base pedestal
+    fillRoundRect(mx - 44, botY - 8, 88, 26, 13, '#DF9F20');
+    fillRoundRect(mx - 38, botY - 14, 76, 22, 11, '#FFCE34');
+
+    // Ornate flat golden top crest + crown jewel
+    fillCircle(mx, topY - 6, 30, '#FFCE34');
+    fillCircle(mx, topY - 28, 12, '#FFE885');
+    fillCircle(mx, topY - 6, 11, '#FF5C77');
+
+    // Tall mirror pillar frame & crystal surface
+    fillRoundRect(mx - 20, topY + 6, 40, mh - 14, 20, '#5CBCE6');
+    fillRoundRect(mx - 13, topY + 14, 26, mh - 30, 13, '#CFF4FF');
+
+    // Moving diagonal flat light ribbons inside the mirror glass
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx - 13, topY + 18, 26, mh - 38);
+    ctx.clip();
+
+    const offset = (t * 68) % (mh + 160) - 80;
+    for (let k = 0; k < 3; k++) {
+      const sy = topY + ((offset + k * 230) % (mh + 140)) - 50;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(mx - 15, sy);
+      ctx.lineTo(mx + 15, sy - 26);
+      ctx.lineTo(mx + 15, sy + 16);
+      ctx.lineTo(mx - 15, sy + 42);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Draw symmetric distance ripples / light rays connecting corresponding parts across the mirror
+  function drawSymmetryBeams(partsSubset, alpha, t) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    partsSubset.forEach((p, idx) => {
+      const L = plazaPos(-1, p.r, p.d);
+      const R = plazaPos(+1, p.r, p.d);
+      const y = L.y;
+
+      // Soft horizontal light bridge symmetric around MIRROR_X
+      ctx.globalAlpha = alpha * 0.26;
+      fillRoundRect(L.x, y - 4, R.x - L.x, 8, 4, '#FFF7B8');
+
+      // Symmetric traveling twin pulses moving outward from mirror (or inward to mirror) at identical speed!
+      const phase = ((t * 1.15 + idx * 0.17) % 1);
+      const span = MIRROR_X - L.x;
+      const dx = span * phase;
+      ctx.globalAlpha = alpha * (1 - phase * 0.45) * 0.9;
+      fillCircle(MIRROR_X - dx, y, 6.5, p.color);
+      fillCircle(MIRROR_X + dx, y, 6.5, p.color);
+    });
+    ctx.restore();
+  }
+
+  // Draw the Princess AND her live Mirror-Princess reflection!
+  // Big head, dot eyes, pink dress, ZERO outlines!
+  // Holds a golden star wand in ONE hand so left-right reversal is unmistakably clear!
+  function drawPrincessActor(distFromMirror, baseY, side, mirrorAlpha, pose) {
+    const cx = MIRROR_X + side * distFromMirror;
+    const breathe = Math.sin(pose.t * 2.8) * 2.5;
+    const hop = -pose.hop * 18;
+
+    ctx.save();
+    if (side === +1) {
+      ctx.globalAlpha = mirrorAlpha * 0.92;
+    }
+    ctx.translate(cx, baseY + breathe + hop);
+    // Flip horizontally in the mirror so when Real Princess faces the mirror (+X) and raises her near/far arm,
+    // Mirror Princess faces back (-X) with exact left-right reversal!
+    if (side === +1) {
+      ctx.scale(-1, 1);
+    }
+    ctx.scale(0.84, 0.84);
+
+    // Soft ground shadow
+    fillEllipse(0, 134 - breathe - hop * 0.7, 56, 13, 0, side === -1 ? 'rgba(120,105,78,0.22)' : 'rgba(90,145,180,0.20)');
+
+    // Crimson shoes
+    fillEllipse(-20, 128, 15, 8.5, -0.1, '#BD214B');
+    fillEllipse(20, 128, 15, 8.5, 0.1, '#BD214B');
+
+    // Legs
+    fillRoundRect(-25, 102, 10, 26, 5, '#FFE2CE');
+    fillRoundRect(15, 102, 10, 26, 5, '#FFE2CE');
+
+    // Pink / Rose flared dress (flat shape, zero stroke)
+    ctx.fillStyle = '#F54F74';
+    ctx.beginPath();
+    ctx.moveTo(-25, 20);
+    ctx.quadraticCurveTo(-54, 74, -58, 108);
+    ctx.quadraticCurveTo(0, 120, 58, 108);
+    ctx.quadraticCurveTo(54, 74, 25, 20);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lighter pink center dress panel
+    ctx.fillStyle = '#FF82A0';
+    ctx.beginPath();
+    ctx.moveTo(-14, 22);
+    ctx.quadraticCurveTo(-28, 72, -30, 109);
+    ctx.quadraticCurveTo(0, 116, 30, 109);
+    ctx.quadraticCurveTo(28, 72, 14, 22);
+    ctx.closePath();
+    ctx.fill();
+
+    // Asymmetric ribbon bow pinned on ONE side of her dress (-X side) to highlight left-right reversal!
+    fillCircle(-22, 68, 9, '#FFCE34');
+    fillTriangle(-22, 68, -36, 59, -35, 77, '#FFCE34');
+    fillTriangle(-22, 68, -8, 59, -9, 77, '#FFCE34');
+
+    // Far-from-mirror arm (-X side)
+    ctx.save();
+    ctx.translate(-28, 30);
+    ctx.rotate(0.35 + pose.outerWave * 0.6);
+    fillRoundRect(-7, 0, 13, 42, 6.5, '#FFE2CE');
+    fillCircle(-0.5, 43, 8, '#FFE2CE');
+    ctx.restore();
+
+    // Near-mirror arm (+X side) holding a Golden Star Ribbon Wand toward the mirror!
+    ctx.save();
+    ctx.translate(28, 30);
+    const raise = -0.55 - pose.wandWave * 1.15;
+    ctx.rotate(raise);
+    fillRoundRect(-6, 0, 13, 44, 6.5, '#FFE2CE');
+    fillCircle(0.5, 45, 8, '#FFE2CE');
+    // Star wand extending from hand!
+    fillRoundRect(-2, 44, 5, 34, 2.5, '#FFF5D6');
+    fillStar(0.5, 82, 15, 7, 5, pose.t * 2.2, '#FFCE34');
+    ctx.restore();
+
+    // Pink puff sleeves
+    fillCircle(-28, 28, 15, '#FF778E');
+    fillCircle(28, 28, 15, '#FF778E');
+
+    // White double-scalloped collar
+    fillEllipse(-11, 21, 14, 8.5, 0.2, '#FFF8DF');
+    fillEllipse(11, 21, 14, 8.5, -0.2, '#FFF8DF');
+
+    // Large Chibi Head (~2.3-head proportion) turned slightly toward the mirror (+X)
+    ctx.save();
+    ctx.translate(0, -34);
+    ctx.rotate(pose.tilt * 0.09);
+
+    // Back bob hair
+    fillCircle(-2, -4, 60, '#A34B31');
+    fillEllipse(-46, 17, 19, 30, 0.22, '#A34B31');
+    fillEllipse(46, 17, 19, 30, -0.22, '#A34B31');
+
+    // Golden 3-peak crown
+    ctx.fillStyle = '#FFCE34';
+    ctx.beginPath();
+    ctx.moveTo(-26, -52);
+    ctx.lineTo(-30, -81);
+    ctx.lineTo(-12, -65);
+    ctx.lineTo(0, -89);
+    ctx.lineTo(12, -65);
+    ctx.lineTo(30, -81);
+    ctx.lineTo(26, -52);
+    ctx.closePath();
+    ctx.fill();
+    fillCircle(0, -64, 5, '#BD214B');
+
+    // Face
+    fillEllipse(2, 4, 50, 46, 0, '#FFE4D0');
+    fillCircle(-47, 8, 8.5, '#FFE4D0');
+
+    // Chestnut bangs
+    ctx.fillStyle = '#B75730';
+    ctx.beginPath();
+    ctx.arc(0, -4, 53, Math.PI * 1.04, Math.PI * 1.96, false);
+    ctx.quadraticCurveTo(24, -12, 6, -19);
+    ctx.quadraticCurveTo(-18, -8, -52, -8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Rosy cheeks (shifted slightly toward mirror gaze +X)
+    fillEllipse(-22, 15, 9.5, 6, 0, '#FFB5C2');
+    fillEllipse(32, 15, 9.5, 6, 0, '#FFB5C2');
+
+    // DOT EYES looking toward her reflection in the mirror (+X)!
+    fillCircle(-11, 5, 5, '#3B282A');
+    fillCircle(23, 5, 5, '#3B282A');
+
+    // Small happy mouth (flat crescent via overlapping circles, zero stroke!)
+    fillCircle(7, 19, 6.8, '#E05A6D');
+    fillRoundRect(-2, 11, 18, 8, 2, '#FFE4D0');
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 15.0s PURE CONCEPT CHOREOGRAPHY (ZERO puzzle-solving UI, ZERO hands placing tiles)
+  // 0.0 - 2.2s : The large 24-part asymmetric Royal Parade Float & Princess stand on the left 8x9 plaza;
+  //              the giant mirror shimmers awake and their full reversed reflection materializes simultaneously!
+  // 2.2 - 5.4s : Princess steps CLOSER to the mirror waving her Star Wand -> Mirror-Princess simultaneously
+  //              steps CLOSER from the opposite direction and touches star wands right at the mirror plane!
+  // 5.4 - 8.6s : Princess steps FARTHER back from the mirror -> Mirror-Princess simultaneously recedes FARTHER!
+  //              Meanwhile the whole 24-part float glides 1 column closer & back so the child sees
+  //              near-stays-near and far-stays-far!
+  // 8.6 - 13.0s: A gentle golden-cyan symmetry wave sweeps outward from column 1 (near mirror: trumpet & swan)
+  //              all the way to column 8 (far outer tail: clock tower & swallowtail pennant), highlighting
+  //              matching pairs symmetrically on left and right!
+  // 13.0 - 15.0s: Joyful synchronized hop & sparkle resonance across the mirror, seamlessly looping to 0.0s.
+  // =========================================================================
+
+  function render(now) {
+    let t = (now - startTime) / 1000;
+    if (t >= DURATION) {
+      startTime = now;
+      t = 0;
+      triggered.clear();
+    }
+
+    // Optional soft celesta notes if user tapped
+    if (t >= 1.0 && !triggered.has('m1')) { triggered.add('m1'); chime(587.33, 0.3); }
+    if (t >= 3.8 && !triggered.has('m2')) { triggered.add('m2'); chime(783.99, 0.3); }
+    if (t >= 9.0 && !triggered.has('m3')) { triggered.add('m3'); chime(659.25, 0.25); }
+    if (t >= 11.2 && !triggered.has('m4')) { triggered.add('m4'); chime(880.0, 0.35); }
+
+    // 1. Mirror awakening reveal (already crystalline, blooms to full clarity at 0.6..1.8s)
+    const mirrorReveal = 0.25 + 0.75 * easeInOutCubic(clamp01((t - 0.3) / 1.4));
+
+    // 2. Float subtle synchronized slide toward mirror and back (5.4s .. 8.6s)
+    // Never goes below 0 so d=0 stays cleanly on its side of the mirror
+    let floatShiftCols = 0;
+    if (t >= 5.2 && t <= 8.6) {
+      // Gently glides +0.55 col farther out and back to show rigid mirror distance tracking!
+      const u = (t - 5.2) / 3.4;
+      floatShiftCols = Math.sin(u * Math.PI) * 0.45;
+    }
+
+    // 3. Symmetry distance wave (8.6s .. 12.8s): sweeps from d = 0 (near mirror) out to d = 7 (far tower/flag!)
+    let waveCol = -2;
+    let waveStrength = 0;
+    if (t >= 8.6 && t <= 12.8) {
+      const u = (t - 8.6) / 4.2;
+      waveCol = -0.5 + u * 8.6; // sweeps 0 -> 7
+      waveStrength = Math.sin(clamp01(u * 1.1) * Math.PI);
+    }
+
+    // 4. Princess movement: approaches mirror (2.2..4.4s), wand kiss at mirror (4.0..4.8s), steps back out (5.0..7.4s)
+    // Base distance = 155px (around column d=2 in front of the plaza)
+    let princessDist = 175;
+    let wandWave = 0.25 + 0.15 * Math.sin(t * 3.2);
+    let outerWave = 0.1 * Math.sin(t * 2.5);
+    let princessHop = 0;
+    let mirrorPulse = 0.25 + 0.15 * Math.sin(t * 2.2);
+
+    if (t >= 2.0 && t < 4.8) {
+      // Approach mirror!
+      const u = easeInOutCubic(clamp01((t - 2.0) / 1.7));
+      princessDist = 175 - u * 82; // comes up to 93px from mirror center so star wands nearly meet at mirror!
+      wandWave = 0.3 + u * 0.72 + Math.sin(t * 7) * 0.08;
+      if (t >= 3.5) {
+        mirrorPulse = 0.95;
+      }
+    } else if (t >= 4.8 && t < 7.6) {
+      // Step far back out to distance 295px! Mirror reflection steps equally far back!
+      const u = easeInOutCubic(clamp01((t - 4.8) / 2.0));
+      princessDist = 93 + u * 205; // moves out to 298px!
+      wandWave = 1.02 - u * 0.65;
+      outerWave = Math.sin(u * Math.PI) * 0.7;
+    } else if (t >= 7.6 && t < 9.2) {
+      // Settle comfortably at mid-plaza to watch the 24-part distance wave
+      const u = easeInOutCubic(clamp01((t - 7.6) / 1.4));
+      princessDist = 298 + (175 - 298) * u;
+    } else if (t >= 13.0) {
+      // Joyful little synchronized hop!
+      const u = clamp01((t - 13.1) / 0.75);
+      princessHop = Math.sin(u * Math.PI);
+      wandWave = 0.35 + Math.sin(u * Math.PI) * 0.65;
+      mirrorPulse = 0.4 + Math.sin(u * Math.PI) * 0.5;
+    }
+
+    // --- RENDER ---
+    drawWorldBackdrop(t);
+    drawLargeGrids(waveCol, waveStrength);
+
+    // Symmetry beams connecting active wave parts across the mirror
+    if (waveStrength > 0.05) {
+      const activeParts = COMPLEX_PARTS.filter(p => Math.abs(p.d - waveCol) < 1.35);
+      drawSymmetryBeams(activeParts, waveStrength, t);
+    }
+
+    // Draw all 24 parts of the Level-8 Complex Sculpture on LEFT (-1) and MIRRORED RIGHT (+1)
+    for (let i = 0; i < COMPLEX_PARTS.length; i++) {
+      const part = COMPLEX_PARTS[i];
+      const distDiff = Math.abs(part.d - waveCol);
+      const hl = waveStrength > 0 && distDiff < 1.0 ? (1 - distDiff) * waveStrength : 0;
+      drawPart(part, -1, t, floatShiftCols, 1, hl);
+      drawPart(part, +1, t, floatShiftCols, mirrorReveal, hl);
+    }
+
+    // Draw the Grand Central Mirror
+    drawGrandMirror(t, mirrorPulse);
+
+    // Sparkle resonance at the mirror plane when Princess's Star Wand approaches the mirror (3.6s..4.8s)
+    if (t >= 3.55 && t <= 4.85) {
+      const sp = (t - 3.55) / 1.3;
+      const ringAlpha = Math.sin(sp * Math.PI);
+      ctx.save();
+      ctx.globalAlpha = ringAlpha * 0.85;
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4 + t * 1.8;
+        const rad = 16 + sp * 44;
+        fillStar(MIRROR_X + Math.cos(a) * rad, 618 + Math.sin(a) * rad, 9 * (1 - sp * 0.4), 4, 4, a, k % 2 === 0 ? '#FFF394' : '#FF82A0');
+      }
+      ctx.restore();
+    }
+
+    // Draw Princess (left real world) & Mirror-Princess (right reflected world) in the foreground terrace
+    const princessPose = {
+      t,
+      wandWave,
+      outerWave,
+      hop: princessHop,
+      tilt: Math.sin(t * 2.0)
+    };
+    drawPrincessActor(princessDist, 628, -1, 1, princessPose);
+    drawPrincessActor(princessDist, 628, +1, mirrorReveal, princessPose);
+
+    // Gentle Princess distance-link sparkles along the floor when she walks closer & farther (2.2..7.6s)
+    if (t >= 2.2 && t <= 7.5) {
+      const linkAlpha = Math.sin(clamp01((t - 2.2) / 5.3) * Math.PI) * 0.65;
+      ctx.save();
+      ctx.globalAlpha = linkAlpha;
+      const steps = Math.max(2, Math.floor(princessDist / 46));
+      for (let s = 1; s <= steps; s++) {
+        const dx = (princessDist / (steps + 0.4)) * s;
+        const bob = Math.sin(t * 6 - s * 0.9) * 3;
+        fillCircle(MIRROR_X - dx, 734 + bob, 5.5, '#FFE47A');
+        fillCircle(MIRROR_X + dx, 734 + bob, 5.5, '#84E6FF');
+      }
+      ctx.restore();
+    }
+
+    // Soft loop crossfade veil (first 0.35s & last 0.35s)
+    if (t < 0.35 || t > DURATION - 0.35) {
+      const f = t < 0.35 ? 1 - t / 0.35 : (t - (DURATION - 0.35)) / 0.35;
+      ctx.save();
+      ctx.globalAlpha = clamp01(f) * 0.5;
+      ctx.fillStyle = '#E8F8FF';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  // Tap anywhere to restart from 0.0s (and unlock gentle celesta chime)
+  canvas.addEventListener('pointerdown', () => {
+    ensureAudio();
+    startTime = performance.now();
+    triggered.clear();
+    chime(523.25, 0.22);
+  });
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
