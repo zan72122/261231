@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>説明動画 作り直し競争（モックアップ審査）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif; background: #fdf6ec; color: #333; }
+  header { background: #318ac1; color: #fff; padding: 20px 16px 14px; }
+  header h1 { margin: 0 0 8px; font-size: 22px; }
+  header p { margin: 4px 0; font-size: 14px; line-height: 1.7; max-width: 900px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 8px 12px 60px; }
+  section.type { background: #fff; border-radius: 16px; padding: 16px; margin: 18px 0; box-shadow: 0 2px 8px #0001; }
+  section.type h2 { margin: 2px 0 4px; font-size: 20px; color: #21618f; }
+  section.type .lv8 { font-size: 13px; color: #666; line-height: 1.7; margin: 0 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .card { background: #f4f9fd; border-radius: 12px; padding: 8px; }
+  .card h3 { margin: 2px 2px 6px; font-size: 15px; }
+  .card h3 .tag { display: inline-block; background: #318ac1; color: #fff; border-radius: 8px; padding: 1px 8px; font-size: 12px; margin-left: 6px; vertical-align: 2px; }
+  .card h3 .tag.b { background: #e2703a; }
+  .card h3 .tag.cur { background: #888; }
+  .card h3 .tag.carbon { background: #7a5fb5; }
+  .frame { position: relative; width: 100%; aspect-ratio: 16 / 10; background: #eaf4fb; border-radius: 8px; overflow: hidden; }
+  .frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #eaf4fb; }
+  .pending { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #7a5fb5; font-size: 14px; padding: 10px; text-align: center; line-height: 1.6; }
+  .pending a { color: #5b3ea8; font-weight: bold; word-break: break-all; font-size: 12px; }
+  .note { font-size: 13px; color: #555; line-height: 1.7; }
+</style>
+</head>
+<body>
+<header>
+  <h1>説明動画 作り直し競争（モックアップ）</h1>
+  <p>きっかけ：実プレイの実測で「レベル7は即答できるのにレベル8は全然解けない」「今の説明動画が意味をなしていない」ことが分かりました。そこで、概念が難しい6型について、2つの新しい方針でモックアップを作って比べます。</p>
+  <p><b>方針A（手順の一端）</b>：実際の問題画面を使い、解く手順の最初の一手〜数手を見せます（最後までは解きません）。／<b>方針B（Lv8準拠の概念）</b>：従来どおり概念だけを描きますが、題材の規模をレベル8の実際の問題に合わせました。</p>
+  <p>制作者は Astra と Opus の2者（各12本）。Carbon は制作済みですが、ファイル回収が済んでいないため、チャットへのリンクを置いています（回収でき次第ここに追加します）。このページではまだ優劣は付けていません。</p>
+</header>
+<main id="main"></main>
+<script>
+const TYPES = [
+  { id: 'master', name: 'いろあて（master）',
+    lv8: 'Lv8の姿：隠れた色玉は3つ、選べる色は4色。合図は「色も場所も合っている数（金）」と「色だけ合っている数（白）」の両方が返ります。' },
+  { id: 'picross', name: 'ピクロス（picross）',
+    lv8: 'Lv8の姿：5×5の盤で、絵は帆船かハート。行と列の数字は「続けて塗る長さ」を表します。' },
+  { id: 'elim', name: 'だれの たべもの？（elim）',
+    lv8: 'Lv8の姿：動物3匹×食べ物3つ。「違う」という手がかりから対応を外していきます。' },
+  { id: 'jugs', name: 'みずを はかる（jugs）',
+    lv8: 'Lv8の姿：容器が3つ（例：容量6・4・3）で目標は1つ（例：5）。Lv7までは容器2つが中心で、3つに増えるのが段差の1つです。' },
+  { id: 'mirror', name: 'かがみ うつし（mirror）',
+    lv8: 'Lv8の姿：左右反転、4×4のマスに物が5〜8個。鏡側を色で塗って完成させる形式（選択式ではありません）。' },
+  { id: 'stroke', name: 'ひとふでがき（stroke）',
+    lv8: 'Lv8の姿：八角形＋弦1〜2本（線9〜10本）。約半分の問題はそもそも一筆書きできない絵で、その場合は左下の赤い✕（できないボタン）を押すのが正解です。Lv7までは全問なぞれる絵だけでした。' },
+];
+const CARBON = {
+  master: 'https://gemini.google.com/u/1/app/9bf2d66caeffddf8',
+  picross: 'https://gemini.google.com/u/1/app/3262418c0bd99e87',
+  elim: 'https://gemini.google.com/u/1/app/c9e3c77b91ae4ed5',
+  jugs: 'https://gemini.google.com/u/1/app/07a8256fffedfd93',
+  mirror: 'https://gemini.google.com/u/1/app/1547ed0f1ff2dbac',
+  stroke: 'https://gemini.google.com/u/1/app/4c7829f3dd02dd68',
+};
+const frame = src => `<div class="frame"><iframe src="${src}" loading="lazy" title=""></iframe></div>`;
+const card = (title, tag, tagClass, inner) =>
+  `<div class="card"><h3>${title}<span class="tag ${tagClass}">${tag}</span></h3>${inner}</div>`;
+const carbonCard = (title, url) => card(title, 'Carbon', 'carbon',
+  `<div class="frame"><div class="pending"><div>制作済み（ファイル回収待ち）</div><a href="${url}" target="_blank" rel="noopener">${url}</a></div></div>`);
+const main = document.getElementById('main');
+for (const t of TYPES) {
+  const sec = document.createElement('section');
+  sec.className = 'type';
+  let html = `<h2>${t.name}</h2><p class="lv8">${t.lv8}</p><div class="grid">`;
+  html += card('現行版', 'いまの説明', 'cur', frame(`current/${t.id}.html`));
+  html += card('Astra', '方針A 手順の一端', '', frame(`astra/${t.id}_a.html`));
+  html += card('Astra', '方針B Lv8準拠の概念', 'b', frame(`astra/${t.id}_b.html`));
+  html += card('Opus', '方針A 手順の一端', '', frame(`opus/${t.id}_a.html`));
+  html += card('Opus', '方針B Lv8準拠の概念', 'b', frame(`opus/${t.id}_b.html`));
+  html += carbonCard('方針A 手順の一端', CARBON[t.id]);
+  html += carbonCard('方針B Lv8準拠の概念', CARBON[t.id]);
+  html += `</div>`;
+  if (t.id === 'stroke') {
+    html += `<p class="note" style="margin-top:12px">参考：実際のゲーム画面（ひとふでがき）。Lv6 は「2つの輪＋1本の橋」で、娘が即答できた「半円と直線と半円」に最も近い形です。Lv8 だけ左下に赤い✕（できないボタン）があります。</p><div class="grid">`;
+    for (const [lv, label] of [[8, 'Lv8（できない絵）'], [7, 'Lv7（家の形）'], [6, 'Lv6（輪と輪＋橋）'], [5, 'Lv5（分岐）']]) {
+      html += `<div class="card"><h3>実画面 Lv${lv}<span class="tag cur">${label}</span></h3><div class="frame"><img src="shots/stroke_lv${lv}_1.jpg" loading="lazy" alt="stroke Lv${lv}"></div></div>`;
+    }
+    html += `</div>`;
+  }
+  sec.innerHTML = html;
+  main.appendChild(sec);
+}
+</script>
+</body>
+</html>
