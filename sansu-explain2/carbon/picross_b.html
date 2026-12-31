@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Picross B</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #D9EEF9;
+      touch-action: none;
+      user-select: none;
+      font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Quicksand", "Nunito", system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: pointer;
+    }
+    .hud-btn {
+      position: fixed;
+      top: 16px;
+      width: 52px;
+      height: 52px;
+      border: none;
+      border-radius: 26px;
+      background: #FFFDF8;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 0 rgba(110, 152, 184, 0.22);
+      transition: transform 0.14s ease, background 0.14s ease;
+      z-index: 10;
+    }
+    .hud-btn:active {
+      transform: translateY(2px) scale(0.95);
+    }
+    #btn-replay { right: 20px; }
+    #btn-sound { right: 84px; }
+    .hud-btn svg {
+      width: 28px;
+      height: 28px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="app-canvas"></canvas>
+
+  <button id="btn-sound" class="hud-btn" type="button" aria-label="sound">
+    <svg id="icon-sound-on" viewBox="0 0 32 32">
+      <path fill="#5C7394" d="M6 12h5l6-5a1.5 1.5 0 0 1 2.5 1.1v15.8A1.5 1.5 0 0 1 17 25l-6-5H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"/>
+      <path fill="#FF749C" d="M22.5 10.2a1.5 1.5 0 0 1 2.1.2 9.2 9.2 0 0 1 0 11.2 1.5 1.5 0 1 1-2.3-1.9 6.2 6.2 0 0 0 0-7.4 1.5 1.5 0 0 1 .2-2.1z"/>
+      <path fill="#FFB443" d="M26.2 7a1.5 1.5 0 0 1 2.1.2 14 14 0 0 1 0 17.6 1.5 1.5 0 1 1-2.3-1.9 11 11 0 0 0 0-13.8A1.5 1.5 0 0 1 26.2 7z"/>
+    </svg>
+    <svg id="icon-sound-off" viewBox="0 0 32 32" style="display:none">
+      <path fill="#9AAEC4" d="M6 12h5l6-5a1.5 1.5 0 0 1 2.5 1.1v15.8A1.5 1.5 0 0 1 17 25l-6-5H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"/>
+      <path fill="#F26B8A" d="M22.4 11.6a1.5 1.5 0 0 1 2.1 0l2.2 2.3 2.3-2.3a1.5 1.5 0 1 1 2.1 2.1L28.8 16l2.3 2.3a1.5 1.5 0 1 1-2.1 2.1l-2.3-2.3-2.2 2.3a1.5 1.5 0 1 1-2.1-2.1l2.2-2.3-2.2-2.3a1.5 1.5 0 0 1 0-2.1z"/>
+    </svg>
+  </button>
+
+  <button id="btn-replay" class="hud-btn" type="button" aria-label="replay">
+    <svg viewBox="0 0 32 32">
+      <path fill="#FF749C" d="M16 5a11 11 0 1 1-9.9 15.8 1.8 1.8 0 1 1 3.2-1.6A7.4 7.4 0 1 0 16 8.6h-1.8l2.1 2.1a1.6 1.6 0 1 1-2.3 2.3L9.1 8.1a1.7 1.7 0 0 1 0-2.4L14 .8a1.6 1.6 0 0 1 2.3 2.3L14.4 5H16z"/>
+    </svg>
+  </button>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const LOGICAL_W = 1194;
+      const LOGICAL_H = 834;
+      const DURATION = 15.0;       // Concept animation (~15.0s)
+      const LOOP_HOLD = 2.0;       // Hold emerged picture before loop
+
+      const canvas = document.getElementById('app-canvas');
+      const ctx = canvas.getContext('2d');
+
+      let viewScale = 1;
+      let viewOffsetX = 0;
+      let viewOffsetY = 0;
+      let viewCssW = LOGICAL_W;
+      let viewCssH = LOGICAL_H;
+
+      // 15x15 Level-8 Fairy-Tale Castle (concept ONLY: zero X marks, zero deduction steps)
+      const CASTLE_ROWS = [
+        "..##...##...##.", // R00: [2, 2, 2]
+        "..#....#....#..", // R01: [1, 1, 1]
+        ".###..###..###.", // R02: [3, 3, 3]
+        ".###.#####.###.", // R03: [3, 5, 3]   <-- Spotlight Row Example
+        ".###.##.##.###.", // R04: [3, 2, 2, 3]
+        ".###.#####.###.", // R05: [3, 5, 3]
+        ".#############.", // R06: [13]
+        ".##.###.###.##.", // R07: [2, 3, 3, 2]
+        ".##.###.###.##.", // R08: [2, 3, 3, 2]
+        ".#############.", // R09: [13]
+        ".#####...#####.", // R10: [5, 5]
+        ".####.....####.", // R11: [4, 4]
+        ".####.....####.", // R12: [4, 4]
+        "######...######", // R13: [6, 6]
+        "###############"  // R14: [15]
+      ];
+
+      const GRID_N = 15;
+      const GRID = CASTLE_ROWS.map(row => Array.from(row, ch => (ch === '#' ? 1 : 0)));
+
+      function extractRuns(line) {
+        const runs = [];
+        let start = -1;
+        for (let i = 0; i < line.length; i++) {
+          if (line[i] === 1 && start < 0) start = i;
+          if (line[i] === 0 && start >= 0) {
+            runs.push({ start, len: i - start });
+            start = -1;
+          }
+        }
+        if (start >= 0) runs.push({ start, len: line.length - start });
+        return runs;
+      }
+
+      const ROW_RUNS = GRID.map(row => extractRuns(row));
+      const COL_RUNS = Array.from({ length: GRID_N }, (_, c) =>
+        extractRuns(Array.from({ length: GRID_N }, (__, r) => GRID[r][c]))
+      );
+
+      function castleCellColor(r) {
+        if (r === 0) return '#FFCE34';            // Golden flags
+        if (r >= 1 && r <= 3) return r === 1 ? '#FF5E89' : '#FF769C'; // Coral-pink roofs
+        if (r === 4 || r === 5) return '#77C0FA'; // Upper castle towers
+        if (r === 6) return '#4D94E6';            // Royal cornice trim
+        if (r >= 7 && r <= 9) return '#82C6FC';   // Main hall wall
+        if (r >= 10 && r <= 12) return '#67B4F5'; // Gate walls
+        if (r === 13) return '#55A2EA';           // Stone base
+        return '#7CCB54';                         // Meadow green foundation
+      }
+
+      function castleEmptyInteriorColor(r, c) {
+        if (r === 4 && c === 7) return '#FFE787';
+        if ((r === 7 || r === 8) && (c === 3 || c === 7 || c === 11)) return '#FFE787';
+        if (r >= 10 && r <= 13 && c >= 5 && c <= 9 && GRID[r][c] === 0) return '#C58B59';
+        return null;
+      }
+
+      const BOARD = {
+        cardX: 376,
+        cardY: 42,
+        cardW: 726,
+        cardH: 702,
+        gridX: 540,
+        gridY: 186,
+        cell: 32,
+        gap: 3,
+        majorExtra: 4
+      };
+      const PROGRESS_BAR = {
+        x: 376,
+        y: 774,
+        w: 726,
+        h: 13
+      };
+
+      function axisOffset(idx) {
+        const majorGroups = Math.floor(idx / 5);
+        return idx * (BOARD.cell + BOARD.gap) + majorGroups * BOARD.majorExtra;
+      }
+
+      function cellRect(r, c) {
+        return {
+          x: BOARD.gridX + axisOffset(c),
+          y: BOARD.gridY + axisOffset(r),
+          w: BOARD.cell,
+          h: BOARD.cell
+        };
+      }
+
+      const GRID_SPAN = axisOffset(GRID_N - 1) + BOARD.cell;
+
+      function rowCluePos(r, idx, total) {
+        const cy = BOARD.gridY + axisOffset(r) + BOARD.cell * 0.5;
+        const rightEdge = BOARD.gridX - 16;
+        const spacing = 31;
+        const cx = rightEdge - (total - 1 - idx) * spacing - 14;
+        return { x: cx, y: cy };
+      }
+
+      function colCluePos(c, idx, total) {
+        const cx = BOARD.gridX + axisOffset(c) + BOARD.cell * 0.5;
+        const bottomEdge = BOARD.gridY - 14;
+        const spacing = 27;
+        const cy = bottomEdge - (total - 1 - idx) * spacing - 12;
+        return { x: cx, y: cy };
+      }
+
+      const SCHEDULED_BARS = [];
+
+      // Phase 1 (1.05s - 3.9s): Row 3 [3, 5, 3]
+      ROW_RUNS[3].forEach((run, idx) => {
+        SCHEDULED_BARS.push({
+          axis: 'row',
+          lineIdx: 3,
+          clueIdx: idx,
+          start: run.start,
+          len: run.len,
+          t0: 1.05 + idx * 0.92,
+          dur: 0.62,
+          spotlight: true
+        });
+      });
+
+      // Phase 2 (4.20s - 7.1s): Col 3 [1, 5, 6]
+      COL_RUNS[3].forEach((run, idx) => {
+        SCHEDULED_BARS.push({
+          axis: 'col',
+          lineIdx: 3,
+          clueIdx: idx,
+          start: run.start,
+          len: run.len,
+          t0: 4.20 + idx * 0.92,
+          dur: 0.64,
+          spotlight: true
+        });
+      });
+
+      // Phase 3 (7.25s - 11.05s): Remaining rows unroll continuous length-bars
+      const remainingRows = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+      remainingRows.forEach((r, orderIdx) => {
+        const baseT = 7.25 + orderIdx * 0.23;
+        ROW_RUNS[r].forEach((run, idx) => {
+          SCHEDULED_BARS.push({
+            axis: 'row',
+            lineIdx: r,
+            clueIdx: idx,
+            start: run.start,
+            len: run.len,
+            t0: baseT + idx * 0.09,
+            dur: 0.42,
+            spotlight: false
+          });
+        });
+      });
+
+      const PENTA = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50];
+      const SOUND_CUES = [
+        { t: 1.05, freq: 523.25, kind: 'bar' },
+        { t: 1.97, freq: 659.25, kind: 'bar' },
+        { t: 2.89, freq: 783.99, kind: 'bar' },
+        { t: 4.20, freq: 587.33, kind: 'bar' },
+        { t: 5.12, freq: 698.46, kind: 'bar' },
+        { t: 6.04, freq: 880.00, kind: 'bar' },
+        ...remainingRows.filter((_, i) => i % 2 === 0).map((_, idx) => ({
+          t: 7.25 + idx * 0.46,
+          freq: PENTA[idx % PENTA.length],
+          kind: 'cascade'
+        })),
+        { t: 11.45, freq: 523.25, kind: 'reveal' },
+        { t: 11.65, freq: 659.25, kind: 'reveal' },
+        { t: 11.85, freq: 783.99, kind: 'reveal' },
+        { t: 12.10, freq: 1046.50, kind: 'reveal' }
+      ];
+
+      let audioCtx = null;
+      let soundEnabled = true;
+      let firedCues = new Set();
+
+      function ensureAudio() {
+        if (!soundEnabled) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!audioCtx) audioCtx = new AC();
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playChime(freq, kind) {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        const peak = kind === 'cascade' ? 0.045 : (kind === 'reveal' ? 0.085 : 0.075);
+        const dur = kind === 'reveal' ? 0.65 : 0.32;
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      }
+
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function easeOutCubic(t) {
+        t = clamp(t, 0, 1);
+        return 1 - Math.pow(1 - t, 3);
+      }
+      function easeInOutCubic(t) {
+        t = clamp(t, 0, 1);
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      }
+
+      function hexToRgb(hex) {
+        const n = parseInt(hex.slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+      function lerpHex(h1, h2, t) {
+        const a = hexToRgb(h1);
+        const b = hexToRgb(h2);
+        return `rgb(${Math.round(lerp(a[0], b[0], t))},${Math.round(lerp(a[1], b[1], t))},${Math.round(lerp(a[2], b[2], t))})`;
+      }
+
+      // Flat shape helpers (STRICTLY ZERO stroke() calls!)
+      function fillRoundRect(x, y, w, h, r, color) {
+        if (w <= 0 || h <= 0) return;
+        const rr = Math.min(r, w * 0.5, h * 0.5);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rr);
+        ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr);
+        ctx.arcTo(x, y, x + w, y, rr);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function fillCircle(cx, cy, r, color) {
+        if (r <= 0) return;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function fillEllipse(cx, cy, rx, ry, rot, color) {
+        if (rx <= 0 || ry <= 0) return;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function fillCapsuleSegment(x1, y1, x2, y2, thickness, color) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.translate(x1, y1);
+        ctx.rotate(ang);
+        fillRoundRect(-thickness * 0.5, -thickness * 0.5, len + thickness, thickness, thickness * 0.5, color);
+        ctx.restore();
+      }
+
+      function fillFlatStar(cx, cy, outerR, innerR, points, rot, color) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (let i = 0; i < points * 2; i++) {
+          const r = i % 2 === 0 ? outerR : innerR;
+          const a = rot + (i * Math.PI) / points;
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function fillFlatHeart(cx, cy, size, color) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, size * 0.45);
+        ctx.bezierCurveTo(-size * 0.9, -size * 0.15, -size * 0.55, -size * 0.85, 0, -size * 0.35);
+        ctx.bezierCurveTo(size * 0.55, -size * 0.85, size * 0.9, -size * 0.15, 0, size * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Draw flat-color Princess (big head, dot eyes, pink dress, ZERO outlines!)
+      function drawPrincess(t) {
+        const isReveal = t >= 11.4;
+        const bounce = Math.sin(t * 2.8) * 3.5;
+        let happyJump = 0;
+        let headTilt = Math.sin(t * 1.5) * 0.035;
+        let rightArmAngle = -0.25;
+        let leftArmAngle = 0.28;
+        let lookX = 3.5;
+        let lookY = -0.5;
+
+        if (t >= 0.9 && t < 4.0) {
+          rightArmAngle = -0.72;
+          lookY = -2.5;
+          headTilt = 0.04;
+        } else if (t >= 4.0 && t < 7.1) {
+          const p = clamp((t - 4.2) / 2.5, 0, 1);
+          rightArmAngle = lerp(-0.8, -0.28, p);
+          lookY = lerp(-3.5, 2.0, p);
+        } else if (t >= 7.1 && t < 11.4) {
+          headTilt = Math.sin(t * 3.6) * 0.05;
+          rightArmAngle = -0.46 + Math.sin(t * 3.6) * 0.12;
+          leftArmAngle = 0.38 - Math.sin(t * 3.6) * 0.12;
+        } else if (isReveal) {
+          const rt = t - 11.4;
+          happyJump = Math.abs(Math.sin(rt * 4.2)) * 15 * clamp(1.35 - rt * 0.22, 0.35, 1);
+          rightArmAngle = -1.12 + Math.sin(rt * 6.0) * 0.12;
+          leftArmAngle = 1.12 - Math.sin(rt * 6.0) * 0.12;
+          headTilt = Math.sin(rt * 4.2) * 0.07;
+          lookX = 2.5;
+          lookY = -1.0;
+        }
+
+        const baseX = 192;
+        const baseY = 594 - happyJump + bounce * 0.4;
+
+        ctx.save();
+        ctx.translate(baseX, baseY);
+
+        fillEllipse(0, 88 + happyJump * 0.55, 84 - happyJump * 0.65, 19, 0, 'rgba(98, 154, 82, 0.25)');
+
+        // Legs & Crimson shoes
+        fillRoundRect(-29, 36, 17, 44, 8.5, '#FFE1CE');
+        fillRoundRect(12, 36, 17, 44, 8.5, '#FFE1CE');
+        fillEllipse(-21, 80, 18, 10, -0.05, '#BD214B');
+        fillEllipse(21, 80, 18, 10, 0.05, '#BD214B');
+        fillCircle(-17, 77, 4, '#FF94B4');
+        fillCircle(17, 77, 4, '#FF94B4');
+
+        // Pink Dress Skirt
+        ctx.fillStyle = '#FF6B97';
+        ctx.beginPath();
+        ctx.moveTo(-34, -46);
+        ctx.quadraticCurveTo(-76, 18, -72, 46);
+        ctx.quadraticCurveTo(0, 61, 72, 46);
+        ctx.quadraticCurveTo(76, 18, 34, -46);
+        ctx.closePath();
+        ctx.fill();
+
+        for (let i = -2; i <= 2; i++) {
+          fillCircle(i * 26, 43 + Math.abs(i) * -1.5, 13.5, '#FF8FB3');
+        }
+
+        fillRoundRect(-32, -72, 64, 42, 18, '#FF6B97');
+        fillRoundRect(-33, -36, 66, 12, 6, '#FFD7E4');
+        fillCircle(0, -30, 8, '#FF4D80');
+
+        // Left Arm
+        ctx.save();
+        ctx.translate(-41, -55);
+        ctx.rotate(leftArmAngle);
+        fillCapsuleSegment(0, 0, -23, 33, 15, '#FFE1CE');
+        fillCircle(-24, 35, 9.2, '#FFE1CE');
+        ctx.restore();
+
+        // Right Arm
+        ctx.save();
+        ctx.translate(41, -55);
+        ctx.rotate(rightArmAngle);
+        fillCapsuleSegment(0, 0, 33, 20, 15, '#FFE1CE');
+        fillCircle(35, 21, 9.2, '#FFE1CE');
+        ctx.restore();
+
+        // Pink Puff Sleeves
+        fillCircle(-37, -58, 18.5, '#FF8FB3');
+        fillCircle(37, -58, 18.5, '#FF8FB3');
+
+        // Neck & White Scalloped Collar
+        fillEllipse(-14, -69, 17.5, 11.5, 0.18, '#FFF8DF');
+        fillEllipse(14, -69, 17.5, 11.5, -0.18, '#FFF8DF');
+        fillRoundRect(-11, -85, 22, 17, 8, '#FFE1CE');
+
+        // Big Chibi Head (clean chin, zero under-chin hair bleed!)
+        ctx.save();
+        ctx.translate(0, -138 + bounce * 0.35);
+        ctx.rotate(headTilt);
+
+        fillEllipse(0, -8, 77, 60, 0, '#A34B31');
+        fillEllipse(-58, 18, 21, 29, 0.18, '#A34B31');
+        fillEllipse(58, 18, 21, 29, -0.18, '#A34B31');
+
+        // Golden 3-peak crown + crimson jewel
+        ctx.fillStyle = '#FFCE34';
+        ctx.beginPath();
+        ctx.moveTo(-33, -63);
+        ctx.lineTo(-37, -94);
+        ctx.lineTo(-15, -77);
+        ctx.lineTo(0, -104);
+        ctx.lineTo(15, -77);
+        ctx.lineTo(37, -94);
+        ctx.lineTo(33, -63);
+        ctx.closePath();
+        ctx.fill();
+        fillCircle(-37, -95, 5, '#FFCE34');
+        fillCircle(0, -106, 5.8, '#FFCE34');
+        fillCircle(37, -95, 5, '#FFCE34');
+        fillCircle(0, -78, 6.2, '#BD214B');
+
+        // Face & Ears
+        fillCircle(-61, 10, 10.2, '#FFE1CE');
+        fillCircle(61, 10, 10.2, '#FFE1CE');
+        fillEllipse(0, 8, 63, 56.5, 0, '#FFE1CE');
+
+        // Front bangs & side bob locks
+        ctx.fillStyle = '#B75730';
+        ctx.beginPath();
+        ctx.moveTo(-64, -8);
+        ctx.quadraticCurveTo(-55, -65, 0, -65);
+        ctx.quadraticCurveTo(55, -65, 64, -8);
+        ctx.quadraticCurveTo(40, -25, 17, -15);
+        ctx.quadraticCurveTo(0, -32, -17, -15);
+        ctx.quadraticCurveTo(-40, -25, -64, -8);
+        ctx.closePath();
+        ctx.fill();
+        fillEllipse(-56, 17, 12.5, 24, 0.08, '#B75730');
+        fillEllipse(56, 17, 12.5, 24, -0.08, '#B75730');
+
+        // Rosy cheeks
+        fillEllipse(-34, 21.5, 11.2, 7.0, 0, '#FFA7C0');
+        fillEllipse(34, 21.5, 11.2, 7.0, 0, '#FFA7C0');
+
+        // Dot eyes
+        const blinkPhase = (t % 3.9);
+        const isBlinking = blinkPhase > 3.74 && blinkPhase < 3.88;
+        if (isBlinking) {
+          fillRoundRect(-27 + lookX, 8 + lookY, 12, 3.8, 1.9, '#2E2228');
+          fillRoundRect(15 + lookX, 8 + lookY, 12, 3.8, 1.9, '#2E2228');
+        } else {
+          fillCircle(-21 + lookX, 9 + lookY, 6.0, '#2E2228');
+          fillCircle(21 + lookX, 9 + lookY, 6.0, '#2E2228');
+        }
+
+        // Tiny flat smile
+        ctx.fillStyle = '#E05374';
+        ctx.beginPath();
+        ctx.arc(lookX * 0.5, 23.5 + lookY * 0.4, isReveal ? 9.5 : 7.0, 0, Math.PI, false);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+        ctx.restore();
+
+        if (isReveal) {
+          const rt = clamp((t - 11.5) / 2.2, 0, 1);
+          const floatY = rt * 22;
+          fillFlatStar(88, 360 - floatY, 13, 6, 5, t * 1.1, '#FFCE34');
+          fillFlatHeart(302, 385 - floatY * 1.2, 14, '#FF749C');
+          fillFlatStar(284, 290 - floatY * 0.8, 10, 4.5, 4, -t * 1.3, '#FFCE34');
+        }
+      }
+
+      function renderScene(t) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Edge-to-edge sky & seamless full-bleed meadow hills across any viewport aspect ratio!
+        fillRoundRect(0, 0, viewCssW, viewCssH, 0, '#D9EEF9');
+        const groundBaseY = viewOffsetY + 820 * viewScale;
+        fillEllipse(viewCssW * 0.24, groundBaseY, viewCssW * 0.45, 175 * viewScale, 0, '#96D972');
+        fillEllipse(viewCssW * 0.76, groundBaseY + 12 * viewScale, viewCssW * 0.52, 175 * viewScale, 0, '#82CC57');
+
+        ctx.setTransform(
+          dpr * viewScale,
+          0,
+          0,
+          dpr * viewScale,
+          dpr * viewOffsetX,
+          dpr * viewOffsetY
+        );
+
+        // Fluffy flat clouds
+        fillCircle(126, 124, 40, '#EFF8FD');
+        fillCircle(172, 116, 50, '#EFF8FD');
+        fillCircle(220, 126, 36, '#EFF8FD');
+
+        fillCircle(1045, 120, 34, '#EFF8FD');
+        fillCircle(1088, 114, 44, '#EFF8FD');
+        fillCircle(1126, 124, 30, '#EFF8FD');
+
+        // Little flat flowers on the lawn
+        const flowers = [
+          { x: 76, y: 716, c: '#FFF8DF' },
+          { x: 312, y: 738, c: '#FFB7CE' },
+          { x: 1134, y: 726, c: '#FFF8DF' }
+        ];
+        for (const f of flowers) {
+          for (let k = 0; k < 5; k++) {
+            const a = (k * Math.PI * 2) / 5;
+            fillCircle(f.x + Math.cos(a) * 6.5, f.y + Math.sin(a) * 6.5, 5, f.c);
+          }
+          fillCircle(f.x, f.y, 4, '#FFCE34');
+        }
+
+        // Board Card
+        fillRoundRect(BOARD.cardX, BOARD.cardY + 10, BOARD.cardW, BOARD.cardH, 36, 'rgba(92, 132, 168, 0.18)');
+        fillRoundRect(BOARD.cardX, BOARD.cardY, BOARD.cardW, BOARD.cardH, 36, '#FFFDF7');
+
+        const globalRevealActive = t >= 11.35;
+        const gridFade = globalRevealActive ? clamp((t - 11.6) / 1.1, 0, 0.62) : 0;
+
+        // Spotlight bands for Phase 1 (Row 3) and Phase 2 (Col 3)
+        if (t >= 0.85 && t <= 4.0) {
+          const a = t < 1.1 ? (t - 0.85) / 0.25 : (t > 3.75 ? (4.0 - t) / 0.25 : 1);
+          const cr = cellRect(3, 0);
+          fillRoundRect(
+            BOARD.cardX + 18,
+            cr.y - 5,
+            BOARD.cardW - 36,
+            BOARD.cell + 10,
+            14,
+            `rgba(255, 212, 96, ${0.34 * clamp(a, 0, 1)})`
+          );
+        }
+        if (t >= 4.05 && t <= 7.18) {
+          const a = t < 4.3 ? (t - 4.05) / 0.25 : (t > 6.92 ? (7.18 - t) / 0.26 : 1);
+          const cr = cellRect(0, 3);
+          fillRoundRect(
+            cr.x - 5,
+            BOARD.cardY + 18,
+            BOARD.cell + 10,
+            BOARD.cardH - 36,
+            14,
+            `rgba(146, 208, 255, ${0.34 * clamp(a, 0, 1)})`
+          );
+        }
+
+        // Grid backing tray
+        fillRoundRect(
+          BOARD.gridX - 10,
+          BOARD.gridY - 10,
+          GRID_SPAN + 20,
+          GRID_SPAN + 20,
+          20,
+          lerpHex('#E5EEF8', '#F2F8FD', gridFade)
+        );
+
+        const cellFillProgress = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
+        for (const bar of SCHEDULED_BARS) {
+          if (t < bar.t0) continue;
+          const p = easeOutCubic(clamp((t - bar.t0) / bar.dur, 0, 1));
+          const covered = p * bar.len;
+          for (let k = 0; k < bar.len; k++) {
+            const localFill = clamp(covered - k, 0, 1);
+            if (localFill <= 0) continue;
+            const r = bar.axis === 'row' ? bar.lineIdx : bar.start + k;
+            const c = bar.axis === 'row' ? bar.start + k : bar.lineIdx;
+            if (localFill > cellFillProgress[r][c]) {
+              cellFillProgress[r][c] = localFill;
+            }
+          }
+        }
+
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            const rect = cellRect(r, c);
+            const waveDelay = ((GRID_N - 1 - r) * 0.055) + (Math.abs(c - 7) * 0.025);
+            const cellReveal = globalRevealActive ? easeInOutCubic(clamp((t - (11.35 + waveDelay)) / 0.65, 0, 1)) : 0;
+
+            const interiorCol = castleEmptyInteriorColor(r, c);
+            const emptyCol = (interiorCol && cellReveal > 0)
+              ? lerpHex('#FFFFFF', interiorCol, cellReveal)
+              : lerpHex('#FFFFFF', '#F7FBFF', gridFade);
+            fillRoundRect(rect.x, rect.y, rect.w, rect.h, 6, emptyCol);
+
+            const fp = cellFillProgress[r][c];
+            if (fp > 0) {
+              const targetColor = cellReveal > 0
+                ? lerpHex('#4A6296', castleCellColor(r), cellReveal)
+                : '#4A6296';
+              const expand = cellReveal * 1.1;
+              const sz = rect.w * fp + expand * 2;
+              const ox = rect.x + (rect.w - rect.w * fp) * 0.5 - expand;
+              const oy = rect.y + (rect.h - rect.h * fp) * 0.5 - expand;
+              fillRoundRect(ox, oy, sz, sz, lerp(6, 4.5, cellReveal), targetColor);
+            }
+          }
+        }
+
+        // Continuous length-bar ribbons + soft linking guide from active spotlight clue to its continuous bar!
+        for (const bar of SCHEDULED_BARS) {
+          const activeWindow = bar.spotlight ? bar.dur + 0.45 : bar.dur + 0.16;
+          if (t < bar.t0 || t > bar.t0 + activeWindow) continue;
+
+          const unroll = easeOutCubic(clamp((t - bar.t0) / bar.dur, 0, 1));
+          const fadeOut = t > bar.t0 + bar.dur
+            ? 1 - clamp((t - (bar.t0 + bar.dur)) / (activeWindow - bar.dur), 0, 1)
+            : 1;
+
+          if (bar.axis === 'row') {
+            const first = cellRect(bar.lineIdx, bar.start);
+            const last = cellRect(bar.lineIdx, bar.start + bar.len - 1);
+            const fullW = (last.x + last.w) - first.x;
+            const curW = Math.max(8, fullW * unroll);
+            if (bar.spotlight) {
+              const cPos = rowCluePos(bar.lineIdx, bar.clueIdx, ROW_RUNS[bar.lineIdx].length);
+              fillRoundRect(
+                cPos.x + 12,
+                cPos.y - 3,
+                first.x - (cPos.x + 12),
+                6,
+                3,
+                `rgba(255, 116, 156, ${0.28 * fadeOut})`
+              );
+              fillRoundRect(
+                first.x - 4,
+                first.y - 4,
+                curW + 8,
+                first.h + 8,
+                10,
+                `rgba(255, 116, 156, ${0.44 * fadeOut})`
+              );
+            }
+            fillRoundRect(
+              first.x,
+              first.y,
+              curW,
+              first.h,
+              7,
+              `rgba(92, 128, 198, ${0.62 * fadeOut})`
+            );
+          } else {
+            const first = cellRect(bar.start, bar.lineIdx);
+            const last = cellRect(bar.start + bar.len - 1, bar.lineIdx);
+            const fullH = (last.y + last.h) - first.y;
+            const curH = Math.max(8, fullH * unroll);
+            if (bar.spotlight) {
+              const cPos = colCluePos(bar.lineIdx, bar.clueIdx, COL_RUNS[bar.lineIdx].length);
+              fillRoundRect(
+                cPos.x - 3,
+                cPos.y + 12,
+                6,
+                first.y - (cPos.y + 12),
+                3,
+                `rgba(255, 180, 67, ${0.30 * fadeOut})`
+              );
+              fillRoundRect(
+                first.x - 4,
+                first.y - 4,
+                first.w + 8,
+                curH + 8,
+                10,
+                `rgba(255, 180, 67, ${0.48 * fadeOut})`
+              );
+            }
+            fillRoundRect(
+              first.x,
+              first.y,
+              first.w,
+              curH,
+              7,
+              `rgba(92, 128, 198, ${0.62 * fadeOut})`
+            );
+          }
+        }
+
+        function getRowClueStatus(r, idx) {
+          let pulsing = false;
+          let done = false;
+          for (const bar of SCHEDULED_BARS) {
+            if (bar.axis === 'row' && bar.lineIdx === r && bar.clueIdx === idx) {
+              const win = bar.spotlight ? bar.dur + 0.25 : bar.dur + 0.12;
+              if (t >= bar.t0 - 0.08 && t <= bar.t0 + win) pulsing = true;
+              if (t > bar.t0 + win) done = true;
+            }
+          }
+          return { pulsing, done };
+        }
+
+        function getColClueStatus(c, idx) {
+          const run = COL_RUNS[c][idx];
+          let pulsing = false;
+          for (const bar of SCHEDULED_BARS) {
+            if (bar.axis === 'col' && bar.lineIdx === c && bar.clueIdx === idx) {
+              if (t >= bar.t0 - 0.08 && t <= bar.t0 + bar.dur + 0.25) pulsing = true;
+            }
+          }
+          let allFilled = true;
+          for (let k = 0; k < run.len; k++) {
+            if (cellFillProgress[run.start + k][c] < 0.99) {
+              allFilled = false;
+              break;
+            }
+          }
+          return { pulsing, done: allFilled && !pulsing };
+        }
+
+        // Draw all 15 Row Clues (only numbers!)
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let r = 0; r < GRID_N; r++) {
+          const runs = ROW_RUNS[r];
+          for (let i = 0; i < runs.length; i++) {
+            const pos = rowCluePos(r, i, runs.length);
+            const st = getRowClueStatus(r, i);
+            const scale = st.pulsing ? (r === 3 ? 1.32 : 1.18) : 1.0;
+
+            ctx.save();
+            ctx.translate(pos.x, pos.y);
+            ctx.scale(scale, scale);
+            if (st.pulsing) {
+              fillCircle(0, 0, 14, r === 3 ? '#FF749C' : '#FFCE34');
+            }
+            ctx.fillStyle = st.pulsing
+              ? (r === 3 ? '#FFFFFF' : '#4A3520')
+              : (globalRevealActive ? '#B8C7DA' : (st.done ? '#9FB2CA' : '#445978'));
+            ctx.font = '800 18px "Rounded Mplus 1c", "Quicksand", "Nunito", system-ui, sans-serif';
+            ctx.fillText(String(runs[i].len), 0, 1);
+            ctx.restore();
+          }
+        }
+
+        // Draw all 15 Column Clues (only numbers!)
+        for (let c = 0; c < GRID_N; c++) {
+          const runs = COL_RUNS[c];
+          for (let i = 0; i < runs.length; i++) {
+            const pos = colCluePos(c, i, runs.length);
+            const st = getColClueStatus(c, i);
+            const scale = st.pulsing ? 1.32 : 1.0;
+
+            ctx.save();
+            ctx.translate(pos.x, pos.y);
+            ctx.scale(scale, scale);
+            if (st.pulsing) {
+              fillCircle(0, 0, 14, '#FFB443');
+            }
+            ctx.fillStyle = st.pulsing
+              ? '#FFFFFF'
+              : (globalRevealActive ? '#B8C7DA' : (st.done ? '#9FB2CA' : '#445978'));
+            ctx.font = '800 18px "Rounded Mplus 1c", "Quicksand", "Nunito", system-ui, sans-serif';
+            ctx.fillText(String(runs[i].len), 0, 1);
+            ctx.restore();
+          }
+        }
+
+        if (t >= 11.8) {
+          const sp = clamp((t - 11.8) / 2.6, 0, 1);
+          const castleCenterX = BOARD.gridX + GRID_SPAN * 0.5;
+          const castleTopY = BOARD.gridY + 24;
+          const sparkles = [
+            { x: castleCenterX - 245, y: castleTopY + 40, r: 12, c: '#FFCE34' },
+            { x: castleCenterX + 248, y: castleTopY + 52, r: 13, c: '#FF749C' },
+            { x: castleCenterX - 180, y: castleTopY - 22, r: 10, c: '#FF749C' },
+            { x: castleCenterX + 185, y: castleTopY - 20, r: 11, c: '#FFCE34' }
+          ];
+          sparkles.forEach((s, idx) => {
+            const pulse = 0.7 + 0.3 * Math.sin(t * 4.5 + idx * 1.4);
+            const rr = s.r * pulse * Math.min(1, sp * 3);
+            fillFlatStar(s.x, s.y, rr, rr * 0.44, 4, t * 0.8 + idx, s.c);
+          });
+        }
+
+        drawPrincess(t);
+
+        fillRoundRect(PROGRESS_BAR.x, PROGRESS_BAR.y, PROGRESS_BAR.w, PROGRESS_BAR.h, 6.5, 'rgba(255, 253, 247, 0.72)');
+        const prog = clamp(t / DURATION, 0, 1);
+        fillRoundRect(PROGRESS_BAR.x, PROGRESS_BAR.y, Math.max(13, PROGRESS_BAR.w * prog), PROGRESS_BAR.h, 6.5, '#FF749C');
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewCssW = window.innerWidth;
+        viewCssH = window.innerHeight;
+        viewScale = Math.min(viewCssW / LOGICAL_W, viewCssH / LOGICAL_H);
+        viewOffsetX = (viewCssW - LOGICAL_W * viewScale) * 0.5;
+        viewOffsetY = (viewCssH - LOGICAL_H * viewScale) * 0.5;
+        canvas.width = Math.round(viewCssW * dpr);
+        canvas.height = Math.round(viewCssH * dpr);
+        renderScene(Math.min(elapsed, DURATION));
+      }
+
+      let elapsed = 0;
+      let lastTs = 0;
+      let rafId = 0;
+      let isScrubbing = false;
+
+      function restartAnimation() {
+        elapsed = 0;
+        firedCues.clear();
+        lastTs = performance.now();
+        renderScene(0);
+      }
+
+      function tick(ts) {
+        if (!lastTs) lastTs = ts;
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+
+        if (!isScrubbing) {
+          elapsed += dt;
+          if (elapsed >= DURATION + LOOP_HOLD) {
+            elapsed = 0;
+            firedCues.clear();
+          }
+          for (let i = 0; i < SOUND_CUES.length; i++) {
+            const cue = SOUND_CUES[i];
+            if (elapsed >= cue.t && elapsed - cue.t < 0.18 && !firedCues.has(i)) {
+              firedCues.add(i);
+              playChime(cue.freq, cue.kind);
+            }
+          }
+        }
+
+        renderScene(Math.min(elapsed, DURATION));
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function clientToLogical(clientX, clientY) {
+        return {
+          x: (clientX - viewOffsetX) / Math.max(0.001, viewScale),
+          y: (clientY - viewOffsetY) / Math.max(0.001, viewScale)
+        };
+      }
+
+      function scrubAt(lx) {
+        const p = clamp((lx - PROGRESS_BAR.x) / PROGRESS_BAR.w, 0, 1);
+        elapsed = p * DURATION;
+        firedCues.clear();
+        for (let i = 0; i < SOUND_CUES.length; i++) {
+          if (SOUND_CUES[i].t <= elapsed) firedCues.add(i);
+        }
+        renderScene(elapsed);
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        ensureAudio();
+        const pt = clientToLogical(e.clientX, e.clientY);
+        if (
+          pt.y >= PROGRESS_BAR.y - 24 &&
+          pt.y <= PROGRESS_BAR.y + PROGRESS_BAR.h + 24 &&
+          pt.x >= PROGRESS_BAR.x - 16 &&
+          pt.x <= PROGRESS_BAR.x + PROGRESS_BAR.w + 16
+        ) {
+          isScrubbing = true;
+          canvas.setPointerCapture(e.pointerId);
+          scrubAt(pt.x);
+        } else if (elapsed >= DURATION * 0.9) {
+          restartAnimation();
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!isScrubbing) return;
+        const pt = clientToLogical(e.clientX, e.clientY);
+        scrubAt(pt.x);
+      });
+
+      function endScrub() {
+        if (isScrubbing) {
+          isScrubbing = false;
+          lastTs = performance.now();
+        }
+      }
+      canvas.addEventListener('pointerup', endScrub);
+      canvas.addEventListener('pointercancel', endScrub);
+
+      document.getElementById('btn-replay').addEventListener('click', () => {
+        ensureAudio();
+        restartAnimation();
+      });
+
+      const btnSound = document.getElementById('btn-sound');
+      const iconOn = document.getElementById('icon-sound-on');
+      const iconOff = document.getElementById('icon-sound-off');
+      btnSound.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        iconOn.style.display = soundEnabled ? 'block' : 'none';
+        iconOff.style.display = soundEnabled ? 'none' : 'block';
+        if (soundEnabled) {
+          ensureAudio();
+          playChime(659.25, 'bar');
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      window.onload = () => {
+        resizeCanvas();
+        if (rafId) cancelAnimationFrame(rafId);
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(tick);
+      };
+    })();
+  </script>
+</body>
+</html>
