@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>&#8203;</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#C6EEFC}body{display:grid;place-items:center}svg{display:block;width:min(100vw,177.778vh);height:min(100vh,56.25vw);touch-action:manipulation}</style></head>
+<body><svg id="s" viewBox="0 0 960 540" aria-hidden="true"></svg>
+<script>
+'use strict';
+// ===== 共通部品 =====
+const S=document.getElementById('s');
+const G=(h='',p=S)=>{const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.innerHTML=h;p.appendChild(g);return g};
+const C=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),L=(a,b,p)=>a+(b-a)*p,E=p=>p*p*(3-2*p);
+const R=(t,a,b)=>E(C((t-a)/(b-a))),W=(t,a,b,d=.25)=>R(t,a,a+d)-R(t,b-d,b);
+const pop=(t,a,d=.4)=>{const p=C((t-a)/d),q=p-1;return p?1+q*q*(2.7*q+1.7):0};
+const at=(g,x,y,s=1,r=0,sy=s)=>g.setAttribute('transform',`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${r.toFixed(2)}) scale(${s.toFixed(4)} ${sy.toFixed(4)})`);
+const op=(g,v)=>{g.style.display=v>.004?'':'none';g.style.opacity=v>.996?'':v};
+const el=(x,y,a,b,f)=>`<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${f}"/>`,ci=(x,y,r,f)=>el(x,y,r,r,f);
+const re=(x,y,w,h,r,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}"/>`;
+const pa=(d,f)=>`<path d="${d}" fill="${f}"/>`,ln=(d,c,w)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const gg=(x,y,s,h,r=0)=>`<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})">${h}</g>`;
+const star=(r,k=.52)=>{let d='';for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,q=i%2?r*k:r;d+=(i?'L':'M')+(Math.cos(a)*q).toFixed(1)+' '+(Math.sin(a)*q).toFixed(1)}return d+'Z'};
+// お姫様（足元が原点。L・R は腕の角度で 0=下 90=横 180=上）
+function Princess(p,c='#F5445D'){
+ const sh=G('<ellipse rx="58" ry="7" fill="#1F3B6E" opacity=".16"/>',p),o=G('',p),SK='#FFCB89';
+ const back=G(pa('M-69 90C-69 56-37 35 0 35S69 53 69 92V122C69 134 76 138 76 143C76 158 52 168 40 162Q0 176-40 162C-52 168-76 158-76 143C-76 138-69 134-69 122Z','#8E3F2C'),o);
+ const ft=[-1,1].map(m=>G(`<g transform="scale(${m} 1)">`+pa('M5 228H33V258H5Z','#FFE8CD')+pa('M5 253V265Q5 270 11 270H37Q47 270 46 262C45 255 38 252 33 252Q21 258 5 253','#BD214B')+'</g>',o));
+ G(pa('M-30 144Q-22 138 0 138T30 144L25 178C47 189 64 215 67 233Q69 239 61 241C31 250-31 250-61 241Q-69 239-67 233C-64 215-47 189-25 178Z',c)+ci(0,156,7.5,'#FFCA39'),o);
+ const hd=G(ci(-52,103,11,'#FFBD80')+ci(52,103,11,'#FFBD80')+pa('M0 43C-37 43-54 65-54 100C-54 128-32 146 0 146S54 128 54 100C54 65 37 43 0 43','#FFD798'),o);
+ const lk=G('',hd),ey=G(el(-24,0,6.8,10,'#301E2B')+el(24,0,6.8,10,'#301E2B'),lk),mo=G('',lk);
+ G(pa('M-69.700 100C-73 55-45 24 0 24C42 24 73 53 69.700 100Q64 90 54 92C48 76 31 75 20 50C4 68-22 72-45 74Q-51 81-54 92Q-64 90-69 100','#A34B31')+pa('M-34 14L-16.500 22Q-14 23-12.500 20L0 4L12.500 20Q14 23 16.500 22L34 14L28 39Q0 32-28 39Z','#FFCE34')+ci(0,5,5,'#FFCE34')+ci(-33.500,14.500,4.700,'#FFCE34')+ci(33.500,14.500,4.700,'#FFCE34')+el(0,23,5.500,7.500,'#BD214B'),hd);
+ const ar=[-1,1].map(m=>{const r=G('',o);return{r,l:G(ln('M0 8V40',SK,17),r).firstChild,h:G(ci(0,0,12.500,SK),r),s:G(el(0,6,17,20,c),r)}});
+ const M={smile:ln('M-12 122Q0 132 12 122','#632D32',4),big:pa('M-14 119H14C13 139-13 139-14 119Z','#632D32'),o:el(0,126,6,7.500,'#632D32'),sad:ln('M-10 129Q0 120 10 129','#632D32',4)};
+ let q={},lm='';
+ const me={set(n){q=Object.assign({x:0,y:500,s:1,h:0,L:28,R:28,eL:0,eR:0,tilt:0,look:0,up:0,m:'smile',step:0,t:0},n);
+  at(sh,q.x,q.y,q.s*(1-q.h*.004));at(o,q.x,q.y-q.h-270*q.s,q.s);
+  const T=`rotate(${q.tilt.toFixed(2)} 0 145)`;back.setAttribute('transform',T);hd.setAttribute('transform',T);
+  at(lk,q.look*9,-q.up*6);at(ey,0,101,1,0,q.t%3.3>3.14?.12:1);if(lm!==q.m)mo.innerHTML=M[lm=q.m];
+  ft.forEach((g,i)=>at(g,0,-9*Math.max(0,Math.sin(q.step+i*Math.PI))));
+  ar.forEach((a,i)=>{const m=i?1:-1,l=44+(i?q.eR:q.eL);at(a.r,m*36,157,1,-m*(i?q.R:q.L));a.l.setAttribute('d',`M0 8V${(l-4).toFixed(1)}`);at(a.h,0,l)})}};
+ return me}
+function run(D,draw,bg){const v=G(re(0,0,960,540,0,bg));let T=0,z=0,hold=false;
+ const show=t=>{draw(Math.min(t,D));op(v,t<.4?1-t/.4:t>D?(t-D)/.4:0)};
+ const f=n=>{if(!hold){if(z)T+=Math.min((n-z)/1000,.1);if(T>D+.4)T=0;show(T)}z=n;requestAnimationFrame(f)};
+ show(0);requestAnimationFrame(f);addEventListener('pointerdown',()=>{T=0});window.__D=D+.4;window.__seek=t=>{hold=true;show(t)}}
+
+// ===== ひとふでがき 方針A：(1)線が3本あつまる点から はじめる (2)3本の点が4つある絵は なぞりきれない → ✕ =====
+const cloud=(x,y,s,f)=>gg(x,y,s,pa('M-160 54Q-155 8-94 9Q-66-63-8-9Q46-40 81 13Q144-11 160 54Z',f));
+G(re(0,0,960,540,0,'#C6EEFC')+pa('M0 260H960V540H0Z','#D5F4F6')+cloud(70,45,1,'#EAF9FF')+cloud(800,60,1,'#EAF9FF')+cloud(520,20,.5,'#EAF9FF')
+ +[[90,170,8],[640,300,8],[330,180,6],[420,250,6],[900,170,8]].map(([x,y,r])=>gg(x,y,r,pa('M0-1Q.160-.160 1 0Q.160.160 0 1Q-.160.160-1 0Q-.160-.160 0-1Z','#FFF'))).join('')
+ +pa('M0 440Q70 410 150 450Q240 460 320 500Q430 440 560 488Q700 420 800 452Q880 420 960 440V540H0Z','#FFF6EC')+pa('M0 492Q110 470 190 504Q290 480 350 524Q470 480 560 512Q690 470 790 506Q880 480 960 492V540H0Z','#FFDEDA'));
+const B=G();at(B,-32,-44,.71); // 実画面の座標
+const PT=[[448,166],[732,166],[932,307],[932,507],[732,648],[448,648],[248,507],[248,307]];
+const EDGE=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,0],[0,2],[6,3]];
+// ボタン（実画面と同じ 赤い✕・もどす・はじめから）
+const back2=[[935,'#8493D2','#94ABE2',ln('M-14-2Q22-14 22 20','#FFF1EE',10)+pa('M-28 2L-4-20V22Z','#FFF1EE')],[1049,'#E59A83','#FFAC8E',ln('M-19-11A22 22 0 1 1-20 10','#FFF1EE',9)+pa('M-31-4L-31-29L-5-8Z','#FFF1EE')]];
+G(back2.map(([x,d,c,a])=>gg(x,746,1,ci(0,5,48,d)+ci(0,0,49,'#FFEDEA')+ci(0,0,44,c)+a)).join(''),B);
+const noGlow=G(ci(0,0,72,'#FFE94F'),B),noSh=G(ci(150,745,52,'#A93B5A'),B),noB=G(ci(0,0,52,'#FFFFFF')+ci(0,0,47,'#FB6F8F')+ln('M-18-18L18 18M18-18L-18 18','#FFFFFF',13),B);
+// 1つの絵。n=線の数、dy=実画面での ずれ
+function Board(n,dy){const g=G('',B),p=PT.map(([x,y])=>[x,y+dy]),D=(a,b,k=1)=>`M${p[a][0]} ${p[a][1]}L${L(p[a][0],p[b][0],k).toFixed(1)} ${L(p[a][1],p[b][1],k).toFixed(1)}`;
+ const es=EDGE.slice(0,n),base=es.map(([a,b])=>G(ln(D(a,b),'#FFFFFF',22)+ln(D(a,b),'#6FB2E2',13),g));
+ const done=es.map(()=>G(ln('M0 0V0','#FFFFFF',30)+ln('M0 0V0','#FF8294',20)+ln('M0 0V0','#FFF4A1',5),g));
+ // 点に あつまる線を 1本ずつ 光らせる
+ const stub=[];p.forEach((q,v)=>{let j=0;es.forEach(([a,b])=>{if(a!==v&&b!==v)return;const w=a===v?b:a,d=Math.hypot(p[w][0]-q[0],p[w][1]-q[1]),ux=(p[w][0]-q[0])/d,uy=(p[w][1]-q[1])/d;
+  stub.push({v,j:j++,q,g:G(ln(`M0 0L${(ux*92).toFixed(1)} ${(uy*92).toFixed(1)}`,'#FFFFFF',34)+ln(`M0 0L${(ux*92).toFixed(1)} ${(uy*92).toFixed(1)}`,'#FFB52B',23)+ci(ux*92,uy*92,19,'#FFE94F'),g)})})});
+ const node=p.map(q=>{const o=G('',g),ring=G(ci(0,0,46,'#FFF08A'),o);G(ci(0,5,33,'#FFFFFF'),o);
+  const a=G(ci(0,0,30,'#316AA2')+ci(0,0,26,'#CFEBFF')+ci(0,1,12.500,'#508BCA'),o),b=G(ci(0,0,30,'#B9486B')+ci(0,0,26,'#FF97AC')+pa(star(17,.55),'#FFDF43'),o),c=G(ci(0,0,30,'#F09D29')+ci(0,0,26,'#FFE256')+pa(star(17,.55),'#FFFFFF'),o);
+  at(o,q[0],q[1]);return{o,q,ring,a,b,c}});
+ return{g,p,es,base,
+  // walk を s 秒から 1本 per 秒で たどる
+  trace(t,walk,s,per){const u=t<s?-1:C((t-s)/per,0,walk.length-1),k=Math.floor(u),live=t<s?-1:walk[Math.min(Math.round(u),walk.length-1)];
+   done.forEach((d,i)=>{let v=0,A=0,Z=0;for(let j=0;j+1<walk.length;j++){const a=walk[j],b=walk[j+1],e=es[i];if((e[0]===a&&e[1]===b)||(e[0]===b&&e[1]===a)){v=t<s?0:C(u-j);A=a;Z=b}}
+    op(d,v>0?1:0);if(v>0)for(const l of d.children)l.setAttribute('d',D(A,Z,v))});
+   node.forEach((n,i)=>{const at0=walk.indexOf(i),seen=t>=s&&at0>=0&&at0<=u+.02,lv=seen&&i===live;op(n.c,lv?1:0);op(n.b,seen&&!lv?1:0);op(n.a,seen?0:1);op(n.ring,lv?.7+.3*Math.sin(t*8):0)});
+   if(t<s)return p[walk[0]];const a=p[walk[Math.min(k,walk.length-1)]],b=p[walk[Math.min(k+1,walk.length-1)]];return[L(a[0],b[0],u-k),L(a[1],b[1],u-k)]},
+  // when[v] = その点の線が 光りはじめる時刻、end = 消える時刻
+  stubs(t,when,end){stub.forEach(o=>{const a=when[o.v];if(a===undefined){op(o.g,0);return}const s=a+o.j*.28;op(o.g,t>s?1-R(t,end-.3,end):0);at(o.g,o.q[0],o.q[1],Math.max(.001,pop(t,s,.3))*(1+.07*Math.sin(t*7)))})},
+  shake(t,v,k){node[v].o.setAttribute('transform',`translate(${p[v][0]+8*Math.sin(t*26)*k} ${p[v][1]}) scale(${1+.15*k})`)}}}
+const A1=Board(9,0),A2=Board(10,-12);
+const ripple=G(ci(0,0,50,'#FFFFFF'),B);
+const hand=G(ln('M0 9L13 36','#FFCB89',19)+ci(24,53,21,'#FFCB89')+ln('M8 50L2 41','#FFCB89',13)+ln('M35 77L39 86','#F5445D',34),B);
+const P=Princess(G());
+const W1=[0,1,2,0,7],W2=[0,1,2,0,7,6,3,2],S1=4.1,S2=9.1,SW=7.900,NO=17.1;
+run(18.9,t=>{
+ // (1) できる絵：3本あつまる点は 2つだけ。そこから はじめて、とちゅうまで
+ op(A1.g,1-R(t,SW,SW+.4));op(A2.g,R(t,SW+.2,SW+.6));
+ A1.stubs(t,{0:1.2,2:2.1},3.700);const h1=A1.trace(t,W1,S1,.7);
+ // (2) できない絵：たどると 行きどまり。3本の点が 4つも ある
+ const h2=A2.trace(t,W2,S2,.5),stuck=S2+3.5;
+ A2.stubs(t,{0:14,2:14.6,3:15.2,6:15.8},18.900);
+ const k=W(t,stuck+.1,stuck+1.1,.15);A2.shake(t,2,k);
+ [3,4,5].forEach(i=>{A2.base[i].style.opacity=1-.55*W(t,stuck+.2,13.900)*Math.abs(Math.sin((t-stuck)*5))});
+ // 手
+ let x,y,v=W(t,3.1,7.700);const idle=[1010,640];
+ if(t<SW+.2){const u=R(t,3.2,3.900),z=R(t,S1+2.900,S1+3.5);x=L(L(idle[0],h1[0],u),idle[0],z);y=L(L(idle[1],h1[1],u),idle[1],z)}
+ else{const u=R(t,8.2,8.900),z=R(t,13.5,14),n=R(t,16.3,17);v=W(t,8.1,18.2);x=L(L(L(idle[0],h2[0],u),500,z),150,n)+10*Math.sin(t*26)*k;y=L(L(L(idle[1],h2[1],u),400,z),742,n)}
+ const tap=Math.max(0,1-Math.abs(t-S1)/.17,1-Math.abs(t-S2)/.17,1-Math.abs(t-NO)/.17),trail=(t>S1&&t<S1+2.8)||(t>S2&&t<stuck)?1:tap;
+ at(hand,x+(1-trail)*7,y+(1-trail)*16,1.25-.1*trail);op(hand,v);
+ let rp=0;[S1,S2,NO].forEach(a=>{if(t>=a&&t<a+.45)rp=(t-a)/.45});op(ripple,rp?.75*(1-rp):0);at(ripple,x,y,.4+rp);
+ // ✕ボタン
+ const pr=Math.max(0,1-Math.abs(t-NO)/.2);at(noB,150,739+6*pr,(1-.06*pr)*(1+.07*Math.sin(t*8)*W(t,16.2,17)+.1*W(t,NO+.1,NO+.7)));
+ op(noGlow,W(t,16.2,18.900,.3));at(noGlow,150,740,1+.08*Math.sin(t*8));
+ let m='smile',tilt=0,l=28,r=28,h=0;
+ const c1=W(t,1.1,3.600),c2=W(t,14,16.6);l=L(28,108,C(c1+c2));tilt=-4*C(c1+c2);
+ if(t>1.9&&t<3.1)m='o';if(t>stuck+.1&&t<14){m='sad';tilt=6*W(t,stuck+.1,14)}if(t>14.7&&t<16.6)m='o';
+ if(t>5&&t<7.600)m='big';
+ if(t>NO+.2){const q=R(t,NO+.2,NO+.5);m='big';l=r=L(28,140,q);h=16*Math.abs(Math.sin((t-NO-.2)*5.500))*W(t,NO+.2,18.900)}
+ P.set({x:842,y:518,s:1.18,t,look:-.85,up:t<8?.3:.1,m,tilt,L:l,R:r,h});
+},'#C6EEFC');
+</script></body></html>
