@@ -1,0 +1,1071 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>master - B</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #E8F3FA;
+    touch-action: none;
+  }
+  #stage-wrap {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #E3F0F9;
+  }
+  canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+  }
+  #hud {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(255, 250, 242, 0.88);
+    box-shadow: 0 6px 20px rgba(95, 75, 55, 0.12);
+    z-index: 10;
+  }
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+    border: none;
+    border-radius: 50%;
+    background: #FFE5EE;
+    color: #D9487D;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .icon-btn:hover {
+    background: #FFD4E4;
+    transform: scale(1.06);
+  }
+  .icon-btn:active {
+    transform: scale(0.94);
+  }
+  .icon-btn.muted {
+    background: #EDE7DF;
+    color: #9C8F82;
+  }
+  #scrub-track {
+    position: relative;
+    width: min(320px, 46vw);
+    height: 14px;
+    border-radius: 999px;
+    background: #E8DEC9;
+    cursor: pointer;
+    overflow: visible;
+  }
+  #scrub-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    border-radius: 999px;
+    background: #F4649A;
+    pointer-events: none;
+  }
+  #scrub-knob {
+    position: absolute;
+    top: 50%;
+    left: 0%;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #FF87B5;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 2px 6px rgba(180, 60, 105, 0.28);
+    pointer-events: none;
+  }
+  .beat-dot {
+    position: absolute;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.85);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <canvas id="scene"></canvas>
+  <div id="hud">
+    <button id="btn-play" class="icon-btn" type="button" aria-label="play-pause">
+      <svg id="svg-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+        <rect x="5" y="4" width="5" height="16" rx="2"></rect>
+        <rect x="14" y="4" width="5" height="16" rx="2"></rect>
+      </svg>
+      <svg id="svg-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="display:none">
+        <path d="M7 4.8C7 3.9 8 3.4 8.8 3.9L20.2 11.1C20.9 11.5 20.9 12.5 20.2 12.9L8.8 20.1C8 20.6 7 20.1 7 19.2V4.8Z"></path>
+      </svg>
+    </button>
+    <div id="scrub-track">
+      <div id="scrub-fill"></div>
+      <span class="beat-dot" style="left: 14.0%"></span>
+      <span class="beat-dot" style="left: 48.0%"></span>
+      <span class="beat-dot" style="left: 82.0%"></span>
+      <div id="scrub-knob"></div>
+    </div>
+    <button id="btn-replay" class="icon-btn" type="button" aria-label="replay">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 5V2.2C12 1.7 11.4 1.4 11 1.7L6.4 5.4C6 5.7 6 6.3 6.4 6.6L11 10.3C11.4 10.6 12 10.3 12 9.8V7C15.3 7 18 9.7 18 13C18 16.3 15.3 19 12 19C8.7 19 6 16.3 6 13C6 12.2 5.3 11.5 4.5 11.5C3.7 11.5 3 12.2 3 13C3 18 7 22 12 22C17 22 21 18 21 13C21 8 17 5 12 5Z"></path>
+      </svg>
+    </button>
+    <button id="btn-sound" class="icon-btn muted" type="button" aria-label="sound">
+      <svg id="svg-sound-off" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M4 9.5C3.4 9.5 3 9.9 3 10.5V13.5C3 14.1 3.4 14.5 4 14.5H7.2L11.8 18.4C12.5 19 13.5 18.5 13.5 17.6V6.4C13.5 5.5 12.5 5 11.8 5.6L7.2 9.5H4Z"></path>
+        <circle cx="18" cy="12" r="2.2"></circle>
+      </svg>
+      <svg id="svg-sound-on" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" style="display:none">
+        <path d="M4 9.5C3.4 9.5 3 9.9 3 10.5V13.5C3 14.1 3.4 14.5 4 14.5H7.2L11.8 18.4C12.5 19 13.5 18.5 13.5 17.6V6.4C13.5 5.5 12.5 5 11.8 5.6L7.2 9.5H4Z"></path>
+        <path d="M16.5 8.4C17.1 7.9 18 8 18.4 8.7C19.2 9.7 19.6 10.8 19.6 12C19.6 13.2 19.2 14.3 18.4 15.3C18 16 17.1 16.1 16.5 15.6C15.9 15.1 15.8 14.3 16.3 13.7C16.7 13.2 16.9 12.6 16.9 12C16.9 11.4 16.7 10.8 16.3 10.3C15.8 9.7 15.9 8.9 16.5 8.4Z"></path>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const LOGICAL_W = 1180;
+  const LOGICAL_H = 820;
+  const DURATION = 15.0;
+  const LOOP_PAUSE = 1.4;
+
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+
+  // Level-8 large board: 6 distinct colors, 6 sequence slots
+  const COLORS = [
+    { main: '#F04858', hi: '#FF8590' }, // 0: Red
+    { main: '#2F94E6', hi: '#78C2FF' }, // 1: Blue
+    { main: '#FFCA28', hi: '#FFE680' }, // 2: Yellow
+    { main: '#3CC268', hi: '#82E3A0' }, // 3: Green
+    { main: '#9B63F2', hi: '#C6A3FF' }, // 4: Purple
+    { main: '#FF882E', hi: '#FFB77C' }  // 5: Orange
+  ];
+
+  const SECRET_ROW = [0, 1, 2, 3, 4, 1];
+  const COMPARE_ROW = [0, 5, 2, 4, 5, 3];
+
+  // Large Level-8 6-slot board layout (center x = 456)
+  const BOARD = { x: 54, y: 40, w: 804, h: 696, r: 38 };
+  const SLOT_X0 = 138;
+  const SLOT_DX = 82;
+  const SECRET_Y = 124;
+  const COMPARE_Y = 276;
+  const EXTRA_ROWS_Y = [384, 462, 540];
+  const FEEDBACK_X = 696;
+  const PALETTE_Y = 660;
+  const PALETTE_DX = 90;
+  const PALETTE_X0 = 456 - 2.5 * PALETTE_DX; // Centered symmetrically at x = 456
+
+  const PEG_HOLES = [
+    { dx: -28, dy: -14 },
+    { dx: 0, dy: -14 },
+    { dx: 28, dy: -14 },
+    { dx: -28, dy: 14 },
+    { dx: 0, dy: 14 },
+    { dx: 28, dy: 14 }
+  ];
+
+  let audioCtx = null;
+  let soundEnabled = false;
+  let firedCues = new Set();
+
+  function initAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playTone(freq, dur, type, gainVal) {
+    if (!soundEnabled || !audioCtx) return;
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(gainVal || 0.11, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    } catch (e) {
+      // Ignore WebAudio restrictions
+    }
+  }
+
+  const CUES = [
+    { t: 0.55, fn: () => playTone(587.33, 0.25, 'sine', 0.08) },
+    { t: 2.25, fn: () => playTone(659.25, 0.22, 'sine', 0.10) },
+    { t: 3.70, fn: () => playTone(880.00, 0.28, 'sine', 0.12) },
+    { t: 4.55, fn: () => playTone(783.99, 0.22, 'sine', 0.10) },
+    { t: 5.95, fn: () => playTone(1046.50, 0.30, 'sine', 0.12) },
+    { t: 7.35, fn: () => playTone(587.33, 0.24, 'triangle', 0.08) },
+    { t: 8.80, fn: () => playTone(698.46, 0.26, 'sine', 0.10) },
+    { t: 9.75, fn: () => playTone(659.25, 0.24, 'triangle', 0.08) },
+    { t: 11.15, fn: () => playTone(783.99, 0.28, 'sine', 0.10) },
+    { t: 13.15, fn: () => playTone(880.00, 0.28, 'sine', 0.09) },
+    { t: 13.95, fn: () => playTone(698.46, 0.34, 'sine', 0.09) }
+  ];
+
+  function clamp01(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+  function prog(t, t0, dur) {
+    return clamp01((t - t0) / dur);
+  }
+  function easeOutCubic(x) {
+    return 1 - Math.pow(1 - x, 3);
+  }
+  function easeInOutCubic(x) {
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+  function easeOutBack(x) {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  }
+
+  function fillRoundRect(x, y, w, h, r, color) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillCircle(x, y, r, color) {
+    if (r <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillEllipse(x, y, rx, ry, rot, color) {
+    if (rx <= 0 || ry <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillCapsule(x1, y1, x2, y2, r, color) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    ctx.save();
+    ctx.translate(x1, y1);
+    ctx.rotate(ang);
+    fillRoundRect(-r, -r, len + r * 2, r * 2, r, color);
+    ctx.restore();
+  }
+
+  function fillRing(x, y, outerR, innerR, color) {
+    if (outerR <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, outerR, 0, Math.PI * 2, false);
+    ctx.arc(x, y, Math.max(0.1, innerR), 0, Math.PI * 2, true);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillSCurveRibbon(x1, y1, x2, y2, halfW, growP, color, alpha, tFlow, dotColor) {
+    if (alpha <= 0.01 || growP <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const steps = 32;
+    const maxStep = Math.max(2, Math.round(steps * growP));
+    const cy1 = y1 + (y2 - y1) * 0.52;
+    const cy2 = y2 - (y2 - y1) * 0.52;
+
+    function evalBezier(u) {
+      const m = 1 - u;
+      const bx = m * m * m * x1 + 3 * m * m * u * x1 + 3 * m * u * u * x2 + u * u * u * x2;
+      const by = m * m * m * y1 + 3 * m * m * u * cy1 + 3 * m * u * u * cy2 + u * u * u * y2;
+      const dx = 6 * m * u * (x2 - x1);
+      const dy = 3 * m * m * (cy1 - y1) + 6 * m * u * (cy2 - cy1) + 3 * u * u * (y2 - cy2);
+      const len = Math.hypot(dx, dy) || 1;
+      return { x: bx, y: by, nx: -dy / len, ny: dx / len };
+    }
+
+    const leftPts = [];
+    const rightPts = [];
+    for (let i = 0; i <= maxStep; i++) {
+      const u = i / steps;
+      const p = evalBezier(u);
+      leftPts.push({ x: p.x + p.nx * halfW, y: p.y + p.ny * halfW });
+      rightPts.push({ x: p.x - p.nx * halfW, y: p.y - p.ny * halfW });
+    }
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(leftPts[0].x, leftPts[0].y);
+    for (let i = 1; i < leftPts.length; i++) {
+      ctx.lineTo(leftPts[i].x, leftPts[i].y);
+    }
+    for (let i = rightPts.length - 1; i >= 0; i--) {
+      ctx.lineTo(rightPts[i].x, rightPts[i].y);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    const pStart = evalBezier(0);
+    const pEnd = evalBezier(maxStep / steps);
+    fillCircle(pStart.x, pStart.y, halfW, color);
+    fillCircle(pEnd.x, pEnd.y, halfW, color);
+
+    if (dotColor && growP >= 0.85) {
+      for (let k = 0; k < 4; k++) {
+        const u = ((tFlow * 0.85 + k * 0.25) % 1);
+        const dp = evalBezier(u);
+        fillCircle(dp.x, dp.y, halfW * 0.52, dotColor);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawColorBall(x, y, r, colorIdx, alpha, scale) {
+    const c = COLORS[colorIdx];
+    const sc = scale || 1;
+    const rad = r * sc;
+    ctx.save();
+    if (alpha !== undefined && alpha < 1) ctx.globalAlpha = alpha;
+    fillCircle(x, y + rad * 0.14, rad * 0.98, 'rgba(95, 65, 35, 0.17)');
+    fillCircle(x, y, rad, c.main);
+    fillEllipse(x - rad * 0.30, y - rad * 0.32, rad * 0.34, rad * 0.21, -0.55, c.hi);
+    fillCircle(x - rad * 0.46, y - rad * 0.12, rad * 0.09, c.hi);
+    ctx.restore();
+  }
+
+  function drawPegMark(x, y, r, kind, popScale) {
+    const sc = popScale === undefined ? 1 : popScale;
+    if (sc <= 0.01) return;
+    const rad = r * sc;
+    fillCircle(x, y + 2.2 * sc, rad, 'rgba(65, 45, 25, 0.24)');
+    if (kind === 'black') {
+      fillCircle(x, y, rad, '#222530');
+      fillEllipse(x - rad * 0.28, y - rad * 0.28, rad * 0.32, rad * 0.20, -0.5, '#555C73');
+    } else {
+      fillCircle(x, y, rad, '#EAE2D3');
+      fillCircle(x, y - rad * 0.07, rad * 0.93, '#FFFDF9');
+      fillEllipse(x - rad * 0.26, y - rad * 0.28, rad * 0.30, rad * 0.18, -0.5, '#FFFFFF');
+    }
+  }
+
+  function drawCrownIcon(cx, cy, s, color, gemColor) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(cx - s, cy + s * 0.55);
+    ctx.lineTo(cx - s * 0.85, cy - s * 0.35);
+    ctx.lineTo(cx - s * 0.35, cy + s * 0.12);
+    ctx.lineTo(cx, cy - s * 0.62);
+    ctx.lineTo(cx + s * 0.35, cy + s * 0.12);
+    ctx.lineTo(cx + s * 0.85, cy - s * 0.35);
+    ctx.lineTo(cx + s, cy + s * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    fillCircle(cx - s * 0.85, cy - s * 0.40, s * 0.15, color);
+    fillCircle(cx, cy - s * 0.68, s * 0.17, color);
+    fillCircle(cx + s * 0.85, cy - s * 0.40, s * 0.15, color);
+    if (gemColor) fillCircle(cx, cy + s * 0.18, s * 0.18, gemColor);
+  }
+
+  // Flat, outline-free chibi Princess (big head, dot eyes, pink dress)
+  function drawPrincess(x, y, scale, state) {
+    ctx.save();
+    ctx.translate(x, y + (state.bounceY || 0));
+    ctx.scale(scale, scale);
+
+    fillEllipse(0, 128, 62, 13, 0, 'rgba(130, 105, 85, 0.15)');
+
+    fillRoundRect(-25, 92, 16, 30, 8, '#FFE2CE');
+    fillRoundRect(9, 92, 16, 30, 8, '#FFE2CE');
+    fillEllipse(-19, 122, 14, 8, 0, '#C92865');
+    fillEllipse(19, 122, 14, 8, 0, '#C92865');
+
+    ctx.save();
+    ctx.translate(0, -48);
+    ctx.rotate(state.tilt || 0);
+    fillEllipse(0, 10, 74, 65, 0, '#9E462A');
+    fillCircle(-52, 40, 22, '#9E462A');
+    fillCircle(52, 40, 22, '#9E462A');
+    ctx.restore();
+
+    const armLen = 44;
+    const lAngle = state.leftArmAngle !== undefined ? state.leftArmAngle : 2.38;
+    const rAngle = state.rightArmAngle !== undefined ? state.rightArmAngle : 0.86;
+    const lhX = -32 + Math.cos(lAngle) * armLen;
+    const lhY = 16 + Math.sin(lAngle) * armLen;
+    const rhX = 32 + Math.cos(rAngle) * armLen;
+    const rhY = 16 + Math.sin(rAngle) * armLen;
+
+    // Both arms drawn beneath puff sleeves & dress silhouette
+    fillCapsule(-32, 16, lhX, lhY, 10, '#FFE2CE');
+    fillCircle(lhX, lhY, 11.5, '#FFE2CE');
+    fillCapsule(32, 16, rhX, rhY, 10, '#FFE2CE');
+    fillCircle(rhX, rhY, 11.5, '#FFE2CE');
+
+    // Flared pink dress
+    ctx.fillStyle = '#F45C95';
+    ctx.beginPath();
+    ctx.moveTo(-25, 2);
+    ctx.quadraticCurveTo(-56, 56, -64, 96);
+    ctx.quadraticCurveTo(0, 108, 64, 96);
+    ctx.quadraticCurveTo(56, 56, 25, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#FF82B2';
+    ctx.beginPath();
+    ctx.moveTo(-13, 10);
+    ctx.quadraticCurveTo(-26, 56, -30, 98);
+    ctx.quadraticCurveTo(0, 104, 30, 98);
+    ctx.quadraticCurveTo(26, 56, 13, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    for (let i = -2; i <= 2; i++) {
+      fillCircle(i * 23, 95 - Math.abs(i) * 1.3, 14, i === 0 ? '#FFA2C7' : '#FF82B2');
+    }
+
+    // Puff sleeves layered cleanly over shoulder joints
+    fillCircle(-32, 15, 19, '#FFA2C8');
+    fillCircle(32, 15, 19, '#FFA2C8');
+
+    // White double-scalloped collar
+    fillEllipse(-13, 6, 16, 10, 0.22, '#FFF8E7');
+    fillEllipse(13, 6, 16, 10, -0.22, '#FFF8E7');
+    fillCircle(0, 9, 6.5, '#D93470');
+
+    // Large Chibi Head
+    ctx.save();
+    ctx.translate(0, -48);
+    ctx.rotate(state.tilt || 0);
+
+    ctx.save();
+    ctx.translate(0, -61);
+    ctx.fillStyle = '#FFCE34';
+    ctx.beginPath();
+    ctx.moveTo(-25, 16);
+    ctx.lineTo(-22, -8);
+    ctx.lineTo(-9, 5);
+    ctx.lineTo(0, -16);
+    ctx.lineTo(9, 5);
+    ctx.lineTo(22, -8);
+    ctx.lineTo(25, 16);
+    ctx.closePath();
+    ctx.fill();
+    fillCircle(-22, -10, 4.2, '#FFF7D6');
+    fillCircle(0, -18, 4.8, '#FFF7D6');
+    fillCircle(22, -10, 4.2, '#FFF7D6');
+    fillCircle(0, 6, 4.6, '#D92B6B');
+    ctx.restore();
+
+    fillCircle(-55, 5, 11, '#FFE2CE');
+    fillCircle(55, 5, 11, '#FFE2CE');
+    fillEllipse(0, 2, 57, 51, 0, '#FFE2CE');
+
+    ctx.fillStyle = '#9E462A';
+    ctx.beginPath();
+    ctx.ellipse(0, -24, 59, 31, 0, Math.PI, Math.PI * 2);
+    ctx.quadraticCurveTo(60, 0, 54, 10);
+    ctx.quadraticCurveTo(38, -14, 16, -12);
+    ctx.quadraticCurveTo(2, -26, -6, -13);
+    ctx.quadraticCurveTo(-34, -14, -54, 10);
+    ctx.quadraticCurveTo(-60, 0, -59, -24);
+    ctx.closePath();
+    ctx.fill();
+    fillEllipse(-14, -36, 22, 7, -0.18, '#B85838');
+
+    const lx = (state.lookX || 0) * 5.0;
+    const ly = (state.lookY || 0) * 3.5;
+    fillEllipse(-31 + lx * 0.4, 15 + ly * 0.3, 11.5, 6.8, 0, '#FFAEC4');
+    fillEllipse(31 + lx * 0.4, 15 + ly * 0.3, 11.5, 6.8, 0, '#FFAEC4');
+
+    // Dot eyes (点の目)
+    const blink = state.blink ? 0.14 : 1.0;
+    fillEllipse(-20 + lx, 4 + ly, 5.4, 5.4 * blink, 0, '#2A2026');
+    fillEllipse(20 + lx, 4 + ly, 5.4, 5.4 * blink, 0, '#2A2026');
+
+    const mx = lx * 0.55;
+    const my = 19 + ly * 0.45;
+    if (state.happy > 0.55) {
+      ctx.fillStyle = '#D9486B';
+      ctx.beginPath();
+      ctx.arc(mx, my - 2, 8.2, 0, Math.PI, false);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(mx, my - 2, 8.2, 0, Math.PI, false);
+      ctx.clip();
+      fillCircle(mx, my + 5.2, 5.5, '#FF92AE');
+      ctx.restore();
+    } else {
+      fillCircle(mx, my, 6.8, '#CC4B68');
+      fillCircle(mx, my - 3.3, 7.2, '#FFE2CE');
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawBackground(t) {
+    ctx.fillStyle = '#EAF4FC';
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+    fillRoundRect(900, 62, 214, 236, 107, '#D4EAF8');
+    fillRoundRect(915, 77, 184, 206, 92, '#BEE2FA');
+    const cloudShift = Math.sin(t * 0.35) * 5;
+    fillCircle(964 + cloudShift, 134, 16, '#EBF7FF');
+    fillCircle(982 + cloudShift, 130, 20, '#EBF7FF');
+    fillCircle(1000 + cloudShift, 136, 15, '#EBF7FF');
+
+    fillRoundRect(982, 198, 50, 66, 6, '#8AC0EA');
+    fillRoundRect(962, 214, 22, 50, 4, '#79B3E2');
+    fillRoundRect(1030, 214, 22, 50, 4, '#79B3E2');
+    const spires = [
+      { cx: 973, y: 214, w: 24, h: 25, c: '#5B9AD4' },
+      { cx: 1007, y: 198, w: 32, h: 34, c: '#4E8EC9' },
+      { cx: 1041, y: 214, w: 24, h: 25, c: '#5B9AD4' }
+    ];
+    for (const sp of spires) {
+      ctx.fillStyle = sp.c;
+      ctx.beginPath();
+      ctx.moveTo(sp.cx - sp.w * 0.5, sp.y);
+      ctx.lineTo(sp.cx, sp.y - sp.h);
+      ctx.lineTo(sp.cx + sp.w * 0.5, sp.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(915, 77, 184, 206, 92);
+    ctx.clip();
+    fillEllipse(965, 290, 98, 40, 0, '#8AD065');
+    fillEllipse(1055, 294, 96, 38, 0, '#78C253');
+    ctx.restore();
+
+    fillRoundRect(0, 560, LOGICAL_W, 270, 0, '#F5E7D3');
+    fillRoundRect(0, 552, LOGICAL_W, 14, 0, '#EBD8BE');
+  }
+
+  function renderFlyingPeg(t, tFlyStart, flyDur, startX, startY, holeIdx, kind, pulseExtra) {
+    const destX = FEEDBACK_X + PEG_HOLES[holeIdx].dx;
+    const destY = COMPARE_Y + PEG_HOLES[holeIdx].dy;
+    if (t < tFlyStart) return;
+    const p = prog(t, tFlyStart, flyDur);
+    if (p < 1) {
+      const e = easeInOutCubic(p);
+      const x = startX + (destX - startX) * e;
+      const y = startY + (destY - startY) * e - Math.sin(p * Math.PI) * 44;
+      const glowCol = kind === 'black' ? 'rgba(255, 206, 52, 0.45)' : 'rgba(255, 255, 255, 0.70)';
+      fillCircle(x, y, 16, glowCol);
+      drawPegMark(x, y, 9.5, kind, 1.15);
+    } else {
+      const land = easeOutBack(prog(t, tFlyStart + flyDur, 0.25));
+      drawPegMark(destX, destY, 9.4, kind, land * (pulseExtra || 1));
+    }
+  }
+
+  function getPrincessPose(t) {
+    const blinkCycle = (t % 3.5);
+    const blink = blinkCycle > 3.28 && blinkCycle < 3.43;
+    let lookX = -0.75;
+    let lookY = -0.15;
+    let happy = 0.25;
+    let tilt = Math.sin(t * 1.6) * 0.03;
+    let bounceY = Math.sin(t * 2.4) * 2.5;
+    let leftArmAngle = 2.38;
+    let rightArmAngle = 0.86;
+
+    if (t < 1.8) {
+      lookX = -0.82;
+      lookY = -0.45;
+      leftArmAngle = 2.85;
+      happy = 0.45;
+    } else if (t < 7.0) {
+      lookX = -0.80;
+      lookY = -0.22 + Math.sin((t - 2.0) * 3.0) * 0.16;
+      happy = 0.75;
+      const vertWave = Math.sin((t - 2.0) * 2.8);
+      leftArmAngle = 2.85 + vertWave * 0.25;
+      rightArmAngle = 0.86;
+      if ((t > 3.7 && t < 4.4) || (t > 5.9 && t < 6.7)) {
+        bounceY = -Math.abs(Math.sin(t * 8.5)) * 10;
+      }
+    } else if (t < 12.2) {
+      lookX = -0.75 + Math.sin((t - 7.0) * 2.6) * 0.18;
+      lookY = -0.18;
+      tilt = 0.10 * Math.sin((t - 7.0) * 2.6);
+      happy = 0.55;
+      leftArmAngle = 2.62 + Math.sin((t - 7.0) * 3.2) * 0.28;
+      rightArmAngle = 0.60 - Math.sin((t - 7.0) * 3.2) * 0.18;
+      if ((t > 8.8 && t < 9.5) || (t > 11.1 && t < 11.9)) {
+        bounceY = -Math.abs(Math.sin(t * 8.0)) * 8;
+      }
+    } else {
+      const fp = prog(t, 13.0, 1.8);
+      lookX = -0.65 + easeInOutCubic(fp) * 0.55;
+      lookY = -0.10;
+      happy = 0.90;
+      tilt = 0.06;
+      bounceY = -Math.abs(Math.sin(t * 3.8)) * 6;
+      leftArmAngle = 2.75;
+      rightArmAngle = -0.65 + Math.sin(t * 6.5) * 0.22;
+    }
+
+    return {
+      blink,
+      lookX,
+      lookY,
+      happy,
+      tilt,
+      bounceY,
+      leftArmAngle,
+      rightArmAngle
+    };
+  }
+
+  function renderScene(t) {
+    drawBackground(t);
+
+    // Large Level-8 6-slot Mastermind board
+    fillRoundRect(BOARD.x + 6, BOARD.y + 12, BOARD.w, BOARD.h, BOARD.r, 'rgba(120, 90, 55, 0.15)');
+    fillRoundRect(BOARD.x, BOARD.y, BOARD.w, BOARD.h, BOARD.r, '#EAD7BA');
+    fillRoundRect(BOARD.x + 16, BOARD.y + 16, BOARD.w - 32, BOARD.h - 32, BOARD.r - 10, '#DFC8A5');
+
+    // Calm inactive lower rows (6 slots + 6-hole plaque each)
+    for (let r = 0; r < EXTRA_ROWS_Y.length; r++) {
+      const ry = EXTRA_ROWS_Y[r];
+      fillRoundRect(88, ry - 30, 736, 60, 18, 'rgba(232, 213, 183, 0.72)');
+      for (let c = 0; c < 6; c++) {
+        const sx = SLOT_X0 + c * SLOT_DX;
+        fillCircle(sx, ry, 21, 'rgba(190, 165, 132, 0.65)');
+      }
+      fillRoundRect(FEEDBACK_X - 50, ry - 23, 100, 46, 13, 'rgba(183, 156, 123, 0.58)');
+      for (const ph of PEG_HOLES) {
+        fillCircle(FEEDBACK_X + ph.dx * 0.85, ry + ph.dy * 0.78, 5.8, 'rgba(150, 124, 93, 0.55)');
+      }
+    }
+
+    // Symmetrically centered Bottom 6-Color Palette Dock (center x = 456)
+    fillRoundRect(162, PALETTE_Y - 40, 588, 80, 26, '#CEB592');
+    fillRoundRect(168, PALETTE_Y - 35, 576, 70, 22, '#F7ECDC');
+    for (let i = 0; i < 6; i++) {
+      const px = PALETTE_X0 + i * PALETTE_DX;
+      fillCircle(px, PALETTE_Y + 2, 27, '#DFCBB0');
+      drawColorBall(px, PALETTE_Y, 24, i, 1, 1);
+    }
+
+    // Top 6-Slot Target Showcase Panel (symmetrically centered around 6 columns: x = 343) & Comparison Row
+    fillRoundRect(88, SECRET_Y - 44, 510, 88, 24, '#F5E7D2');
+    fillRoundRect(88, COMPARE_Y - 44, 736, 88, 24, '#FAF0E2');
+
+    for (let c = 0; c < 6; c++) {
+      const sx = SLOT_X0 + c * SLOT_DX;
+      fillCircle(sx, SECRET_Y, 27, '#C9B18F');
+      fillCircle(sx, SECRET_Y + 2, 24, '#B99F7C');
+      fillCircle(sx, COMPARE_Y, 27, '#C9B18F');
+      fillCircle(sx, COMPARE_Y + 2, 24, '#B99F7C');
+    }
+
+    fillRoundRect(FEEDBACK_X - 56, COMPARE_Y - 34, 112, 68, 18, '#B79C7B');
+    for (const ph of PEG_HOLES) {
+      fillCircle(FEEDBACK_X + ph.dx, COMPARE_Y + ph.dy, 8.0, '#957B5C');
+    }
+
+    const focusDim =
+      t >= 1.8 && t < 12.2
+        ? 1 - 0.62 * Math.min(prog(t, 1.8, 0.35), 1 - prog(t, 11.85, 0.35))
+        : 1;
+
+    // 1. Straight Vertical Pillars ("色と場所が合う" -> Black mark)
+    let b1Alpha = 0;
+    let b1Grow = 1;
+    if (t >= 2.15 && t < 7.0) {
+      b1Grow = easeOutCubic(prog(t, 2.15, 0.45));
+      b1Alpha = 1 - prog(t, 6.65, 0.35);
+    } else if (t >= 13.05) {
+      b1Grow = 1;
+      b1Alpha = easeOutCubic(prog(t, 13.05, 0.4)) * 0.88;
+    }
+    if (b1Alpha > 0.01) {
+      const x0 = SLOT_X0 + 0 * SLOT_DX;
+      const yEnd = SECRET_Y + (COMPARE_Y - SECRET_Y) * b1Grow;
+      ctx.save();
+      ctx.globalAlpha = b1Alpha;
+      fillCapsule(x0, SECRET_Y, x0, yEnd, 20, 'rgba(255, 204, 46, 0.34)');
+      fillCapsule(x0, SECRET_Y, x0, yEnd, 11, '#FFCA28');
+      if (b1Grow >= 0.9) {
+        for (let k = 0; k < 3; k++) {
+          const u = ((t * 1.1 + k * 0.33) % 1);
+          fillCircle(x0, SECRET_Y + (COMPARE_Y - SECRET_Y) * u, 5, '#FFF9DC');
+        }
+      }
+      ctx.restore();
+    }
+
+    let b2Alpha = 0;
+    let b2Grow = 1;
+    if (t >= 4.45 && t < 7.0) {
+      b2Grow = easeOutCubic(prog(t, 4.45, 0.45));
+      b2Alpha = 1 - prog(t, 6.65, 0.35);
+    } else if (t >= 13.05) {
+      b2Grow = 1;
+      b2Alpha = easeOutCubic(prog(t, 13.05, 0.4)) * 0.88;
+    }
+    if (b2Alpha > 0.01) {
+      const x2 = SLOT_X0 + 2 * SLOT_DX;
+      const yEnd = SECRET_Y + (COMPARE_Y - SECRET_Y) * b2Grow;
+      ctx.save();
+      ctx.globalAlpha = b2Alpha;
+      fillCapsule(x2, SECRET_Y, x2, yEnd, 20, 'rgba(255, 204, 46, 0.34)');
+      fillCapsule(x2, SECRET_Y, x2, yEnd, 11, '#FFCA28');
+      if (b2Grow >= 0.9) {
+        for (let k = 0; k < 3; k++) {
+          const u = ((t * 1.1 + k * 0.33) % 1);
+          fillCircle(x2, SECRET_Y + (COMPARE_Y - SECRET_Y) * u, 5, '#FFF9DC');
+        }
+      }
+      ctx.restore();
+    }
+
+    // 2. Diagonal S-Curved Ribbons ("色だけ合う" -> White mark)
+    let w1Alpha = 0;
+    let w1Grow = 1;
+    if (t >= 7.25 && t < 12.2) {
+      w1Grow = easeOutCubic(prog(t, 7.25, 0.50));
+      w1Alpha = 1 - prog(t, 11.85, 0.35);
+    } else if (t >= 13.85) {
+      w1Grow = 1;
+      w1Alpha = easeOutCubic(prog(t, 13.85, 0.4)) * 0.90;
+    }
+    if (w1Alpha > 0.01) {
+      const sx = SLOT_X0 + 4 * SLOT_DX;
+      const gx = SLOT_X0 + 3 * SLOT_DX;
+      fillSCurveRibbon(sx, SECRET_Y, gx, COMPARE_Y, 17, w1Grow, 'rgba(125, 195, 250, 0.36)', w1Alpha, t, null);
+      fillSCurveRibbon(sx, SECRET_Y, gx, COMPARE_Y, 9.5, w1Grow, '#FFFDF9', w1Alpha, t, '#9BD4FF');
+    }
+
+    let w2Alpha = 0;
+    let w2Grow = 1;
+    if (t >= 9.65 && t < 12.2) {
+      w2Grow = easeOutCubic(prog(t, 9.65, 0.52));
+      w2Alpha = 1 - prog(t, 11.85, 0.35);
+    } else if (t >= 13.85) {
+      w2Grow = 1;
+      w2Alpha = easeOutCubic(prog(t, 13.85, 0.4)) * 0.90;
+    }
+    if (w2Alpha > 0.01) {
+      const sx = SLOT_X0 + 3 * SLOT_DX;
+      const gx = SLOT_X0 + 5 * SLOT_DX;
+      fillSCurveRibbon(sx, SECRET_Y, gx, COMPARE_Y, 17, w2Grow, 'rgba(125, 195, 250, 0.36)', w2Alpha, t + 0.4, null);
+      fillSCurveRibbon(sx, SECRET_Y, gx, COMPARE_Y, 9.5, w2Grow, '#FFFDF9', w2Alpha, t + 0.4, '#9BD4FF');
+    }
+
+    // 6 Balls in Top Row & 6 Balls in Comparison Row
+    for (let c = 0; c < 6; c++) {
+      const sx = SLOT_X0 + c * SLOT_DX;
+
+      let topHigh = false;
+      let topScale = 1;
+      if (c === 0 && ((t >= 2.1 && t < 7.0) || (t >= 13.05))) {
+        topHigh = true;
+        if (t >= 2.1 && t < 4.3) topScale = 1 + 0.13 * Math.sin(prog(t, 2.1, 2.2) * Math.PI);
+      }
+      if (c === 2 && ((t >= 4.4 && t < 7.0) || (t >= 13.05))) {
+        topHigh = true;
+        if (t >= 4.4 && t < 6.6) topScale = 1 + 0.13 * Math.sin(prog(t, 4.4, 2.2) * Math.PI);
+      }
+      if (c === 4 && ((t >= 7.2 && t < 12.2) || (t >= 13.85))) {
+        topHigh = true;
+        if (t >= 7.2 && t < 9.5) topScale = 1 + 0.13 * Math.sin(prog(t, 7.2, 2.3) * Math.PI);
+      }
+      if (c === 3 && ((t >= 9.6 && t < 12.2) || (t >= 13.85))) {
+        topHigh = true;
+        if (t >= 9.6 && t < 11.9) topScale = 1 + 0.13 * Math.sin(prog(t, 9.6, 2.3) * Math.PI);
+      }
+
+      const topAlpha = topHigh ? 1 : focusDim;
+      if (topHigh) {
+        const ringCol = (c === 0 || c === 2) ? 'rgba(255, 202, 40, 0.55)' : 'rgba(255, 255, 255, 0.85)';
+        fillRing(sx, SECRET_Y, 32 * topScale, 25, ringCol);
+      }
+      drawColorBall(sx, SECRET_Y, 24, SECRET_ROW[c], topAlpha, topScale);
+
+      let botHigh = false;
+      let botScale = 1;
+      let wobbleX = 0;
+      if (c === 0 && ((t >= 2.1 && t < 7.0) || (t >= 13.05))) {
+        botHigh = true;
+        if (t >= 2.1 && t < 4.3) botScale = 1 + 0.13 * Math.sin(prog(t, 2.1, 2.2) * Math.PI);
+      }
+      if (c === 2 && ((t >= 4.4 && t < 7.0) || (t >= 13.05))) {
+        botHigh = true;
+        if (t >= 4.4 && t < 6.6) botScale = 1 + 0.13 * Math.sin(prog(t, 4.4, 2.2) * Math.PI);
+      }
+      if (c === 3 && ((t >= 7.2 && t < 12.2) || (t >= 13.85))) {
+        botHigh = true;
+        if (t >= 7.2 && t < 9.5) botScale = 1 + 0.13 * Math.sin(prog(t, 7.2, 2.3) * Math.PI);
+      }
+      if (c === 5 && ((t >= 9.6 && t < 12.2) || (t >= 13.85))) {
+        botHigh = true;
+        if (t >= 9.6 && t < 11.9) botScale = 1 + 0.13 * Math.sin(prog(t, 9.6, 2.3) * Math.PI);
+      }
+
+      let orangeDim = 1;
+      if (c === 1 || c === 4) {
+        if (t >= 12.25 && t < 13.0) {
+          wobbleX = Math.sin((t - 12.25) * 26) * 3.5 * (1 - prog(t, 12.25, 0.75));
+        }
+        if (t >= 12.5) {
+          orangeDim = 0.45;
+        }
+      }
+
+      const botAlpha = botHigh ? 1 : Math.min(focusDim, orangeDim);
+      if (botHigh) {
+        const ringCol = (c === 0 || c === 2) ? 'rgba(255, 202, 40, 0.55)' : 'rgba(255, 255, 255, 0.85)';
+        fillRing(sx + wobbleX, COMPARE_Y, 32 * botScale, 25, ringCol);
+      }
+      drawColorBall(sx + wobbleX, COMPARE_Y, 24, COMPARE_ROW[c], botAlpha, botScale);
+    }
+
+    // Golden Royal Lid lifting off Top 6-Slot Row at 0.45..1.45s
+    if (t < 1.5) {
+      const openP = easeInOutCubic(prog(t, 0.45, 0.95));
+      const liftY = -openP * 110;
+      const lidAlpha = 1 - prog(t, 1.05, 0.40);
+      ctx.save();
+      ctx.globalAlpha = lidAlpha;
+      fillRoundRect(92, SECRET_Y - 42 + liftY, 502, 84, 22, '#F3BE3A');
+      fillRoundRect(98, SECRET_Y - 36 + liftY, 490, 34, 16, '#FFD45E');
+      for (let c = 0; c < 6; c++) {
+        const sx = SLOT_X0 + c * SLOT_DX;
+        fillCircle(sx, SECRET_Y + liftY, 21, '#DDA222');
+        drawCrownIcon(sx, SECRET_Y + liftY, 10.5, '#FFF5D1', '#D92B6B');
+      }
+      ctx.restore();
+    }
+
+    const midY = (SECRET_Y + COMPARE_Y) * 0.5;
+    const blackEcho =
+      (t >= 6.35 && t < 6.95) || (t >= 13.10 && t < 13.85)
+        ? 1 + 0.16 * Math.sin(t * 14)
+        : 1;
+    const whiteEcho =
+      (t >= 11.55 && t < 12.15) || (t >= 13.90 && t < 14.75)
+        ? 1 + 0.16 * Math.sin(t * 14)
+        : 1;
+
+    renderFlyingPeg(t, 3.15, 0.55, SLOT_X0 + 0 * SLOT_DX, midY, 0, 'black', blackEcho);
+    renderFlyingPeg(t, 5.40, 0.55, SLOT_X0 + 2 * SLOT_DX, midY, 1, 'black', blackEcho);
+    renderFlyingPeg(t, 8.25, 0.55, SLOT_X0 + 3.5 * SLOT_DX, midY, 2, 'white', whiteEcho);
+    renderFlyingPeg(t, 10.60, 0.55, SLOT_X0 + 4.0 * SLOT_DX, midY, 3, 'white', whiteEcho);
+
+    const pose = getPrincessPose(t);
+    drawPrincess(1008, 504, 1.22, pose);
+  }
+
+  function resizeCanvas() {
+    const wrap = document.getElementById('stage-wrap');
+    const ww = wrap.clientWidth;
+    const wh = wrap.clientHeight;
+    const scale = Math.min(ww / LOGICAL_W, wh / LOGICAL_H);
+    const cssW = Math.floor(LOGICAL_W * scale);
+    const cssH = Math.floor(LOGICAL_H * scale);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.floor(LOGICAL_W * dpr);
+    canvas.height = Math.floor(LOGICAL_H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderScene(Math.min(timeline, DURATION));
+  }
+
+  let timeline = 0;
+  let playing = true;
+  let lastTs = 0;
+  let rafId = null;
+  let scrubbing = false;
+
+  const btnPlay = document.getElementById('btn-play');
+  const svgPause = document.getElementById('svg-pause');
+  const svgPlay = document.getElementById('svg-play');
+  const btnReplay = document.getElementById('btn-replay');
+  const btnSound = document.getElementById('btn-sound');
+  const svgSoundOff = document.getElementById('svg-sound-off');
+  const svgSoundOn = document.getElementById('svg-sound-on');
+  const scrubTrack = document.getElementById('scrub-track');
+  const scrubFill = document.getElementById('scrub-fill');
+  const scrubKnob = document.getElementById('scrub-knob');
+
+  function syncHud() {
+    const pct = clamp01(timeline / DURATION) * 100;
+    scrubFill.style.width = pct.toFixed(2) + '%';
+    scrubKnob.style.left = pct.toFixed(2) + '%';
+    svgPause.style.display = playing ? 'block' : 'none';
+    svgPlay.style.display = playing ? 'none' : 'block';
+  }
+
+  function checkAudioCues(prevT, currT) {
+    if (!soundEnabled) return;
+    for (let i = 0; i < CUES.length; i++) {
+      const c = CUES[i];
+      if (!firedCues.has(i) && currT >= c.t && prevT <= c.t + 0.25) {
+        firedCues.add(i);
+        c.fn();
+      }
+    }
+  }
+
+  function tick(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min((ts - lastTs) / 1000, 0.08);
+    lastTs = ts;
+
+    if (playing && !scrubbing) {
+      const prevT = timeline;
+      timeline += dt;
+      checkAudioCues(prevT, timeline);
+      if (timeline >= DURATION + LOOP_PAUSE) {
+        timeline = 0;
+        firedCues.clear();
+      }
+    }
+
+    renderScene(Math.min(timeline, DURATION));
+    syncHud();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function seekFromClientX(clientX) {
+    const rect = scrubTrack.getBoundingClientRect();
+    const ratio = clamp01((clientX - rect.left) / Math.max(1, rect.width));
+    timeline = ratio * DURATION;
+    firedCues.clear();
+    for (let i = 0; i < CUES.length; i++) {
+      if (CUES[i].t <= timeline) firedCues.add(i);
+    }
+    renderScene(timeline);
+    syncHud();
+  }
+
+  btnPlay.addEventListener('click', function () {
+    initAudio();
+    if (timeline >= DURATION) {
+      timeline = 0;
+      firedCues.clear();
+      playing = true;
+    } else {
+      playing = !playing;
+    }
+    syncHud();
+  });
+
+  btnReplay.addEventListener('click', function () {
+    initAudio();
+    timeline = 0;
+    firedCues.clear();
+    playing = true;
+    syncHud();
+  });
+
+  btnSound.addEventListener('click', function () {
+    initAudio();
+    soundEnabled = !soundEnabled;
+    btnSound.classList.toggle('muted', !soundEnabled);
+    svgSoundOff.style.display = soundEnabled ? 'none' : 'block';
+    svgSoundOn.style.display = soundEnabled ? 'block' : 'none';
+    if (soundEnabled) {
+      playTone(659.25, 0.14, 'sine', 0.09);
+    }
+  });
+
+  scrubTrack.addEventListener('pointerdown', function (e) {
+    initAudio();
+    scrubbing = true;
+    scrubTrack.setPointerCapture(e.pointerId);
+    seekFromClientX(e.clientX);
+  });
+
+  scrubTrack.addEventListener('pointermove', function (e) {
+    if (!scrubbing) return;
+    seekFromClientX(e.clientX);
+  });
+
+  function endScrub() {
+    scrubbing = false;
+  }
+  scrubTrack.addEventListener('pointerup', endScrub);
+  scrubTrack.addEventListener('pointercancel', endScrub);
+
+  canvas.addEventListener('pointerdown', function () {
+    initAudio();
+    if (timeline >= DURATION - 0.1) {
+      timeline = 0;
+      firedCues.clear();
+      playing = true;
+      syncHud();
+    }
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('load', function () {
+    resizeCanvas();
+    syncHud();
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(tick);
+  });
+})();
+</script>
+</body>
+</html>
