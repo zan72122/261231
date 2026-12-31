@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Picross A</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #D9EEF9;
+      touch-action: none;
+      user-select: none;
+      font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Quicksand", "Nunito", system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: pointer;
+    }
+    .hud-btn {
+      position: fixed;
+      top: 16px;
+      width: 52px;
+      height: 52px;
+      border: none;
+      border-radius: 26px;
+      background: #FFFDF8;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 0 rgba(110, 152, 184, 0.22);
+      transition: transform 0.14s ease, background 0.14s ease;
+      z-index: 10;
+    }
+    .hud-btn:active {
+      transform: translateY(2px) scale(0.95);
+    }
+    #btn-replay { right: 20px; }
+    #btn-sound { right: 84px; }
+    .hud-btn svg {
+      width: 28px;
+      height: 28px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="app-canvas"></canvas>
+
+  <button id="btn-sound" class="hud-btn" type="button" aria-label="sound">
+    <svg id="icon-sound-on" viewBox="0 0 32 32">
+      <path fill="#5C7394" d="M6 12h5l6-5a1.5 1.5 0 0 1 2.5 1.1v15.8A1.5 1.5 0 0 1 17 25l-6-5H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"/>
+      <path fill="#FF749C" d="M22.5 10.2a1.5 1.5 0 0 1 2.1.2 9.2 9.2 0 0 1 0 11.2 1.5 1.5 0 1 1-2.3-1.9 6.2 6.2 0 0 0 0-7.4 1.5 1.5 0 0 1 .2-2.1z"/>
+      <path fill="#FFB443" d="M26.2 7a1.5 1.5 0 0 1 2.1.2 14 14 0 0 1 0 17.6 1.5 1.5 0 1 1-2.3-1.9 11 11 0 0 0 0-13.8A1.5 1.5 0 0 1 26.2 7z"/>
+    </svg>
+    <svg id="icon-sound-off" viewBox="0 0 32 32" style="display:none">
+      <path fill="#9AAEC4" d="M6 12h5l6-5a1.5 1.5 0 0 1 2.5 1.1v15.8A1.5 1.5 0 0 1 17 25l-6-5H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"/>
+      <path fill="#F26B8A" d="M22.4 11.6a1.5 1.5 0 0 1 2.1 0l2.2 2.3 2.3-2.3a1.5 1.5 0 1 1 2.1 2.1L28.8 16l2.3 2.3a1.5 1.5 0 1 1-2.1 2.1l-2.3-2.3-2.2 2.3a1.5 1.5 0 1 1-2.1-2.1l2.2-2.3-2.2-2.3a1.5 1.5 0 0 1 0-2.1z"/>
+    </svg>
+  </button>
+
+  <button id="btn-replay" class="hud-btn" type="button" aria-label="replay">
+    <svg viewBox="0 0 32 32">
+      <path fill="#FF749C" d="M16 5a11 11 0 1 1-9.9 15.8 1.8 1.8 0 1 1 3.2-1.6A7.4 7.4 0 1 0 16 8.6h-1.8l2.1 2.1a1.6 1.6 0 1 1-2.3 2.3L9.1 8.1a1.7 1.7 0 0 1 0-2.4L14 .8a1.6 1.6 0 0 1 2.3 2.3L14.4 5H16z"/>
+    </svg>
+  </button>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const LOGICAL_W = 1194;
+      const LOGICAL_H = 834;
+      const DURATION = 18.0;       // Active partial-solve timeline (~18s)
+      const LOOP_HOLD = 2.2;       // Gentle hold on unfinished state before loop
+
+      const canvas = document.getElementById('app-canvas');
+      const ctx = canvas.getContext('2d');
+
+      let viewScale = 1;
+      let viewOffsetX = 0;
+      let viewOffsetY = 0;
+      let viewCssW = LOGICAL_W;
+      let viewCssH = LOGICAL_H;
+
+      // 5x5 "Little House" puzzle (uniquely line-solvable; animation stops partway!)
+      // Solution:
+      // R0: . . # . .  -> [1]
+      // R1: . # # # .  -> [3]
+      // R2: # # # # #  -> [5]
+      // R3: # . # # #  -> [1, 3]
+      // R4: # # # # #  -> [5]
+      // Cols: [3], [2, 1], [5], [4], [3]
+      const ROW_CLUES = [[1], [3], [5], [1, 3], [5]];
+      const COL_CLUES = [[3], [2, 1], [5], [4], [3]];
+      const GRID_N = 5;
+
+      const BOARD = {
+        cardX: 392,
+        cardY: 74,
+        cardW: 604,
+        cardH: 644,
+        gridX: 554,
+        gridY: 242,
+        cell: 76,
+        gap: 9
+      };
+      const PALETTE_DOCK = {
+        x: 1028,
+        y: 318,
+        w: 94,
+        h: 204,
+        paintBtnY: 368,
+        crossBtnY: 472
+      };
+      const PROGRESS_BAR = {
+        x: 392,
+        y: 762,
+        w: 604,
+        h: 14
+      };
+
+      function cellCenter(r, c) {
+        const pitch = BOARD.cell + BOARD.gap;
+        return {
+          x: BOARD.gridX + c * pitch + BOARD.cell * 0.5,
+          y: BOARD.gridY + r * pitch + BOARD.cell * 0.5
+        };
+      }
+
+      function rowCluePos(r, idx, total) {
+        const pitch = BOARD.cell + BOARD.gap;
+        const cy = BOARD.gridY + r * pitch + BOARD.cell * 0.5;
+        const rightEdge = BOARD.gridX - 24;
+        const spacing = 44;
+        const cx = rightEdge - (total - 1 - idx) * spacing - 16;
+        return { x: cx, y: cy };
+      }
+
+      function colCluePos(c, idx, total) {
+        const pitch = BOARD.cell + BOARD.gap;
+        const cx = BOARD.gridX + c * pitch + BOARD.cell * 0.5;
+        const bottomEdge = BOARD.gridY - 22;
+        const spacing = 44;
+        const cy = bottomEdge - (total - 1 - idx) * spacing - 16;
+        return { x: cx, y: cy };
+      }
+
+      // Choreography events (stops at 12/18 painted cells, leaving puzzle clearly unfinished!)
+      const CELL_ACTIONS = [
+        // Move 1 (1.3s - 4.7s): Row 2 clue [5] -> paint (2,0)..(2,4)
+        { r: 2, c: 0, type: 'paint', t: 2.15, note: 523.25 },
+        { r: 2, c: 1, type: 'paint', t: 2.60, note: 587.33 },
+        { r: 2, c: 2, type: 'paint', t: 3.05, note: 659.25 },
+        { r: 2, c: 3, type: 'paint', t: 3.50, note: 698.46 },
+        { r: 2, c: 4, type: 'paint', t: 3.95, note: 783.99 },
+
+        // Move 2a (5.2s - 8.3s): Col 2 clue [5] -> paint (0,2)..(4,2)
+        { r: 0, c: 2, type: 'paint', t: 6.05, note: 523.25 },
+        { r: 1, c: 2, type: 'paint', t: 6.50, note: 587.33 },
+        { r: 2, c: 2, type: 'rebounce', t: 6.95, note: 659.25 },
+        { r: 3, c: 2, type: 'paint', t: 7.40, note: 698.46 },
+        { r: 4, c: 2, type: 'paint', t: 7.85, note: 783.99 },
+
+        // Move 2b (8.5s - 11.2s): Switch to X tool at 8.95s, mark Row 0 clue [1] blanks with X
+        { r: 0, c: 0, type: 'cross', t: 9.55, note: 440.00 },
+        { r: 0, c: 1, type: 'cross', t: 9.90, note: 440.00 },
+        { r: 0, c: 3, type: 'cross', t: 10.30, note: 440.00 },
+        { r: 0, c: 4, type: 'cross', t: 10.65, note: 440.00 },
+
+        // Move 3 (11.5s - 15.6s): Switch back to Paint tool, Row 3 clue [1, 3]
+        { r: 3, c: 0, type: 'paint', t: 12.75, note: 587.33 },
+        { r: 3, c: 1, type: 'cross', t: 13.45, note: 440.00 },
+        { r: 3, c: 2, type: 'rebounce', t: 14.15, note: 659.25 },
+        { r: 3, c: 3, type: 'paint', t: 14.60, note: 783.99 },
+        { r: 3, c: 4, type: 'paint', t: 15.05, note: 880.00 }
+      ];
+
+      const SOUND_CUES = [
+        ...CELL_ACTIONS.map(a => ({ t: a.t, freq: a.note, kind: a.type })),
+        { t: 1.45, freq: 659.25, kind: 'clue' },
+        { t: 5.35, freq: 659.25, kind: 'clue' },
+        { t: 8.95, freq: 523.25, kind: 'tool' },
+        { t: 11.85, freq: 659.25, kind: 'tool' },
+        { t: 12.25, freq: 698.46, kind: 'clue' },
+        { t: 13.85, freq: 783.99, kind: 'clue' },
+        { t: 16.10, freq: 783.99, kind: 'tease' }
+      ];
+
+      let audioCtx = null;
+      let soundEnabled = true;
+      let firedCues = new Set();
+
+      function ensureAudio() {
+        if (!soundEnabled) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!audioCtx) audioCtx = new AC();
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playChime(freq, kind) {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = kind === 'cross' ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        if (kind === 'paint' || kind === 'rebounce') {
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.015, now + 0.08);
+        }
+        const peak = kind === 'cross' ? 0.055 : (kind === 'clue' || kind === 'tease' ? 0.05 : 0.09);
+        const dur = kind === 'cross' ? 0.14 : 0.34;
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      }
+
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function easeInOutCubic(t) {
+        t = clamp(t, 0, 1);
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      }
+      function easeOutBack(t) {
+        t = clamp(t, 0, 1);
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      }
+
+      // Flat shape helpers (STRICTLY ZERO stroke() calls!)
+      function fillRoundRect(x, y, w, h, r, color) {
+        if (w <= 0 || h <= 0) return;
+        const rr = Math.min(r, w * 0.5, h * 0.5);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rr);
+        ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr);
+        ctx.arcTo(x, y, x + w, y, rr);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function fillCircle(cx, cy, r, color) {
+        if (r <= 0) return;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function fillEllipse(cx, cy, rx, ry, rot, color) {
+        if (rx <= 0 || ry <= 0) return;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function fillCapsuleSegment(x1, y1, x2, y2, thickness, color) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.translate(x1, y1);
+        ctx.rotate(ang);
+        fillRoundRect(-thickness * 0.5, -thickness * 0.5, len + thickness, thickness, thickness * 0.5, color);
+        ctx.restore();
+      }
+
+      function fillFlatStar(cx, cy, outerR, innerR, points, rot, color) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (let i = 0; i < points * 2; i++) {
+          const r = i % 2 === 0 ? outerR : innerR;
+          const a = rot + (i * Math.PI) / points;
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Draw flat-color Princess (big head, dot eyes, pink dress, ZERO outlines!)
+      function drawPrincess(t) {
+        let bounce = Math.sin(t * 2.6) * 3.5;
+        let headTilt = Math.sin(t * 1.4) * 0.035;
+        let rightArmAngle = -0.22;
+        let leftArmAngle = 0.28;
+        let happyJump = 0;
+        let lookX = 3.5;
+        let lookY = 0;
+
+        if ((t >= 4.0 && t <= 4.9) || (t >= 7.9 && t <= 8.7) || (t >= 15.1 && t <= 16.0)) {
+          const local = (t >= 15.1) ? (t - 15.1) / 0.9 : (t >= 7.9 ? (t - 7.9) / 0.8 : (t - 4.0) / 0.9);
+          happyJump = Math.sin(clamp(local, 0, 1) * Math.PI) * 14;
+          rightArmAngle = -0.82;
+          leftArmAngle = 0.78;
+          headTilt = 0.07;
+        } else if (t >= 1.2 && t < 4.0) {
+          rightArmAngle = -0.45;
+          lookY = 1;
+        } else if (t >= 5.1 && t < 7.9) {
+          rightArmAngle = -0.68;
+          lookY = -2.5;
+        } else if (t >= 16.0) {
+          headTilt = -0.08 + Math.sin((t - 16.0) * 4.0) * 0.03;
+          rightArmAngle = -0.58 + Math.sin((t - 16.0) * 4.0) * 0.08;
+          lookX = 4.5;
+          lookY = -1.5;
+        }
+
+        const baseX = 204;
+        const baseY = 588 - happyJump + bounce * 0.4;
+
+        ctx.save();
+        ctx.translate(baseX, baseY);
+
+        // Soft ground shadow oval
+        fillEllipse(0, 88 + happyJump * 0.6, 86 - happyJump * 0.7, 20, 0, 'rgba(98, 154, 82, 0.25)');
+
+        // Legs & Crimson Mary-Jane shoes (#BD214B)
+        fillRoundRect(-29, 36, 17, 44, 8.5, '#FFE1CE');
+        fillRoundRect(12, 36, 17, 44, 8.5, '#FFE1CE');
+        fillEllipse(-21, 80, 18, 10, -0.05, '#BD214B');
+        fillEllipse(21, 80, 18, 10, 0.05, '#BD214B');
+        fillCircle(-17, 77, 4, '#FF94B4');
+        fillCircle(17, 77, 4, '#FF94B4');
+
+        // Pink Dress Skirt (flat bell silhouette, zero outlines!)
+        ctx.fillStyle = '#FF6B97';
+        ctx.beginPath();
+        ctx.moveTo(-34, -46);
+        ctx.quadraticCurveTo(-78, 18, -74, 46);
+        ctx.quadraticCurveTo(0, 62, 74, 46);
+        ctx.quadraticCurveTo(78, 18, 34, -46);
+        ctx.closePath();
+        ctx.fill();
+
+        for (let i = -2; i <= 2; i++) {
+          fillCircle(i * 27, 43 + Math.abs(i) * -1.5, 14, '#FF8FB3');
+        }
+        fillRoundRect(-33, -72, 66, 42, 18, '#FF6B97');
+        fillRoundRect(-34, -36, 68, 12, 6, '#FFD7E4');
+        fillCircle(0, -30, 8, '#FF4D80');
+
+        // Left Arm emerging cleanly from sleeve
+        ctx.save();
+        ctx.translate(-42, -55);
+        ctx.rotate(leftArmAngle);
+        fillCapsuleSegment(0, 0, -24, 34, 15, '#FFE1CE');
+        fillCircle(-25, 36, 9.5, '#FFE1CE');
+        ctx.restore();
+
+        // Right Arm gesturing toward the puzzle board
+        ctx.save();
+        ctx.translate(42, -55);
+        ctx.rotate(rightArmAngle);
+        fillCapsuleSegment(0, 0, 34, 20, 15, '#FFE1CE');
+        fillCircle(36, 21, 9.5, '#FFE1CE');
+        ctx.restore();
+
+        // Puff sleeves (pink #FF8FB3)
+        fillCircle(-38, -58, 19, '#FF8FB3');
+        fillCircle(38, -58, 19, '#FF8FB3');
+
+        // Neck & Double-scalloped flat white collar (#FFF8DF)
+        fillEllipse(-14, -69, 18, 12, 0.18, '#FFF8DF');
+        fillEllipse(14, -69, 18, 12, -0.18, '#FFF8DF');
+        fillRoundRect(-11, -86, 22, 18, 8, '#FFE1CE');
+
+        // Big Chibi Head (~2.2-head proportion, clean chin with zero under-chin hair bleed!)
+        ctx.save();
+        ctx.translate(0, -140 + bounce * 0.35);
+        ctx.rotate(headTilt);
+
+        // Back chestnut-auburn bob hair (#A34B31) sitting strictly behind upper head & side bob tufts
+        fillEllipse(0, -8, 79, 62, 0, '#A34B31');
+        fillEllipse(-60, 18, 22, 30, 0.18, '#A34B31');
+        fillEllipse(60, 18, 22, 30, -0.18, '#A34B31');
+
+        // Golden 3-peak crown (#FFCE34) + crimson jewel (#BD214B)
+        ctx.fillStyle = '#FFCE34';
+        ctx.beginPath();
+        ctx.moveTo(-34, -64);
+        ctx.lineTo(-38, -95);
+        ctx.lineTo(-16, -78);
+        ctx.lineTo(0, -105);
+        ctx.lineTo(16, -78);
+        ctx.lineTo(38, -95);
+        ctx.lineTo(34, -64);
+        ctx.closePath();
+        ctx.fill();
+        fillCircle(-38, -96, 5, '#FFCE34');
+        fillCircle(0, -107, 6, '#FFCE34');
+        fillCircle(38, -96, 5, '#FFCE34');
+        fillCircle(0, -79, 6.5, '#BD214B');
+
+        // Face & Ears (flat warm peach #FFE1CE)
+        fillCircle(-63, 10, 10.5, '#FFE1CE');
+        fillCircle(63, 10, 10.5, '#FFE1CE');
+        fillEllipse(0, 8, 65, 58, 0, '#FFE1CE');
+
+        // Front bangs & side bob locks (#B75730)
+        ctx.fillStyle = '#B75730';
+        ctx.beginPath();
+        ctx.moveTo(-66, -8);
+        ctx.quadraticCurveTo(-57, -67, 0, -67);
+        ctx.quadraticCurveTo(57, -67, 66, -8);
+        ctx.quadraticCurveTo(42, -26, 18, -16);
+        ctx.quadraticCurveTo(0, -33, -18, -16);
+        ctx.quadraticCurveTo(-42, -26, -66, -8);
+        ctx.closePath();
+        ctx.fill();
+        fillEllipse(-58, 17, 13, 25, 0.08, '#B75730');
+        fillEllipse(58, 17, 13, 25, -0.08, '#B75730');
+
+        // Rosy oval cheeks
+        fillEllipse(-36, 22, 11.5, 7.2, 0, '#FFA7C0');
+        fillEllipse(36, 22, 11.5, 7.2, 0, '#FFA7C0');
+
+        // Dot eyes (pure solid flat circles, blinking naturally)
+        const blinkPhase = (t % 4.3);
+        const isBlinking = blinkPhase > 4.12 && blinkPhase < 4.26;
+        if (isBlinking) {
+          fillRoundRect(-28 + lookX, 8 + lookY, 12, 3.8, 1.9, '#2E2228');
+          fillRoundRect(16 + lookX, 8 + lookY, 12, 3.8, 1.9, '#2E2228');
+        } else {
+          fillCircle(-22 + lookX, 9 + lookY, 6.2, '#2E2228');
+          fillCircle(22 + lookX, 9 + lookY, 6.2, '#2E2228');
+        }
+
+        // Tiny flat smile (pure filled half-oval, ZERO stroke!)
+        ctx.fillStyle = '#E05374';
+        ctx.beginPath();
+        ctx.arc(lookX * 0.5, 24 + lookY * 0.4, 7.2, 0, Math.PI, false);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+        ctx.restore();
+      }
+
+      function getCursorState(t) {
+        const home = { x: 295, y: 495, visible: false, press: 0 };
+        const waypoints = [
+          // Move 1: Row 2 clue '5', then sweep (2,0) -> (2,4)
+          { t0: 0.9, t1: 1.45, from: home, to: rowCluePos(2, 0, 1) },
+          { t0: 1.45, t1: 1.85, from: rowCluePos(2, 0, 1), to: rowCluePos(2, 0, 1), pulse: true },
+          { t0: 1.85, t1: 2.15, from: rowCluePos(2, 0, 1), to: cellCenter(2, 0) },
+          { t0: 2.15, t1: 4.05, from: cellCenter(2, 0), to: cellCenter(2, 4), press: true },
+          { t0: 4.05, t1: 4.75, from: cellCenter(2, 4), to: { x: cellCenter(2, 4).x + 28, y: cellCenter(2, 4).y - 16 } },
+
+          // Move 2a: Col 2 clue '5', then sweep (0,2) -> (4,2)
+          { t0: 4.75, t1: 5.35, from: { x: cellCenter(2, 4).x + 28, y: cellCenter(2, 4).y - 16 }, to: colCluePos(2, 0, 1) },
+          { t0: 5.35, t1: 5.75, from: colCluePos(2, 0, 1), to: colCluePos(2, 0, 1), pulse: true },
+          { t0: 5.75, t1: 6.05, from: colCluePos(2, 0, 1), to: cellCenter(0, 2) },
+          { t0: 6.05, t1: 7.95, from: cellCenter(0, 2), to: cellCenter(4, 2), press: true },
+
+          // Move 2b: tap X tool button, mark X on Row 0 blanks
+          { t0: 7.95, t1: 8.85, from: cellCenter(4, 2), to: { x: PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5, y: PALETTE_DOCK.crossBtnY } },
+          { t0: 8.85, t1: 9.15, from: { x: PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5, y: PALETTE_DOCK.crossBtnY }, to: { x: PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5, y: PALETTE_DOCK.crossBtnY }, pulse: true },
+          { t0: 9.15, t1: 9.55, from: { x: PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5, y: PALETTE_DOCK.crossBtnY }, to: cellCenter(0, 0) },
+          { t0: 9.55, t1: 9.90, from: cellCenter(0, 0), to: cellCenter(0, 1), press: true },
+          { t0: 9.90, t1: 10.30, from: cellCenter(0, 1), to: cellCenter(0, 3) },
+          { t0: 10.30, t1: 10.75, from: cellCenter(0, 3), to: cellCenter(0, 4), press: true },
+
+          // Move 3: tap Paint tool button, Row 3 clues [1, 3]
+          { t0: 10.75, t1: 11.75, from: cellCenter(0, 4), to: { x: PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5, y: PALETTE_DOCK.paintBtnY } },
+          { t0: 11.75, t1: 12.00, from: { x: PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5, y: PALETTE_DOCK.paintBtnY }, to: { x: PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5, y: PALETTE_DOCK.paintBtnY }, pulse: true },
+          { t0: 12.00, t1: 12.35, from: { x: PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5, y: PALETTE_DOCK.paintBtnY }, to: rowCluePos(3, 0, 2) },
+          { t0: 12.35, t1: 12.75, from: rowCluePos(3, 0, 2), to: cellCenter(3, 0) },
+          { t0: 12.75, t1: 13.05, from: cellCenter(3, 0), to: cellCenter(3, 0), press: true },
+          { t0: 13.05, t1: 13.45, from: cellCenter(3, 0), to: cellCenter(3, 1) },
+          { t0: 13.45, t1: 13.70, from: cellCenter(3, 1), to: rowCluePos(3, 1, 2) },
+          { t0: 13.70, t1: 14.15, from: rowCluePos(3, 1, 2), to: cellCenter(3, 2) },
+          { t0: 14.15, t1: 15.15, from: cellCenter(3, 2), to: cellCenter(3, 4), press: true },
+
+          // Finale Tease (15.15 - 18.0s): Hover near Col 3 clue '4' without solving it!
+          { t0: 15.15, t1: 16.05, from: cellCenter(3, 4), to: colCluePos(3, 0, 1) },
+          { t0: 16.05, t1: 18.5, from: colCluePos(3, 0, 1), to: colCluePos(3, 0, 1), hoverWave: true }
+        ];
+
+        for (const seg of waypoints) {
+          if (t >= seg.t0 && t <= seg.t1) {
+            const p = easeInOutCubic((t - seg.t0) / Math.max(0.001, seg.t1 - seg.t0));
+            let x = lerp(seg.from.x, seg.to.x, p);
+            let y = lerp(seg.from.y, seg.to.y, p);
+            if (seg.hoverWave) {
+              x += Math.sin((t - seg.t0) * 3.5) * 6;
+              y += Math.cos((t - seg.t0) * 3.5) * 5 + 18;
+            }
+            return {
+              x,
+              y,
+              visible: true,
+              press: seg.press ? 1 : (seg.pulse ? Math.sin(p * Math.PI) : 0)
+            };
+          }
+        }
+        return home;
+      }
+
+      // Crisp bright chibi pointing hand cursor (zero outlines, zero muddy shadow!)
+      function drawCursor(cur) {
+        if (!cur.visible) return;
+        const scale = 1 - cur.press * 0.08;
+        ctx.save();
+        ctx.translate(cur.x + 14, cur.y + 18);
+        ctx.scale(scale, scale);
+
+        if (cur.press > 0.2) {
+          fillCircle(-14, -18, 15 + cur.press * 4, 'rgba(255, 220, 92, 0.42)');
+        }
+
+        ctx.rotate(-0.42);
+        // Subtle crisp offset shadow directly under mitten
+        fillCircle(2, 4, 15, 'rgba(34, 52, 84, 0.14)');
+        fillRoundRect(-7, -28, 14, 28, 7, '#FFFDF9');
+        fillCircle(2, 0, 15.5, '#FFFDF9');
+        fillEllipse(-12.5, -2, 8, 5.5, -0.5, '#FFFDF9');
+        fillRoundRect(-11.5, 11.5, 27, 11.5, 5.7, '#FF749C');
+        fillCircle(2, 17.2, 3.3, '#FFCE34');
+
+        ctx.restore();
+      }
+
+      function drawFlatCross(cx, cy, radius, thickness, color) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.PI * 0.25);
+        fillRoundRect(-radius, -thickness * 0.5, radius * 2, thickness, thickness * 0.5, color);
+        ctx.rotate(Math.PI * 0.5);
+        fillRoundRect(-radius, -thickness * 0.5, radius * 2, thickness, thickness * 0.5, color);
+        ctx.restore();
+      }
+
+      function renderScene(t) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Edge-to-edge sky & seamless full-bleed meadow hills across any viewport aspect ratio!
+        fillRoundRect(0, 0, viewCssW, viewCssH, 0, '#D9EEF9');
+        const groundBaseY = viewOffsetY + 818 * viewScale;
+        fillEllipse(viewCssW * 0.24, groundBaseY, viewCssW * 0.45, 175 * viewScale, 0, '#96D972');
+        fillEllipse(viewCssW * 0.76, groundBaseY + 12 * viewScale, viewCssW * 0.52, 175 * viewScale, 0, '#82CC57');
+
+        // Enter logical 1194x834 coordinate stage
+        ctx.setTransform(
+          dpr * viewScale,
+          0,
+          0,
+          dpr * viewScale,
+          dpr * viewOffsetX,
+          dpr * viewOffsetY
+        );
+
+        // Fluffy flat clouds
+        fillCircle(140, 128, 42, '#EFF8FD');
+        fillCircle(186, 122, 52, '#EFF8FD');
+        fillCircle(236, 132, 38, '#EFF8FD');
+
+        fillCircle(1020, 118, 36, '#EFF8FD');
+        fillCircle(1062, 112, 46, '#EFF8FD');
+        fillCircle(1104, 124, 32, '#EFF8FD');
+
+        // Little flat flowers on the lawn
+        const flowers = [
+          { x: 84, y: 710, c: '#FFF8DF' },
+          { x: 325, y: 735, c: '#FFB7CE' },
+          { x: 1110, y: 725, c: '#FFF8DF' }
+        ];
+        for (const f of flowers) {
+          for (let k = 0; k < 5; k++) {
+            const a = (k * Math.PI * 2) / 5;
+            fillCircle(f.x + Math.cos(a) * 7, f.y + Math.sin(a) * 7, 5.5, f.c);
+          }
+          fillCircle(f.x, f.y, 4.5, '#FFCE34');
+        }
+
+        // Main Puzzle Board Card
+        fillRoundRect(BOARD.cardX, BOARD.cardY + 10, BOARD.cardW, BOARD.cardH, 38, 'rgba(92, 132, 168, 0.18)');
+        fillRoundRect(BOARD.cardX, BOARD.cardY, BOARD.cardW, BOARD.cardH, 38, '#FFFDF7');
+
+        const pitch = BOARD.cell + BOARD.gap;
+        const gridSpan = GRID_N * BOARD.cell + (GRID_N - 1) * BOARD.gap;
+
+        if (t >= 1.2 && t <= 4.5) {
+          const alpha = t < 1.5 ? (t - 1.2) / 0.3 : (t > 4.2 ? (4.5 - t) / 0.3 : 1);
+          fillRoundRect(
+            BOARD.cardX + 24,
+            BOARD.gridY + 2 * pitch - 6,
+            BOARD.cardW - 48,
+            BOARD.cell + 12,
+            22,
+            `rgba(255, 214, 102, ${0.32 * clamp(alpha, 0, 1)})`
+          );
+        }
+        if (t >= 5.1 && t <= 8.3) {
+          const alpha = t < 5.4 ? (t - 5.1) / 0.3 : (t > 8.0 ? (8.3 - t) / 0.3 : 1);
+          fillRoundRect(
+            BOARD.gridX + 2 * pitch - 6,
+            BOARD.cardY + 24,
+            BOARD.cell + 12,
+            BOARD.cardH - 48,
+            22,
+            `rgba(255, 214, 102, ${0.32 * clamp(alpha, 0, 1)})`
+          );
+        }
+        if (t >= 8.5 && t <= 11.0) {
+          const alpha = t < 8.8 ? (t - 8.5) / 0.3 : (t > 10.7 ? (11.0 - t) / 0.3 : 1);
+          fillRoundRect(
+            BOARD.cardX + 24,
+            BOARD.gridY + 0 * pitch - 6,
+            BOARD.cardW - 48,
+            BOARD.cell + 12,
+            22,
+            `rgba(164, 214, 255, ${0.30 * clamp(alpha, 0, 1)})`
+          );
+        }
+        if (t >= 12.0 && t <= 15.5) {
+          const alpha = t < 12.3 ? (t - 12.0) / 0.3 : (t > 15.2 ? (15.5 - t) / 0.3 : 1);
+          fillRoundRect(
+            BOARD.cardX + 24,
+            BOARD.gridY + 3 * pitch - 6,
+            BOARD.cardW - 48,
+            BOARD.cell + 12,
+            22,
+            `rgba(255, 214, 102, ${0.32 * clamp(alpha, 0, 1)})`
+          );
+        }
+        if (t >= 15.8) {
+          const pulse = 0.20 + 0.12 * Math.sin((t - 15.8) * 4.2);
+          fillRoundRect(
+            BOARD.gridX + 3 * pitch - 6,
+            BOARD.cardY + 24,
+            BOARD.cell + 12,
+            BOARD.cardH - 48,
+            22,
+            `rgba(255, 148, 180, ${pulse})`
+          );
+        }
+
+        // Grid backing tray
+        fillRoundRect(BOARD.gridX - 12, BOARD.gridY - 12, gridSpan + 24, gridSpan + 24, 24, '#E7EFF8');
+
+        const cellMap = Array.from({ length: GRID_N }, () =>
+          Array.from({ length: GRID_N }, () => ({ state: 'empty', animT: 0, rebounceT: -1 }))
+        );
+        for (const act of CELL_ACTIONS) {
+          if (t >= act.t) {
+            const cell = cellMap[act.r][act.c];
+            if (act.type === 'paint') {
+              cell.state = 'paint';
+              cell.animT = t - act.t;
+            } else if (act.type === 'cross') {
+              cell.state = 'cross';
+              cell.animT = t - act.t;
+            } else if (act.type === 'rebounce') {
+              cell.rebounceT = t - act.t;
+            }
+          }
+        }
+
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            const x = BOARD.gridX + c * pitch;
+            const y = BOARD.gridY + r * pitch;
+            fillRoundRect(x, y, BOARD.cell, BOARD.cell, 16, '#FFFFFF');
+
+            const cell = cellMap[r][c];
+            if (cell.state === 'paint') {
+              let pop = easeOutBack(clamp(cell.animT / 0.26, 0, 1));
+              if (cell.rebounceT >= 0 && cell.rebounceT < 0.32) {
+                pop *= 1 + 0.12 * Math.sin((cell.rebounceT / 0.32) * Math.PI);
+              }
+              const sz = BOARD.cell * pop;
+              const ox = x + (BOARD.cell - sz) * 0.5;
+              const oy = y + (BOARD.cell - sz) * 0.5;
+              fillRoundRect(ox, oy, sz, sz, 16 * Math.min(1.1, pop), '#4E679B');
+              if (pop > 0.5) {
+                fillRoundRect(ox + sz * 0.16, oy + sz * 0.13, sz * 0.68, sz * 0.14, 6, 'rgba(255, 255, 255, 0.20)');
+              }
+            } else if (cell.state === 'cross') {
+              const pop = easeOutBack(clamp(cell.animT / 0.22, 0, 1));
+              drawFlatCross(x + BOARD.cell * 0.5, y + BOARD.cell * 0.5, 16 * pop, 7 * pop, '#B5C5DA');
+            }
+          }
+        }
+
+        // Row Clues (only numbers!)
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let r = 0; r < GRID_N; r++) {
+          const clues = ROW_CLUES[r];
+          const rowSatisfied =
+            (r === 2 && t >= 4.05) ||
+            (r === 0 && t >= 10.65) ||
+            (r === 3 && t >= 15.15);
+
+          for (let i = 0; i < clues.length; i++) {
+            const pos = rowCluePos(r, i, clues.length);
+            let active = false;
+            if (r === 2 && t >= 1.35 && t <= 4.15) active = true;
+            if (r === 0 && t >= 8.55 && t <= 10.75) active = true;
+            if (r === 3 && i === 0 && t >= 12.1 && t <= 13.55) active = true;
+            if (r === 3 && i === 1 && t >= 13.65 && t <= 15.25) active = true;
+
+            const scale = active ? 1.18 : 1.0;
+            ctx.save();
+            ctx.translate(pos.x, pos.y);
+            ctx.scale(scale, scale);
+            if (active) {
+              fillCircle(0, 0, 22, '#FFCE34');
+            } else if (rowSatisfied) {
+              fillCircle(0, 0, 19, '#EDF3FA');
+            }
+            ctx.fillStyle = active ? '#4A3520' : (rowSatisfied ? '#AEBFD4' : '#465B7A');
+            ctx.font = '800 32px "Rounded Mplus 1c", "Quicksand", "Nunito", system-ui, sans-serif';
+            ctx.fillText(String(clues[i]), 0, 2);
+            ctx.restore();
+          }
+        }
+
+        // Column Clues (only numbers!)
+        for (let c = 0; c < GRID_N; c++) {
+          const clues = COL_CLUES[c];
+          const colSatisfied = (c === 2 && t >= 7.95);
+          for (let i = 0; i < clues.length; i++) {
+            const pos = colCluePos(c, i, clues.length);
+            let active = false;
+            if (c === 2 && t >= 5.2 && t <= 8.05) active = true;
+            if (c === 3 && t >= 15.85) active = true;
+
+            const scale = active ? (c === 3 ? 1.12 + 0.07 * Math.sin((t - 15.85) * 5) : 1.18) : 1.0;
+            ctx.save();
+            ctx.translate(pos.x, pos.y);
+            ctx.scale(scale, scale);
+            if (active) {
+              fillCircle(0, 0, 22, c === 3 ? '#FF8FB3' : '#FFCE34');
+            } else if (colSatisfied) {
+              fillCircle(0, 0, 19, '#EDF3FA');
+            }
+            ctx.fillStyle = active ? (c === 3 ? '#FFFFFF' : '#4A3520') : (colSatisfied ? '#AEBFD4' : '#465B7A');
+            ctx.font = '800 32px "Rounded Mplus 1c", "Quicksand", "Nunito", system-ui, sans-serif';
+            ctx.fillText(String(clues[i]), 0, 2);
+            ctx.restore();
+          }
+        }
+
+        // Right-side Puzzle Tool Toggle Dock
+        const isCrossMode = (t >= 8.95 && t < 11.85) || (t >= 13.25 && t < 13.75);
+        fillRoundRect(PALETTE_DOCK.x, PALETTE_DOCK.y + 8, PALETTE_DOCK.w, PALETTE_DOCK.h, 47, 'rgba(92, 132, 168, 0.16)');
+        fillRoundRect(PALETTE_DOCK.x, PALETTE_DOCK.y, PALETTE_DOCK.w, PALETTE_DOCK.h, 47, '#FFFDF7');
+
+        const dockCx = PALETTE_DOCK.x + PALETTE_DOCK.w * 0.5;
+        fillCircle(dockCx, PALETTE_DOCK.paintBtnY, isCrossMode ? 31 : 36, isCrossMode ? '#EEF3FA' : '#FFCE34');
+        fillRoundRect(
+          dockCx - (isCrossMode ? 14 : 16),
+          PALETTE_DOCK.paintBtnY - (isCrossMode ? 14 : 16),
+          isCrossMode ? 28 : 32,
+          isCrossMode ? 28 : 32,
+          8,
+          isCrossMode ? '#8DA2BF' : '#4E679B'
+        );
+
+        fillCircle(dockCx, PALETTE_DOCK.crossBtnY, isCrossMode ? 36 : 31, isCrossMode ? '#FFCE34' : '#EEF3FA');
+        drawFlatCross(dockCx, PALETTE_DOCK.crossBtnY, isCrossMode ? 14 : 12, 6, isCrossMode ? '#5B6E8C' : '#9EB0C9');
+
+        const bursts = [
+          { t0: 4.0, x: BOARD.gridX + gridSpan + 14, y: cellCenter(2, 4).y },
+          { t0: 7.9, x: cellCenter(4, 2).x, y: BOARD.gridY + gridSpan + 14 },
+          { t0: 15.1, x: BOARD.gridX + gridSpan + 14, y: cellCenter(3, 4).y }
+        ];
+        for (const b of bursts) {
+          if (t >= b.t0 && t <= b.t0 + 0.85) {
+            const p = (t - b.t0) / 0.85;
+            for (let k = 0; k < 4; k++) {
+              const ang = -0.9 + k * 0.65;
+              const dist = 16 + easeInOutCubic(p) * 38;
+              const r = (1 - p) * 10;
+              if (r > 0.6) {
+                fillFlatStar(
+                  b.x + Math.cos(ang) * dist,
+                  b.y + Math.sin(ang) * dist,
+                  r,
+                  r * 0.45,
+                  4,
+                  p * 1.5,
+                  k % 2 === 0 ? '#FFCE34' : '#FF749C'
+                );
+              }
+            }
+          }
+        }
+
+        drawPrincess(t);
+        drawCursor(getCursorState(t));
+
+        // Interactive bottom timeline pill (zero text!)
+        fillRoundRect(PROGRESS_BAR.x, PROGRESS_BAR.y, PROGRESS_BAR.w, PROGRESS_BAR.h, 7, 'rgba(255, 253, 247, 0.72)');
+        const prog = clamp(t / DURATION, 0, 1);
+        fillRoundRect(PROGRESS_BAR.x, PROGRESS_BAR.y, Math.max(14, PROGRESS_BAR.w * prog), PROGRESS_BAR.h, 7, '#FF749C');
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewCssW = window.innerWidth;
+        viewCssH = window.innerHeight;
+        viewScale = Math.min(viewCssW / LOGICAL_W, viewCssH / LOGICAL_H);
+        viewOffsetX = (viewCssW - LOGICAL_W * viewScale) * 0.5;
+        viewOffsetY = (viewCssH - LOGICAL_H * viewScale) * 0.5;
+        canvas.width = Math.round(viewCssW * dpr);
+        canvas.height = Math.round(viewCssH * dpr);
+        renderScene(Math.min(elapsed, DURATION));
+      }
+
+      let elapsed = 0;
+      let lastTs = 0;
+      let rafId = 0;
+      let isScrubbing = false;
+
+      function restartAnimation() {
+        elapsed = 0;
+        firedCues.clear();
+        lastTs = performance.now();
+        renderScene(0);
+      }
+
+      function tick(ts) {
+        if (!lastTs) lastTs = ts;
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+
+        if (!isScrubbing) {
+          elapsed += dt;
+          if (elapsed >= DURATION + LOOP_HOLD) {
+            elapsed = 0;
+            firedCues.clear();
+          }
+          for (let i = 0; i < SOUND_CUES.length; i++) {
+            const cue = SOUND_CUES[i];
+            if (elapsed >= cue.t && elapsed - cue.t < 0.18 && !firedCues.has(i)) {
+              firedCues.add(i);
+              playChime(cue.freq, cue.kind);
+            }
+          }
+        }
+
+        renderScene(Math.min(elapsed, DURATION));
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function clientToLogical(clientX, clientY) {
+        return {
+          x: (clientX - viewOffsetX) / Math.max(0.001, viewScale),
+          y: (clientY - viewOffsetY) / Math.max(0.001, viewScale)
+        };
+      }
+
+      function scrubAt(lx) {
+        const p = clamp((lx - PROGRESS_BAR.x) / PROGRESS_BAR.w, 0, 1);
+        elapsed = p * DURATION;
+        firedCues.clear();
+        for (let i = 0; i < SOUND_CUES.length; i++) {
+          if (SOUND_CUES[i].t <= elapsed) firedCues.add(i);
+        }
+        renderScene(elapsed);
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        ensureAudio();
+        const pt = clientToLogical(e.clientX, e.clientY);
+        if (
+          pt.y >= PROGRESS_BAR.y - 24 &&
+          pt.y <= PROGRESS_BAR.y + PROGRESS_BAR.h + 24 &&
+          pt.x >= PROGRESS_BAR.x - 16 &&
+          pt.x <= PROGRESS_BAR.x + PROGRESS_BAR.w + 16
+        ) {
+          isScrubbing = true;
+          canvas.setPointerCapture(e.pointerId);
+          scrubAt(pt.x);
+        } else if (elapsed >= DURATION * 0.92) {
+          restartAnimation();
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!isScrubbing) return;
+        const pt = clientToLogical(e.clientX, e.clientY);
+        scrubAt(pt.x);
+      });
+
+      function endScrub() {
+        if (isScrubbing) {
+          isScrubbing = false;
+          lastTs = performance.now();
+        }
+      }
+      canvas.addEventListener('pointerup', endScrub);
+      canvas.addEventListener('pointercancel', endScrub);
+
+      document.getElementById('btn-replay').addEventListener('click', () => {
+        ensureAudio();
+        restartAnimation();
+      });
+
+      const btnSound = document.getElementById('btn-sound');
+      const iconOn = document.getElementById('icon-sound-on');
+      const iconOff = document.getElementById('icon-sound-off');
+      btnSound.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        iconOn.style.display = soundEnabled ? 'block' : 'none';
+        iconOff.style.display = soundEnabled ? 'none' : 'block';
+        if (soundEnabled) {
+          ensureAudio();
+          playChime(659.25, 'clue');
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      window.onload = () => {
+        resizeCanvas();
+        if (rafId) cancelAnimationFrame(rafId);
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(tick);
+      };
+    })();
+  </script>
+</body>
+</html>
