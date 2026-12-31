@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title></title>
+<style>
+*{margin:0}html,body{width:100%;height:100%;overflow:hidden;background:#b6e6f8}
+body{display:grid;place-items:center}
+svg{display:block;width:min(100vw,177.77777778vh);height:min(56.25vw,100vh);overflow:hidden;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+<script>
+(() => {
+'use strict';
+const duration = 17.5;
+// SVG nodes remain in place from frame to frame. Each group owns its drawing order.
+const stage=document.querySelector('svg'), ns=stage.namespaceURI;
+let root=stage, t=0;
+function node(tag,attrs){
+ const k=root._pos++;
+ let el=root.children[k];
+ if(!el||el.localName!==tag){
+   const fresh=document.createElementNS(ns,tag);
+   if(el)root.replaceChild(fresh,el); else root.appendChild(fresh);
+   el=fresh;
+ }
+ if(el.hiddenArt){el.removeAttribute('display');el.hiddenArt=false}
+ for(const key in attrs){
+   const v=attrs[key];
+   if(el.getAttribute(key)!=v)el.setAttribute(key,v)
+ }
+ return el;
+}
+function inside(el,fn){
+ const old=root; root=el; root._pos=0;
+ fn();
+ for(let i=el._pos;i<el.children.length;i++){
+   const a=el.children[i];if(!a.hiddenArt){a.setAttribute('display','none');a.hiddenArt=true}
+ }
+ root=old
+}
+function G(x,y,fn,s=1,a=0,h=s){
+ const el=node('g',{transform:'translate('+x+' '+y+') rotate('+a+') scale('+s+' '+h+')'});
+ if(s*h!==0)inside(el,fn)
+}
+function layer(transform,fn){inside(node('g',{transform}),fn)}
+function clip(id,shape,fn){
+ inside(node('clipPath',{id}),shape);
+ inside(node('g',{'clip-path':'url(#'+id+')'}),fn)
+}
+function B(x,y,width,height,rx,fill){node('rect',{x,y,width:Math.max(0,width),height:Math.max(0,height),rx,fill})}
+function C(cx,cy,r,fill){node('circle',{cx,cy,r:Math.max(0,r),fill})}
+function E(cx,cy,rx,ry,fill){node('ellipse',{cx,cy,rx:Math.max(0,rx),ry:Math.max(0,ry),fill})}
+function P(d,fill){node('path',{d,fill})}
+function bar(x,y,X,Y,w,c){
+ const len=Math.hypot(Y-y,X-x);
+ G(x,y,()=>B(-w/2,-w/2,len+w,w,w/2,c),1,Math.atan2(Y-y,X-x)*180/Math.PI)
+}
+const {sin,cos,PI,abs,min,max,sqrt}=Math, TAU=2*PI, white='#FFFFFF', cream='#FFF8DF', sun='#FFCE34';
+const n=(count,f)=>{for(let i=0;i<count;i++)f(i)},pair=f=>{f(-1);f(1)};
+const mix=(a,b,u)=>a+(b-a)*u, clamp=u=>max(0,min(1,u)), ease=u=>u*u*(3-2*u);
+const R=(a,b,x=t)=>clamp((x-a)/(b-a)), S=(a,b,x=t)=>ease(R(a,b,x)), H=(a,b,c,d,x=t)=>S(a,b,x)-S(c,d,x);
+const arc=u=>4*u*(1-u), pulse=(a,b,x=t)=>arc(S(a,b,x));
+function pop(a,d=.45,x=t){let u=R(a,a+d,x);return 1+(u-1)**2*(2.6*u-1)}
+function key(list,x=t){
+ let [a,b]=list[0];
+ for(let i=1;i<list.length;i++){const [e,f]=list[i];if(x<=e)return mix(b,f,S(a,e,x)); a=e;b=f}
+ return b
+}
+function blink(offset=0){return 1-.95*max(...[1.14,3.97,6.3,9.36,12.87,15.18,18.26].map(a=>H(a-.11,a-.02,a+.02,a+.13,t+offset)))}
+function star(x,y,r,fill=sun,a=0){
+ G(x,y,()=>P('M-8 -40Q0 -57 8 -40L17 -21 39 -18Q57 -16 43 -2L28 12 32 34Q35 51 19 43L0 33 -19 43Q-35 51 -32 34L-28 12 -43 -2Q-57 -16 -39 -18L-17 -21Z',fill),r/48,a)
+}
+function twinkle(x,y,r,c=white){G(x,y,()=>P('M0 -24Q3 -3 19 0Q3 3 0 24Q-3 3 -19 0Q-3 -3 0 -24',c),r/24)}
+function cloud(x,y,s,c=white){G(x,y,()=>P('M-126 0Q-148 -2 -139 -23Q-129 -54 -86 -50C-71 -111 7 -117 28 -61Q80 -81 91 -36Q141 -43 143 -8Q142 0 127 0Z',c),s)}
+function flower(x,y,s,c='#FF7386',a=0,mid=sun){
+ G(x,y,()=>{P('M-18 -24C-19 -49 18 -51 19 -24C45 -31 54 5 28 11C43 34 12 54 0 31C-14 54 -44 32 -28 10C-55 3 -43 -31 -18 -24Z',c); C(0,0,13,mid)},s,a)
+}
+function sprig(x,y,s,c='#12674A',a=0){
+ G(x,y,()=>P('M-4 -118Q0 -126 4 -118V0H-4Z M-3 -23C-38 -26 -50 -44 -53 -67Q-13 -68 -3 -30Z M3 -35Q10 -74 51 -71Q45 -41 3 -30Z',c),s,a)
+}
+// A single moving puppet, using the approved bob, crown, frock, collar and slippers.
+function princess(x,floor,s,o={}){
+ const dress=o.blue?'#3578E8':'#F5445D', trim=o.blue?'#3643A5':'#BD214B',skin='#FFCB89';
+ const {tilt=0,look=4,down=0,joy=.6,eyes=blink(),hop=0,L=[-67,190],R:hand=[67,190],lean=0}=o;
+ const breath=1.6*sin(t*3.35);
+ G(x,floor-hop,()=>{
+  G(0,-270,()=>{
+   const head='translate(0 '+breath+') rotate('+tilt+' 0 141)';
+   layer(head,()=>{
+    P('M-69 90 C-69 56 -37 35 0 35 S69 53 69 92 L69 122 C69 134 76 138 76 143 C76 153 62 162 48 161 Q38 174 22 170 H-22 Q-38 174 -48 161 C-62 162 -76 153 -76 143 C-76 138 -69 134 -69 122Z','#743337');
+    P('M-47 152 C-69 161 -78 140 -77 137 C-66 137 -70 107 -69.9 89 L-52 74 Q-39 121 -47 152 M47 152 C69 161 78 140 77 137 C66 137 70 107 69.9 89 L52 74 Q39 121 47 152','#A34B31')
+   });
+   P('M-33 233 H-5 V261 H-33Z M5 233 H33 V261 H5Z','#FFE8CD');
+   P('M-5 253 V265 Q-5 270 -11 270 H-37 Q-47 270 -46 262 C-45 255 -38 252 -33 252 Q-21 258 -5 253 M5 253 V265 Q5 270 11 270 H37 Q47 270 46 262 C45 255 38 252 33 252 Q21 258 5 253',trim);
+   P('M-30 144 Q-22 138 0 138 T30 144 L25 178 C47 189 64 215 67 233 Q69 239 61 241 C31 250 -31 250 -61 241 Q-69 239 -67 233 C-64 215 -47 189 -25 178Z',dress);
+   P('M-24 142 Q-24 164 -8 161 Q-2 160 0 152 Q2 160 8 161 Q24 164 24 142 L0 147Z',cream);
+   C(0,155,5.8,sun);
+   layer(head,()=>{
+    pair(d=>E(51.5*d,103,11,12,'#FFBD80'));
+    P('M0 43 C-37 43 -54 65 -54 100 C-54 128 -32 146 0 146 S54 128 54 100 C54 65 37 43 0 43','#FFD798');
+    pair(d=>E(look+d*24.5,101+down,6.9,10*eyes,'#291D2C'));
+    let w=9+6*abs(joy),dep=joy*12;
+    G(look*.72,123+down*.5,()=>P('M-'+w+' 0Q0 '+dep+' '+w+' 0q3 -1 2 3Q0 '+(dep+5)+' -'+(w+2)+' 3q-1 -4 2 -3Z','#632D32'));
+    P('M-69.7 100 C-73 55 -45 24 0 24 C42 24 73 53 69.7 100 Q64 90 54 92 C48 76 31 75 20 50 C4 68 -22 72 -45 74 Q-51 81 -54 92 Q-64 90 -69 100','#A34B31');
+    P('M-69.9 90 C-69.9 52 -42 24 0 24 Q17 24 28 33 C19 56 -11 67 -44 68 Q-62 71 -69 89','#B75730');
+    P('M-34 14 L-16.5 22 Q-14 23 -12.5 20 L0 4 L12.5 20 Q14 23 16.5 22 L34 14 L28 39 Q0 32 -28 39Z',sun);
+    C(0,5,5,sun);pair(d=>C(d*33.5,14.5,4.7,sun));P('M0 15 Q6 19 6 23.5 Q6 27 0 31 Q-6 27 -6 23.5 Q-6 19 0 15',trim)
+   });
+   pair(d=>{
+    const [a,b]=d<0?L:hand, X=d*36,Y=158, ang=Math.atan2(X-a,b-Y)*180/PI;
+    const bend=min(7,Math.hypot(a-X,b-Y)*.12), elbowX=(X+a)/2+d*2,elbowY=(Y+b)/2+bend;
+    bar(X,Y,elbowX,elbowY,18,skin);bar(elbowX,elbowY,a,b,17,skin);
+    G(X,Y,()=>{P('M-16 -4C-17 11 -14 24 0 24C14 24 17 11 16 -4Q14 -16 0 -16T-16 -4',dress)},1,ang);
+    G(a,b,()=>{E(0,0,11,12,skin);C(-9*d,1,5,skin)},1,ang)
+   })
+  })
+ },s,lean)
+}
+
+// The audience sees the first comparison while the princess covers her eyes.
+// Later flocks arrive as a group. The eggs in the nest are an unordered total.
+const feathers=['#FA5371','#3388ED','#FFBD25','#19BF85'];
+const position=i=>588+208*i;
+function chick(x,y,color,s,flap,angle,eyes){
+ G(x,y,()=>{
+  const c=feathers[color];
+  pair(d=>{E(d*21,-6,15,7,'#E67828');B(20*d-4,-21,8,14,4,'#E67828')});
+  pair(d=>G(52*d,-58,()=>{
+    E(d*14,7,17,34,c)
+  },1,d*(-28-92*flap)));
+  P('M0 -143C47 -143 66 -108 68 -64Q73 -12 0 -12Q-73 -12 -68 -64C-66 -108 -47 -143 0 -143',c);
+  P('M-3 -138C-34 -159 -7 -177 4 -148C17 -171 43 -150 7 -135Z',c);
+  E(0,-40,43,26,'#FFF3CF');
+  pair(d=>E(d*26,-94,6.6,9.1*eyes,'#33213C'));
+  P('M-16 -76Q0 -94 16 -76Q0 -56 -16 -76','#B95329')
+ },s,angle)
+}
+function leaves(x,y,s,c){
+ G(x,y,()=>{P('M-225 4C-221 -68 -178 -98 -114 -82Q-43 -179 42 -109Q117 -150 162 -74Q231 -78 234 -14Q240 54 152 55Q104 103 44 70Q-13 128 -96 63Q-222 94 -225 4',c)},s)
+}
+function scene(){
+ B(0,0,1280,720,0,'#A7E6F8');
+ cloud(208+24*sin(t/3),176,1.47,'#F4FFED');
+ P('M0 385Q182 257 412 380T882 368T1280 309V720H0Z','#79D1ED');
+ P('M0 492Q192 291 432 458T939 449T1280 423V720H0Z','#37AEC4');
+ P('M0 555Q208 421 429 520Q662 383 911 517Q1049 411 1280 442V720H0Z','#1C946C');
+ P('M0 597C382 517 449 673 902 562Q1067 519 1280 571V720H0Z','#BDEB8C');
+ P('M1060 644Q1162 437 1133 148L1200 -70H1310V648Z','#92502F');
+ P('M1167 333Q1256 310 1280 242V571Q1232 585 1187 627Q1243 413 1167 333','#783B31');
+ leaves(1192,55,1.23,'#128356');leaves(1272,21,.86,'#49BD60');
+ leaves(410,-45,.72,'#2DA461');leaves(61,-46,1.14,'#46BA63');
+ G(0,0,()=>{
+  G(0,-31,()=>P('M1151 314Q1083 261 880 264H524C482 264 484 234 525 234H1003Q1098 234 1174 186Z','#9F582E'));
+  G(0,73,()=>P('M1166 593Q1049 544 913 552H492C436 552 437 518 494 518H1060Q1132 514 1183 483Z','#9F582E'));
+  G(0,-31,()=>P('M533 243Q461 242 438 188Q489 175 533 243M542 244Q485 198 509 162Q554 194 542 244','#37AF55'))
+ });
+ const secret=[0,1,3],guesses=[[0,2,1],[3,1,0],[0,1,3]];
+ const hide=H(4.78,5.83,13.64,14.71),reveal=S(13.66,14.76);
+ const shut=H(.02,.58,5.64,6.21);
+ const exact=pulse(2.17,3.19),diff=pulse(3.37,4.53);
+ const jubilation=H(14.29,14.96,16.38,16.92);
+ const glad=pulse(14.85,15.64)+.67*pulse(15.73,16.39);
+ n(3,i=>{
+  const b=i===0?exact:i===1?diff:0;
+  chick(position(i),207-22*b-23*glad,secret[i],1.04,.42*b+.52*glad,b*6,blink(.52*i))
+ });
+ G(0,-397*(1-hide),()=>{
+  leaves(797,113,1.43,'#187D50');
+  leaves(666,145,1.09,'#269F59');leaves(929,149,1.05,'#269F59');
+  leaves(797,72,1.19,'#5BC14E');
+  flower(575,111,.64,cream,-13);flower(822,91,.81,'#FF8192',8);flower(1005,167,.61,cream,18)
+ });
+ const beat=[2.54,7.18,12.27],out=[5.49,10.37,20];
+ const j=t<6.09?0:t<10.98?1:2;
+ const start=[0,6.09,10.98][j],flyIn=j===0?S(.8,1.93):S(start,start+1.02);
+ const flyOut=S(out[j]-.41,out[j]+.58);
+ n(3,i=>{
+  const b=!j?(i===0?exact:i===2?diff:0):pulse(beat[j]-.4+i*.19,beat[j]+.32+i*.19);
+  const x=mix(j===0?514+174*i:position(i)-1140,position(i),flyIn)+872*flyOut;
+  const y=595-61*arc(flyIn)-83*arc(flyOut)-b*23-20*glad;
+  const f=max(arc(flyOut),arc(flyIn));
+  chick(x,y,guesses[j][i],j?1:.83+.17*flyIn,f*(.63+.36*sin(24*t+i))+.4*b+.42*glad,-9*f-7*b,blink(.5+i*.4))
+ });
+ const away=S(.6,1.94);
+ chick(1036+422*away,595-206*away,3,.83*(1-away**3),.5+.4*sin(24*t),11*away,blink(.1));
+ // A shared basket, with no slots under individual birds.
+ const nest=H(1.91,2.62,17.24,17.44);
+ G(534,317,()=>{
+  E(0,8,157,44,'#865030');
+  P('M-155 12Q-138 88 0 79Q138 88 155 12Z','#C97539')
+ },nest);
+ const tally=guesses[j].map((c,i)=>({c,i,loc:secret.indexOf(c),gold:secret[i]===c})).filter(a=>a.loc>=0).sort((a,b)=>b.gold-a.gold);
+ tally.forEach(({i,loc,gold},k)=>{
+   const a=beat[j]+k*(j===0?1.16:.37);
+   const q=S(a,a+.72);
+   const x=mix((position(i)+position(loc))/2,534+(k-(tally.length-1)/2)*83,q);
+   const y=mix(309,298,q)-52*arc(q)-6*glad;
+   G(x,y,()=>{
+    P('M0 -51C-35 -51 -61 44 0 44C61 44 35 -51 0 -51',gold?'#FFCF24':white)
+   },pop(a-.12,.37)*(1-S(out[j]-.65,out[j]-.03))*nest,-9*arc(q))
+ });
+ G(534,317,()=>{
+  P('M-158 1Q0 45 158 1Q154 44 95 53Q-7 72 -96 53Q-145 44 -158 1Z','#DE9040');
+  n(6,i=>G(-111+i*43,40,()=>E(0,0,14,22,'#FFC464'),1,i*14-35))
+ },nest);
+ const look=H(6.85,7.6,10.18,10.6)+H(12.3,12.99,14.07,14.6);
+ princess(204,648,1.83,{look:6*(1-shut),eyes:blink()*(1-.93*shut),down:1-6*reveal-2*look,
+   tilt:6*look-6*reveal,joy:.54+.46*reveal,hop:25*glad,
+   L:[-65+40*shut-16*jubilation,190-88*shut-53*jubilation],
+   R:[68-43*shut+15*look+14*jubilation,190-88*shut-35*look-62*jubilation]});
+ [[30,627,.87],[384,662,.67],[931,681,.79],[1158,574,1.2],[1240,610,.86]].forEach(([x,y,s],i)=>{
+  sprig(x,y+118*s,s);flower(x,y,s,i%2?'#FF7B83':cream,-11+i*7)
+ })
+}
+
+function paint(seconds){
+ const turn=seconds%duration;
+ t=turn>duration-.35?0:turn;
+ inside(stage,()=>{
+   scene();
+   // Close and reopen on the same composition at each loop boundary.
+   const iris=H(duration-.76,duration-.35,duration-.35,duration,turn);
+   G(0,0,()=>{pair(d=>G(640,360+d*(833-512*iris),()=>{
+    B(-756,-390,1512,780,15,cream);
+    n(12,i=>C(-660+i*120,-d*377,90,cream))
+   }))},iris>0?1:0)
+ })
+}
+let start=performance.now(),hidden=document.hidden?start:null,last=start;
+function tick(){if(hidden===null){last=performance.now();paint((last-start)/1000)}}
+function loop(){tick();requestAnimationFrame(loop)}
+document.addEventListener('visibilitychange',()=>{
+ const now=performance.now();
+ if(document.hidden){if(hidden===null)hidden=now}
+ else if(hidden!==null){start+=now-hidden;hidden=null;tick()}
+});
+stage.addEventListener('pointerdown',()=>{start=performance.now();tick()});
+paint(0);requestAnimationFrame(loop);
+setInterval(()=>{if(performance.now()-last>120)tick()},80);
+
+})();
+</script>
+</body></html>
