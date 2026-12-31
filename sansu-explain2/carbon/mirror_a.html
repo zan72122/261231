@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Mirror Puzzle - Plan A</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #84CEF2;
+    display: flex; align-items: center; justify-content: center;
+    touch-action: manipulation;
+  }
+  #stage-wrap {
+    position: relative;
+    width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas {
+    display: block;
+    max-width: 100%; max-height: 100%;
+    border-radius: 20px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <canvas id="c" width="1180" height="820"></canvas>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const W = 1180, H = 820;
+
+  function fitCanvas() {
+    const ww = window.innerWidth, wh = window.innerHeight;
+    const scale = Math.min(ww / W, wh / H);
+    canvas.style.width = Math.floor(W * scale) + 'px';
+    canvas.style.height = Math.floor(H * scale) + 'px';
+  }
+  window.addEventListener('resize', fitCanvas);
+  fitCanvas();
+
+  // Gentle synthesized WebAudio sound cues (activated on first tap)
+  let audioCtx = null;
+  let muted = false;
+  let triggeredCues = new Set();
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playNote(freq, dur, vol = 0.08, type = 'sine') {
+    if (!audioCtx || muted) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(vol, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  // Board specification (5 cols x 6 rows on each side of vertical mirror)
+  // Left grid cols c = 0..4 (c=4 is adjacent to mirror, distance 1; c=0 is distance 5)
+  // Right grid cols c = 0..4 (c=0 is adjacent to mirror, distance 1; c=4 is distance 5)
+  // Mirror relation: Left(r, 4 - d) <-> Right(r, d), where d = 0..4
+  const COLS = 5, ROWS = 6;
+  const CELL = 72, GAP = 10;
+  const PITCH = CELL + GAP; // 82 -> 5*82 - 10 = 400px per grid
+  const MIRROR_X = 674;
+  const BOARD_TOP = 172;
+  const LEFT_START_X = MIRROR_X - 38 - (COLS * PITCH - GAP); // 674 - 38 - 400 = 236
+  const RIGHT_START_X = MIRROR_X + 38; // 712..1112
+
+  // Palette for board tiles (flat colors, no outlines)
+  const PAL = {
+    empty: '#EAE3D2',
+    emptyInner: '#F5EFE2',
+    coral: '#FF6B78',
+    gold: '#FFC93C',
+    teal: '#3AC4B8',
+    plum: '#9B72F2'
+  };
+
+  // Left pattern: Asymmetric toy castle-bird flag with 8 colored tiles
+  // Listed as { r, d, color } where d = distance index from mirror (0 = closest to mirror, 4 = farthest)
+  // Left col = 4 - d, Right col = d
+  const PATTERN = [
+    { r: 1, d: 0, color: PAL.gold },   // Step 1 (closest to mirror, top flag)
+    { r: 2, d: 0, color: PAL.coral },  // Step 2 (closest to mirror, body)
+    { r: 2, d: 2, color: PAL.teal },   // Step 3 (2 steps out from mirror, wing tip!)
+    { r: 1, d: 1, color: PAL.coral },  // Remaining unsolved (5 tiles left untouched!)
+    { r: 3, d: 0, color: PAL.coral },
+    { r: 3, d: 1, color: PAL.gold },
+    { r: 4, d: 1, color: PAL.plum },
+    { r: 4, d: 3, color: PAL.plum }
+  ];
+
+  const TOTAL_DURATION = 17.6; // ~17.6 seconds per cycle
+  let startTime = performance.now();
+  let elapsed = 0;
+
+  // Helpers for flat rounded shapes (ZERO stroke() anywhere!)
+  function fillRoundRect(x, y, w, h, r, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillCircle(x, y, r, color) {
+    if (r <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillEllipse(x, y, rx, ry, rot, color) {
+    if (rx <= 0 || ry <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function easeInOutCubic(t) {
+    t = clamp01(t);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+  function easeOutBack(t) {
+    t = clamp01(t);
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+
+  function leftCellCenter(r, d) {
+    const col = 4 - d;
+    return {
+      x: LEFT_START_X + col * PITCH + CELL * 0.5,
+      y: BOARD_TOP + r * PITCH + CELL * 0.5
+    };
+  }
+
+  function rightCellCenter(r, d) {
+    const col = d;
+    return {
+      x: RIGHT_START_X + col * PITCH + CELL * 0.5,
+      y: BOARD_TOP + r * PITCH + CELL * 0.5
+    };
+  }
+
+  // Draw background castle-town & pastel puzzle room (pure flat fills)
+  function drawBackground(t) {
+    // Sky
+    ctx.fillStyle = '#9BE0F8';
+    ctx.fillRect(0, 0, W, H);
+
+    // Soft floating clouds
+    const cloudShift = Math.sin(t * 0.35) * 12;
+    drawCloud(190 + cloudShift, 95, 1.0);
+    drawCloud(990 - cloudShift * 0.8, 110, 0.88);
+
+    // Distant castle silhouette on left horizon
+    ctx.fillStyle = '#77C3EC';
+    fillRoundRect(58, 300, 110, 170, 12, '#77C3EC');
+    // 3 spires
+    drawTriangle(54, 305, 80, 235, 106, 305, '#64B3E2');
+    drawTriangle(92, 290, 114, 205, 136, 290, '#5AA9DC');
+    drawTriangle(122, 305, 148, 240, 174, 305, '#64B3E2');
+
+    // Rolling hills
+    fillEllipse(240, 720, 420, 190, 0, '#7FD06B');
+    fillEllipse(890, 735, 480, 185, 0, '#74C660');
+    ctx.fillStyle = '#82CC57';
+    ctx.fillRect(0, 680, W, 140);
+
+    // Little flat daisies on lawn
+    drawDaisy(72, 748, '#FFF9E6', '#FFCE34');
+    drawDaisy(210, 775, '#FFF9E6', '#FFCE34');
+    drawDaisy(1110, 755, '#FFF9E6', '#FFCE34');
+  }
+
+  function drawCloud(cx, cy, s) {
+    const c = '#E6F7FE';
+    fillCircle(cx, cy, 34 * s, c);
+    fillCircle(cx - 30 * s, cy + 8 * s, 25 * s, c);
+    fillCircle(cx + 32 * s, cy + 8 * s, 27 * s, c);
+    fillRoundRect(cx - 46 * s, cy + 8 * s, 94 * s, 26 * s, 13 * s, c);
+  }
+
+  function drawTriangle(x1, y1, x2, y2, x3, y3, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x3, y3);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawDaisy(x, y, petalCol, centerCol) {
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      fillCircle(x + Math.cos(a) * 8, y + Math.sin(a) * 8, 5.5, petalCol);
+    }
+    fillCircle(x, y, 5, centerCol);
+  }
+
+  // Draw realistic puzzle app UI chrome (numbers & icons only, ZERO text labels)
+  function drawAppChrome(t) {
+    // Top bar: Level badge "3" + 5 step dots
+    fillRoundRect(36, 26, 136, 62, 31, '#58A7D8');
+    fillRoundRect(36, 22, 136, 62, 31, '#FFFFFF');
+    // Star icon
+    drawStar(72, 53, 17, 8, '#FFCE34');
+    // Number "3" (original puzzle screen stage number)
+    ctx.fillStyle = '#4B5B78';
+    ctx.font = '800 34px "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('3', 124, 55);
+
+    // 5 step progress dots (step 2 active)
+    fillRoundRect(192, 32, 214, 46, 23, '#72BEE8');
+    for (let i = 0; i < 5; i++) {
+      const dx = 224 + i * 38;
+      const col = i < 1 ? '#FFCE34' : (i === 1 ? '#FF7772' : '#BBE6FA');
+      const rad = i === 1 ? 12 : 9;
+      fillCircle(dx, 55, rad, col);
+    }
+
+    // Sound toggle icon button (top right, flat icon, no text)
+    fillRoundRect(1026, 26, 56, 56, 28, '#72BEE8');
+    fillRoundRect(1026, 22, 56, 56, 28, '#FFFFFF');
+    // Speaker flat silhouette
+    fillRoundRect(1041, 43, 10, 14, 3, muted ? '#B0BAC9' : '#4B5B78');
+    drawTriangle(1048, 43, 1061, 34, 1061, 66, muted ? '#B0BAC9' : '#4B5B78');
+    if (!muted) {
+      fillCircle(1067, 50, 3.5, '#FF7772');
+    }
+
+    // Replay icon button (top right, flat circular arrow made of shapes, no stroke)
+    fillRoundRect(1094, 26, 56, 56, 28, '#72BEE8');
+    fillRoundRect(1094, 22, 56, 56, 28, '#FFFFFF');
+    drawFlatReplayIcon(1122, 50, '#4B5B78');
+
+    // Main wooden/ivory puzzle board frame (symmetric around MIRROR_X = 674: 196..1152, width 956)
+    fillRoundRect(196, 118, 956, 610, 36, '#64AE68'); // soft lawn shadow
+    fillRoundRect(196, 108, 956, 606, 36, '#F4C78E'); // warm wood outer
+    fillRoundRect(208, 118, 932, 584, 28, '#FFFDF7'); // cream board surface
+
+    // Left panel backing & Right panel backing
+    fillRoundRect(LEFT_START_X - 16, BOARD_TOP - 16, COLS * PITCH - GAP + 32, ROWS * PITCH - GAP + 32, 22, '#F3ECE0');
+    fillRoundRect(RIGHT_START_X - 16, BOARD_TOP - 16, COLS * PITCH - GAP + 32, ROWS * PITCH - GAP + 32, 22, '#EEF5FA');
+
+    // Column distance numbers 1..5 at top of board (mirror symmetry distance cues, numbers allowed)
+    ctx.font = '800 20px "Hiragino Maru Gothic ProN", system-ui, sans-serif';
+    for (let d = 0; d < COLS; d++) {
+      const lx = leftCellCenter(0, d).x;
+      const rx = rightCellCenter(0, d).x;
+      fillCircle(lx, BOARD_TOP - 32, 14, '#EFE6D5');
+      fillCircle(rx, BOARD_TOP - 32, 14, '#E3EEF7');
+      ctx.fillStyle = '#9A8D78';
+      ctx.fillText(String(d + 1), lx, BOARD_TOP - 31);
+      ctx.fillStyle = '#7E97AD';
+      ctx.fillText(String(d + 1), rx, BOARD_TOP - 31);
+    }
+  }
+
+  function drawStar(cx, cy, outerR, innerR, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawFlatReplayIcon(cx, cy, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 14, 0.3, Math.PI * 1.85, false);
+    ctx.arc(cx, cy, 8.5, Math.PI * 1.85, 0.3, true);
+    ctx.closePath();
+    ctx.fill();
+    drawTriangle(cx + 5, cy - 17, cx + 17, cy - 11, cx + 7, cy - 4, color);
+  }
+
+  // Draw the central mirror pillar (flat geometric shapes, zero stroke)
+  function drawCentralMirror(t, glowBoost) {
+    const mx = MIRROR_X;
+    const topY = BOARD_TOP - 28;
+    const botY = BOARD_TOP + ROWS * PITCH - GAP + 28;
+    const mh = botY - topY;
+
+    // Soft halo when reflecting
+    if (glowBoost > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = 0.28 * glowBoost;
+      fillRoundRect(mx - 26, topY - 10, 52, mh + 20, 26, '#7CE7FF');
+      ctx.restore();
+    }
+
+    // Pedestal caps (gold flat shapes)
+    fillRoundRect(mx - 26, topY - 12, 52, 22, 11, '#E8B228');
+    fillRoundRect(mx - 22, topY - 15, 44, 18, 9, '#FFCE34');
+    fillRoundRect(mx - 28, botY - 8, 56, 24, 12, '#E8B228');
+    fillRoundRect(mx - 24, botY - 11, 48, 20, 10, '#FFCE34');
+
+    // Mirror frame & glass body
+    fillRoundRect(mx - 15, topY + 4, 30, mh - 8, 15, '#6EC6EA');
+    fillRoundRect(mx - 10, topY + 10, 20, mh - 20, 10, '#C8F1FF');
+
+    // Diagonal flat sheen bands inside mirror glass (clipped)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx - 10, topY + 14, 20, mh - 28);
+    ctx.clip();
+    const shimmerY = ((t * 55) % (mh + 120)) - 60;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(mx - 12, topY + shimmerY);
+    ctx.lineTo(mx + 12, topY + shimmerY - 22);
+    ctx.lineTo(mx + 12, topY + shimmerY + 14);
+    ctx.lineTo(mx - 12, topY + shimmerY + 36);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(mx - 12, topY + shimmerY + 190);
+    ctx.lineTo(mx + 12, topY + shimmerY + 168);
+    ctx.lineTo(mx + 12, topY + shimmerY + 186);
+    ctx.lineTo(mx - 12, topY + shimmerY + 208);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Crown jewel at top of mirror
+    fillCircle(mx, topY - 6, 6, '#FF6B78');
+  }
+
+  // Draw a single grid tile (empty or colored, ZERO stroke)
+  function drawCellTile(cx, cy, color, scale = 1, highlight = 0) {
+    const size = CELL * scale;
+    const x = cx - size * 0.5;
+    const y = cy - size * 0.5;
+
+    if (!color) {
+      fillRoundRect(x, y, size, size, 16 * scale, PAL.empty);
+      fillRoundRect(x + 4 * scale, y + 4 * scale, size - 8 * scale, size - 8 * scale, 13 * scale, PAL.emptyInner);
+      if (highlight > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.45 * highlight;
+        fillRoundRect(x + 2, y + 2, size - 4, size - 4, 14, '#8BE4FF');
+        ctx.restore();
+      }
+      return;
+    }
+
+    // Colored tactile block (bottom lip shadow + bright top face + soft specular dot)
+    fillRoundRect(x, y + 4 * scale, size, size - 2 * scale, 16 * scale, darkenHex(color, 0.82));
+    fillRoundRect(x, y, size, size - 5 * scale, 16 * scale, color);
+    fillCircle(x + 17 * scale, y + 16 * scale, 6 * scale, 'rgba(255,255,255,0.42)');
+
+    if (highlight > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.38 * highlight;
+      fillRoundRect(x - 4, y - 4, size + 8, size + 8, 20, '#FFF59D');
+      ctx.restore();
+    }
+  }
+
+  function darkenHex(hex, factor) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.round(((n >> 16) & 255) * factor);
+    const g = Math.round(((n >> 8) & 255) * factor);
+    const b = Math.round((n & 255) * factor);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  // Draw bottom color palette dock & remaining tile counter "8 -> 7 -> 6 -> 5"
+  function drawBottomDock(selectedColor, placedCount, tapPulse) {
+    const swatches = [PAL.gold, PAL.coral, PAL.teal, PAL.plum];
+    const dockW = 360, dockH = 68;
+    const dockX = MIRROR_X - dockW * 0.5;
+    const dockY = 738;
+
+    fillRoundRect(dockX, dockY + 4, dockW, dockH, 34, '#62B055');
+    fillRoundRect(dockX, dockY, dockW, dockH, 34, '#FFFDF7');
+
+    swatches.forEach((col, idx) => {
+      const sx = dockX + 58 + idx * 82;
+      const sy = dockY + 34;
+      const isSel = selectedColor === col;
+      const s = isSel ? 1.15 + 0.08 * tapPulse : 0.92;
+      if (isSel) {
+        fillCircle(sx, sy, 28, '#FFE9A8');
+      }
+      fillRoundRect(sx - 20 * s, sy - 20 * s + 3, 40 * s, 38 * s, 12 * s, darkenHex(col, 0.82));
+      fillRoundRect(sx - 20 * s, sy - 20 * s, 40 * s, 37 * s, 12 * s, col);
+      fillCircle(sx - 8 * s, sy - 8 * s, 4.5 * s, 'rgba(255,255,255,0.45)');
+    });
+
+    // Remaining blocks counter pill on right of dock (numbers allowed on original game screen: 5/8 left)
+    const doneX = dockX + dockW + 28;
+    fillRoundRect(doneX, dockY + 10, 112, 50, 25, '#FFFDF7');
+    fillCircle(doneX + 28, dockY + 35, 11, '#FF6B78');
+    ctx.fillStyle = '#4B5B78';
+    ctx.font = '800 24px "Hiragino Maru Gothic ProN", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${placedCount}/8`, doneX + 72, dockY + 36);
+  }
+
+  // Draw the Flat-Design Princess (Big head, dot eyes, pink dress, NO outlines/strokes!)
+  function drawPrincess(px, py, pose) {
+    // pose: { nod, lookX, armRaise, happy, breathe }
+    const breathe = Math.sin(pose.time * 2.6) * 2.5;
+    const y = py + breathe;
+
+    ctx.save();
+    ctx.translate(px, y);
+
+    // Ground soft shadow
+    fillEllipse(0, 142 - breathe, 64, 15, 0, 'rgba(76, 138, 64, 0.25)');
+
+    // Crimson flat shoes
+    fillEllipse(-22, 136, 16, 9, -0.1, '#BD214B');
+    fillEllipse(22, 136, 16, 9, 0.1, '#BD214B');
+
+    // Legs
+    fillRoundRect(-27, 108, 11, 28, 5, '#FFE2CE');
+    fillRoundRect(16, 108, 11, 28, 5, '#FFE2CE');
+
+    // Pink / Rose flared dress skirt (flat trapezoidal bell shape, zero stroke)
+    ctx.fillStyle = '#F54F74';
+    ctx.beginPath();
+    ctx.moveTo(-26, 22);
+    ctx.quadraticCurveTo(-56, 78, -62, 114);
+    ctx.quadraticCurveTo(0, 126, 62, 114);
+    ctx.quadraticCurveTo(56, 78, 26, 22);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lighter pink center dress apron panel
+    ctx.fillStyle = '#FF7E9D';
+    ctx.beginPath();
+    ctx.moveTo(-15, 24);
+    ctx.quadraticCurveTo(-30, 76, -33, 115);
+    ctx.quadraticCurveTo(0, 122, 33, 115);
+    ctx.quadraticCurveTo(30, 76, 15, 24);
+    ctx.closePath();
+    ctx.fill();
+
+    // Scalloped hem circles
+    for (let i = -2; i <= 2; i++) {
+      fillCircle(i * 22, 113 + Math.abs(i) * -1.5, 11, i % 2 === 0 ? '#FF9EB5' : '#FF7E9D');
+    }
+
+    // Left arm (resting gently)
+    ctx.save();
+    ctx.translate(-30, 32);
+    ctx.rotate(0.32 + Math.sin(pose.time * 2.2) * 0.05);
+    fillRoundRect(-8, 0, 14, 44, 7, '#FFE2CE');
+    fillCircle(-1, 45, 8.5, '#FFE2CE');
+    ctx.restore();
+
+    // Right arm (gesturing toward puzzle board!)
+    ctx.save();
+    ctx.translate(30, 32);
+    const armAngle = -0.35 - pose.armRaise * 0.85;
+    ctx.rotate(armAngle);
+    fillRoundRect(-6, 0, 14, 46, 7, '#FFE2CE');
+    fillCircle(1, 47, 8.5, '#FFE2CE');
+    ctx.restore();
+
+    // Pink puff sleeves
+    fillCircle(-30, 30, 16, '#FF778E');
+    fillCircle(30, 30, 16, '#FF778E');
+
+    // White double-scalloped collar
+    fillEllipse(-12, 22, 15, 9, 0.2, '#FFF8DF');
+    fillEllipse(12, 22, 15, 9, -0.2, '#FFF8DF');
+    fillCircle(0, 25, 5.5, '#FFCE34'); // tiny gold brooch
+
+    // HEAD (Large ~2.3-head chibi proportion!)
+    ctx.save();
+    ctx.translate(0, -34);
+    ctx.rotate(pose.nod * 0.08);
+
+    // Back chestnut-auburn bob hair
+    fillCircle(0, -4, 62, '#A34B31');
+    fillEllipse(-48, 18, 20, 32, 0.22, '#A34B31');
+    fillEllipse(48, 18, 20, 32, -0.22, '#A34B31');
+
+    // Golden 3-peak crown
+    ctx.fillStyle = '#FFCE34';
+    ctx.beginPath();
+    ctx.moveTo(-28, -54);
+    ctx.lineTo(-32, -84);
+    ctx.lineTo(-13, -68);
+    ctx.lineTo(0, -92);
+    ctx.lineTo(13, -68);
+    ctx.lineTo(32, -84);
+    ctx.lineTo(28, -54);
+    ctx.closePath();
+    ctx.fill();
+    fillCircle(-32, -85, 4.5, '#FFF3B0');
+    fillCircle(0, -93, 5.5, '#FFF3B0');
+    fillCircle(32, -85, 4.5, '#FFF3B0');
+    fillCircle(0, -67, 5.5, '#BD214B'); // crimson crown jewel
+
+    // Face skin (big round chibi face)
+    fillEllipse(0, 4, 52, 48, 0, '#FFE4D0');
+    // Ears
+    fillCircle(-50, 8, 9, '#FFE4D0');
+    fillCircle(50, 8, 9, '#FFE4D0');
+
+    // Front bangs (warm chestnut-auburn)
+    ctx.fillStyle = '#B75730';
+    ctx.beginPath();
+    ctx.arc(0, -4, 55, Math.PI * 1.04, Math.PI * 1.96, false);
+    ctx.quadraticCurveTo(24, -12, 6, -20);
+    ctx.quadraticCurveTo(-18, -8, -54, -8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft rosy cheeks (flat circles)
+    fillEllipse(-29, 16, 10, 6.5, 0, '#FFB5C2');
+    fillEllipse(29, 16, 10, 6.5, 0, '#FFB5C2');
+
+    // DOT EYES (strictly simple flat dots, slight gaze shift toward board)
+    const gx = pose.lookX * 4;
+    fillCircle(-18 + gx, 5, 5.2, '#3B282A');
+    fillCircle(18 + gx, 5, 5.2, '#3B282A');
+
+    // Small gentle mouth (flat semi-oval / crescent made from two overlapping fills, ZERO stroke!)
+    if (pose.happy > 0.5) {
+      fillCircle(0 + gx * 0.5, 20, 7.5, '#E05A6D');
+      fillRectCentered(0 + gx * 0.5, 15.5, 18, 8, '#FFE4D0');
+    } else {
+      fillCircle(0 + gx * 0.5, 19, 5.5, '#D46A6A');
+      fillCircle(0 + gx * 0.5, 16.8, 5.5, '#FFE4D0');
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function fillRectCentered(cx, cy, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(cx - w * 0.5, cy - h * 0.5, w, h);
+  }
+
+  // Draw floating cute helper hand cursor (flat shapes, zero stroke)
+  function drawHandCursor(x, y, press = 0, holdingColor = null) {
+    ctx.save();
+    ctx.translate(x, y);
+    const s = 1 - press * 0.12;
+    ctx.scale(s, s);
+
+    if (press > 0.1) {
+      ctx.save();
+      ctx.globalAlpha = (1 - press * 0.5) * 0.45;
+      fillCircle(0, -6, 28 + press * 16, '#FFF199');
+      ctx.restore();
+    }
+
+    if (holdingColor) {
+      fillCircle(0, -14, 15, holdingColor);
+    }
+
+    // Soft drop shadow
+    fillEllipse(4, 16, 18, 20, -0.2, 'rgba(60,80,110,0.18)');
+
+    // Pointing finger + rounded palm
+    ctx.rotate(-0.22);
+    fillRoundRect(-7, -20, 14, 28, 7, '#FFF6EC'); // index finger
+    fillRoundRect(-14, -2, 32, 30, 14, '#FFF6EC'); // palm
+    fillRoundRect(-21, 4, 12, 18, 6, '#FFF6EC'); // thumb
+    fillCircle(7, -1, 6, '#FFF6EC');
+    fillCircle(14, 3, 5.5, '#FFF6EC');
+    ctx.restore();
+  }
+
+  // Symmetric hop arc helper between left source cell, mirror, and right target cell
+  function drawMirrorHopBridge(r, d, progress, color) {
+    // progress: 0..1
+    // First half (0..0.5): pulse travels from Left(r,d) to Mirror(r)
+    // Second half (0.5..1.0): reflected pulse travels equal distance from Mirror(r) to Right(r,d)
+    const L = leftCellCenter(r, d);
+    const R = rightCellCenter(r, d);
+    const M = { x: MIRROR_X, y: L.y };
+
+    // Stepping stone dots showing equal distance steps (0..d) on both sides!
+    for (let step = 0; step <= d; step++) {
+      const lStep = leftCellCenter(r, step);
+      const rStep = rightCellCenter(r, step);
+      const thresholdL = ((d - step + 0.5) / (d + 1)) * 0.5;
+      const thresholdR = 0.5 + ((step + 0.5) / (d + 1)) * 0.5;
+
+      if (progress >= thresholdL) {
+        const pop = easeOutBack(clamp01((progress - thresholdL) * 8));
+        fillCircle(lStep.x, lStep.y, 8 * pop, '#FFF8C9');
+      }
+      if (progress >= thresholdR) {
+        const pop = easeOutBack(clamp01((progress - thresholdR) * 8));
+        fillCircle(rStep.x, rStep.y, 8 * pop, color);
+      }
+    }
+
+    // Moving glowing orb hopping symmetrically across the mirror
+    let ox, oy;
+    if (progress < 0.5) {
+      const u = easeInOutCubic(progress * 2);
+      ox = L.x + (M.x - L.x) * u;
+      oy = L.y - Math.sin(u * Math.PI) * (24 + d * 10);
+    } else {
+      const u = easeInOutCubic((progress - 0.5) * 2);
+      ox = M.x + (R.x - M.x) * u;
+      oy = M.y - Math.sin(u * Math.PI) * (24 + d * 10);
+    }
+    fillCircle(ox, oy, 14, '#FFF8D6');
+    fillCircle(ox, oy, 9, color);
+  }
+
+  function drawSparkleBurst(cx, cy, p, color) {
+    if (p <= 0 || p >= 1) return;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + p * 0.4;
+      const dist = 18 + p * 38;
+      const r = (1 - p) * 6.5;
+      fillCircle(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, r, i % 2 === 0 ? '#FFF394' : color);
+    }
+  }
+
+  // Timeline choreography (17.6s total, shows ONLY the first 3 moves out of 8, leaving 5 unsolved!)
+  // Move 1 (1.6s - 6.0s): Gold tile right next to mirror (r=1, d=0) -> distance 1
+  // Move 2 (6.0s - 10.2s): Coral tile right next to mirror (r=2, d=0) -> distance 1
+  // Move 3 (10.2s - 15.2s): Teal wing tile 3 columns out (r=2, d=2) -> counts 1-2-3 out from mirror!
+  // Hold & inviting pause (15.2s - 17.6s): 3 tiles placed, 5 tiles still waiting! Next source tile gently pulses, then clean fade to loop.
+
+  const MOVES = [
+    {
+      r: 1, d: 0, color: PAL.gold, swatchIdx: 0,
+      tStart: 1.5, tSwatch: 2.2, tBridgeStart: 2.7, tBridgeEnd: 4.1, tPlace: 4.7
+    },
+    {
+      r: 2, d: 0, color: PAL.coral, swatchIdx: 1,
+      tStart: 5.7, tSwatch: 6.4, tBridgeStart: 6.9, tBridgeEnd: 8.2, tPlace: 8.8
+    },
+    {
+      r: 2, d: 2, color: PAL.teal, swatchIdx: 2,
+      tStart: 9.8, tSwatch: 10.6, tBridgeStart: 11.2, tBridgeEnd: 13.3, tPlace: 14.0
+    }
+  ];
+
+  function swatchPos(idx) {
+    const dockW = 360;
+    const dockX = MIRROR_X - dockW * 0.5;
+    return { x: dockX + 58 + idx * 82, y: 738 + 34 };
+  }
+
+  function triggerSoundCue(key, t, targetTime, fn) {
+    if (t >= targetTime && !triggeredCues.has(key)) {
+      triggeredCues.add(key);
+      fn();
+    }
+  }
+
+  function render(now) {
+    elapsed = ((now - startTime) / 1000);
+    if (elapsed >= TOTAL_DURATION) {
+      startTime = now;
+      elapsed = 0;
+      triggeredCues.clear();
+    }
+    const t = elapsed;
+
+    // Gentle sound cues when unmuted
+    MOVES.forEach((m, i) => {
+      triggerSoundCue(`sw_${i}`, t, m.tSwatch, () => playNote(523.25 + i * 65, 0.14, 0.06));
+      triggerSoundCue(`br_${i}`, t, (m.tBridgeStart + m.tBridgeEnd) * 0.5, () => playNote(659.25 + i * 65, 0.16, 0.05));
+      triggerSoundCue(`pl_${i}`, t, m.tPlace, () => {
+        playNote(783.99, 0.18, 0.07);
+        setTimeout(() => playNote(1046.5, 0.24, 0.06), 70);
+      });
+    });
+
+    drawBackground(t);
+    drawAppChrome(t);
+
+    // Determine state from timeline
+    let selectedColor = PAL.gold;
+    let placedCount = 0;
+    let mirrorGlow = 0;
+    let dockTapPulse = 0;
+
+    // Active move tracking
+    let activeBridge = null;
+    let cursorX = 880, cursorY = 670, cursorPress = 0, cursorHold = null, cursorAlpha = 1;
+    let princessArm = 0, princessHappy = 0, princessNod = 0, princessLookX = 0.7;
+
+    // Compute placed tiles & active cursor interpolation
+    const placedTiles = [];
+    const popScales = {};
+    const sourceHighlights = {};
+    const targetHighlights = {};
+
+    MOVES.forEach((m, idx) => {
+      if (t >= m.tSwatch) {
+        selectedColor = m.color;
+      }
+      if (t >= m.tSwatch && t < m.tSwatch + 0.35) {
+        dockTapPulse = Math.sin(((t - m.tSwatch) / 0.35) * Math.PI);
+      }
+      if (t >= m.tBridgeStart && t <= m.tPlace) {
+        sourceHighlights[`${m.r}_${m.d}`] = 1;
+        if (t >= (m.tBridgeStart + m.tBridgeEnd) * 0.5) {
+          targetHighlights[`${m.r}_${m.d}`] = 1;
+        }
+      }
+      if (t >= m.tBridgeStart && t <= m.tBridgeEnd) {
+        const bp = (t - m.tBridgeStart) / (m.tBridgeEnd - m.tBridgeStart);
+        activeBridge = { r: m.r, d: m.d, p: bp, color: m.color };
+        mirrorGlow = Math.max(mirrorGlow, Math.sin(bp * Math.PI));
+        princessArm = Math.max(princessArm, Math.sin(bp * Math.PI) * 0.9);
+      }
+      if (t >= m.tPlace) {
+        placedCount++;
+        placedTiles.push(m);
+        const dt = t - m.tPlace;
+        popScales[`${m.r}_${m.d}`] = dt < 0.4 ? easeOutBack(dt / 0.4) : 1;
+        if (dt < 0.7) {
+          princessHappy = 1;
+          princessNod = Math.sin((dt / 0.7) * Math.PI);
+        }
+      }
+    });
+
+    // Cursor path across the 3 demonstration steps
+    if (t < 1.5) {
+      cursorAlpha = clamp01((t - 0.6) / 0.7);
+      const sw0 = swatchPos(0);
+      cursorX = sw0.x + 80 * (1 - easeInOutCubic(clamp01(t / 1.5)));
+      cursorY = sw0.y + 30 * (1 - easeInOutCubic(clamp01(t / 1.5)));
+    } else {
+      for (let i = 0; i < MOVES.length; i++) {
+        const m = MOVES[i];
+        const nextStart = i < MOVES.length - 1 ? MOVES[i + 1].tStart : 15.2;
+        if (t >= m.tStart && t < nextStart) {
+          const sw = swatchPos(m.swatchIdx);
+          const L = leftCellCenter(m.r, m.d);
+          const R = rightCellCenter(m.r, m.d);
+
+          if (t < m.tSwatch) {
+            // Move to color swatch
+            const prevPos = i === 0 ? { x: sw.x, y: sw.y } : rightCellCenter(MOVES[i - 1].r, MOVES[i - 1].d);
+            const u = easeInOutCubic((t - m.tStart) / (m.tSwatch - m.tStart));
+            cursorX = prevPos.x + (sw.x - prevPos.x) * u;
+            cursorY = prevPos.y + (sw.y + 12 - prevPos.y) * u;
+          } else if (t < m.tBridgeStart) {
+            // Tap swatch & point near left source tile
+            const u = easeInOutCubic((t - m.tSwatch) / (m.tBridgeStart - m.tSwatch));
+            cursorPress = u < 0.45 ? Math.sin((u / 0.45) * Math.PI) : 0;
+            cursorHold = m.color;
+            cursorX = sw.x + (L.x + 10 - sw.x) * u;
+            cursorY = sw.y + 12 + (L.y + 18 - (sw.y + 12)) * u;
+          } else if (t < m.tBridgeEnd) {
+            // Trace across mirror from Left source to Right target
+            const u = easeInOutCubic((t - m.tBridgeStart) / (m.tBridgeEnd - m.tBridgeStart));
+            cursorHold = m.color;
+            cursorX = L.x + 10 + (R.x + 10 - (L.x + 10)) * u;
+            cursorY = L.y + 18 - Math.sin(u * Math.PI) * 28;
+          } else if (t < m.tPlace) {
+            // Arrive at Right target cell & press to place!
+            const u = (t - m.tBridgeEnd) / (m.tPlace - m.tBridgeEnd);
+            cursorHold = m.color;
+            cursorX = R.x + 10;
+            cursorY = R.y + 16;
+            cursorPress = u > 0.55 ? Math.sin(((u - 0.55) / 0.45) * Math.PI * 0.5) : 0;
+          } else {
+            // Release after placing
+            const u = clamp01((t - m.tPlace) / 0.5);
+            cursorPress = (1 - u) * 0.7;
+            cursorX = R.x + 14 + u * 18;
+            cursorY = R.y + 16 + u * 14;
+          }
+          break;
+        }
+      }
+    }
+
+    // Final unfinished phase (15.2s .. 17.6s):
+    // Hand gently hovers near the 4th unsolved tile (r=1, d=1) with an inviting pulse, leaving 5 tiles unsolved!
+    let nextHintPulse = 0;
+    if (t >= 15.2) {
+      const u = clamp01((t - 15.2) / 1.0);
+      const prevR = rightCellCenter(MOVES[2].r, MOVES[2].d);
+      const hintTarget = rightCellCenter(1, 1); // Next unsolved mirror spot
+      cursorX = prevR.x + 32 + (hintTarget.x + 22 - (prevR.x + 32)) * easeInOutCubic(u);
+      cursorY = prevR.y + 30 + (hintTarget.y + 24 - (prevR.y + 30)) * easeInOutCubic(u);
+      nextHintPulse = 0.5 + 0.5 * Math.sin((t - 15.2) * 6.0);
+      sourceHighlights['1_1'] = nextHintPulse * 0.85;
+      targetHighlights['1_1'] = nextHintPulse * 0.9;
+      princessHappy = 1;
+      princessArm = 0.45 + 0.15 * Math.sin(t * 4);
+    }
+
+    // Draw Left Grid (Fixed Question Pattern)
+    const leftLookup = {};
+    PATTERN.forEach(p => { leftLookup[`${p.r}_${p.d}`] = p.color; });
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let d = 0; d < COLS; d++) {
+        const cPos = leftCellCenter(r, d);
+        const col = leftLookup[`${r}_${d}`] || null;
+        const hl = sourceHighlights[`${r}_${d}`] || 0;
+        drawCellTile(cPos.x, cPos.y, col, 1, hl);
+      }
+    }
+
+    // Draw Right Grid (Player Answer Area - starts empty, receives only 3 tiles!)
+    const rightLookup = {};
+    placedTiles.forEach(p => { rightLookup[`${p.r}_${p.d}`] = p.color; });
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let d = 0; d < COLS; d++) {
+        const cPos = rightCellCenter(r, d);
+        const col = rightLookup[`${r}_${d}`] || null;
+        const sc = popScales[`${r}_${d}`] || 1;
+        const hl = targetHighlights[`${r}_${d}`] || 0;
+        drawCellTile(cPos.x, cPos.y, col, col ? sc : 1, hl);
+      }
+    }
+
+    // Draw Central Mirror Pillar
+    drawCentralMirror(t, mirrorGlow);
+
+    // Draw Symmetric Hop Bridge if active
+    if (activeBridge) {
+      drawMirrorHopBridge(activeBridge.r, activeBridge.d, activeBridge.p, activeBridge.color);
+    }
+
+    // Sparkle bursts on placement
+    MOVES.forEach(m => {
+      if (t >= m.tPlace && t < m.tPlace + 0.55) {
+        const rc = rightCellCenter(m.r, m.d);
+        drawSparkleBurst(rc.x, rc.y, (t - m.tPlace) / 0.55, m.color);
+      }
+    });
+
+    // Draw Bottom Color Swatch Dock (shows 0/8 -> 1/8 -> 2/8 -> 3/8, never completes 8/8!)
+    drawBottomDock(selectedColor, placedCount, dockTapPulse);
+
+    // Draw Princess standing beside the puzzle board on the lower-left lawn
+    drawPrincess(108, 595, {
+      time: t,
+      nod: princessNod,
+      lookX: princessLookX,
+      armRaise: princessArm,
+      happy: princessHappy
+    });
+
+    // Draw Floating Helper Hand Cursor
+    if (cursorAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = cursorAlpha;
+      drawHandCursor(cursorX, cursorY, cursorPress, cursorHold);
+      ctx.restore();
+    }
+
+    // Soft transition veil at very start/end of loop (0.35s)
+    if (t < 0.35 || t > TOTAL_DURATION - 0.4) {
+      const fade = t < 0.35 ? 1 - t / 0.35 : (t - (TOTAL_DURATION - 0.4)) / 0.4;
+      ctx.save();
+      ctx.globalAlpha = clamp01(fade) * 0.55;
+      ctx.fillStyle = '#FFFDF7';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  // Click / Tap handling: sound button, replay button, or tap anywhere to replay from 0s
+  canvas.addEventListener('pointerdown', (e) => {
+    ensureAudio();
+    const rect = canvas.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * W;
+    const y = ((e.clientY - rect.top) / rect.height) * H;
+
+    // Mute button hitbox (1026..1082, 22..78)
+    if (x >= 1020 && x <= 1086 && y >= 16 && y <= 84) {
+      muted = !muted;
+      if (!muted) playNote(659.25, 0.12, 0.06);
+      return;
+    }
+
+    // Tap replay icon or anywhere on stage restarts demonstration cleanly
+    startTime = performance.now();
+    triggeredCues.clear();
+    playNote(587.33, 0.14, 0.06);
+  });
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
