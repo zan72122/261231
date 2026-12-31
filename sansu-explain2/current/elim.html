@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>&#8203;</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #79C7EE;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+  #stage-frame {
+    position: relative;
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    aspect-ratio: 16 / 9;
+    background-color: #9BE0F8;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  #scene {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+<div id="stage-frame">
+  <canvas id="scene" width="1920" height="1080"></canvas>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  const STAGE_W = 1920;
+  const STAGE_H = 1080;
+  const DURATION = 15.0;
+
+  const canvas = document.getElementById('scene');
+  const stageFrame = document.getElementById('stage-frame');
+  const ctx = canvas.getContext('2d');
+
+  let dpr = 1;
+  let isPlaying = false;
+  let startTimeMs = 0;
+  let currentSec = 0;
+  let rafId = null;
+
+  // WebAudio celesta & music-box synthesizer (zero external dependencies)
+  let audioCtx = null;
+  let activeMasterGain = null;
+  const firedCues = new Set();
+
+  const SOUND_CUES = [
+    // Sunny opening chord
+    { t: 0.15, notes: [587.33, 739.99], dur: 0.52, vol: 0.09, gap: 0.13 },
+    { t: 1.10, notes: [659.25, 880.00], dur: 0.42, vol: 0.08, gap: 0.12 },
+
+    // Try 1: Offer Red Apple to Bear -> troubled face refusal
+    { t: 1.92, notes: [739.99], dur: 0.30, vol: 0.09, gap: 0 },
+    { t: 2.22, notes: [554.37, 440.00], dur: 0.34, vol: 0.10, gap: 0.22 },
+
+    // Try 2: Offer Red Apple to Panda -> troubled face refusal
+    { t: 3.82, notes: [739.99], dur: 0.30, vol: 0.09, gap: 0 },
+    { t: 4.12, notes: [493.88, 392.00], dur: 0.34, vol: 0.10, gap: 0.22 },
+
+    // Deduction 1: Only Cat remains -> serve Red Apple to Cat!
+    { t: 5.12, notes: [587.33, 739.99, 880.00], dur: 0.44, vol: 0.11, gap: 0.10 },
+    { t: 6.38, notes: [880.00, 1174.66], dur: 0.52, vol: 0.11, gap: 0.09 },
+
+    // Try 3: Offer Yellow Banana to Bear -> troubled face refusal
+    { t: 8.85, notes: [659.25], dur: 0.30, vol: 0.09, gap: 0 },
+    { t: 9.15, notes: [554.37, 440.00], dur: 0.34, vol: 0.10, gap: 0.22 },
+
+    // Climax Deduction: Banana -> Panda, AND untouched Grapes -> Bear without testing!
+    { t: 9.95,  notes: [659.25, 880.00], dur: 0.40, vol: 0.10, gap: 0.10 },
+    { t: 10.48, notes: [739.99, 987.77, 1174.66], dur: 0.58, vol: 0.12, gap: 0.09 },
+
+    // Confident serving of untouched Grapes to Bear & Banana to Panda + joyful picnic
+    { t: 11.72, notes: [739.99, 880.00], dur: 0.40, vol: 0.10, gap: 0.10 },
+    { t: 12.42, notes: [880.00, 1174.66], dur: 0.48, vol: 0.11, gap: 0.10 },
+    { t: 12.95, notes: [587.33, 739.99, 880.00, 1174.66], dur: 0.92, vol: 0.12, gap: 0.10 }
+  ];
+
+  function unlockAudio() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!audioCtx) {
+      try {
+        audioCtx = new AudioCtx();
+      } catch (e) {
+        audioCtx = null;
+        return;
+      }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(function () {});
+    }
+  }
+
+  function resetAudioRun() {
+    firedCues.clear();
+    if (!audioCtx) return;
+    if (activeMasterGain) {
+      try {
+        const now = audioCtx.currentTime;
+        activeMasterGain.gain.cancelScheduledValues(now);
+        activeMasterGain.gain.setValueAtTime(activeMasterGain.gain.value, now);
+        activeMasterGain.gain.linearRampToValueAtTime(0.0001, now + 0.04);
+      } catch (e) {}
+    }
+    try {
+      activeMasterGain = audioCtx.createGain();
+      activeMasterGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+      activeMasterGain.connect(audioCtx.destination);
+    } catch (e) {
+      activeMasterGain = null;
+    }
+  }
+
+  function playCelestaNote(freq, delaySec, durationSec, volume) {
+    if (!audioCtx || audioCtx.state !== 'running' || !activeMasterGain) return;
+    const now = audioCtx.currentTime + delaySec;
+
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const g2 = audioCtx.createGain();
+
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, now);
+
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq * 2.0, now);
+    g2.gain.setValueAtTime(0.15, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+    osc1.connect(gain);
+    osc2.connect(g2);
+    g2.connect(gain);
+    gain.connect(activeMasterGain);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + durationSec + 0.03);
+    osc2.stop(now + durationSec + 0.03);
+  }
+
+  function processAudioCues(t) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    for (let i = 0; i < SOUND_CUES.length; i++) {
+      if (firedCues.has(i)) continue;
+      const cue = SOUND_CUES[i];
+      if (t >= cue.t && t < cue.t + 0.25) {
+        firedCues.add(i);
+        for (let n = 0; n < cue.notes.length; n++) {
+          playCelestaNote(cue.notes[n], n * cue.gap, cue.dur, cue.vol);
+        }
+      }
+    }
+  }
+
+  // Math & easing helpers
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+  function prog(t, t0, t1) {
+    if (t <= t0) return 0;
+    if (t >= t1) return 1;
+    return (t - t0) / (t1 - t0);
+  }
+  function easeInOut(u) {
+    return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+  }
+  function easeOutCubic(u) {
+    return 1 - Math.pow(1 - u, 3);
+  }
+  function lerp(a, b, u) {
+    return a + (b - a) * u;
+  }
+  function arcMove(x0, y0, x1, y1, lift, u) {
+    const e = easeInOut(clamp(u, 0, 1));
+    return {
+      x: lerp(x0, x1, e),
+      y: lerp(y0, y1, e) - Math.sin(Math.PI * e) * lift
+    };
+  }
+
+  // Flat-design vector primitives (ZERO strokes, ZERO gradients, ZERO shadows)
+  function fillCircle(x, y, r, color) {
+    if (r <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillEllipse(x, y, rx, ry, rot, color) {
+    if (rx <= 0 || ry <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillRoundRect(x, y, w, h, r, color) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillArch(cx, topY, w, h, color) {
+    const r = w * 0.5;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx, topY + r, r, Math.PI, 0, false);
+    ctx.lineTo(cx + r, topY + h);
+    ctx.lineTo(cx - r, topY + h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillPoly(pts, color) {
+    if (!pts.length) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i][0], pts[i][1]);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillCapsule(x0, y0, x1, y1, r, color) {
+    const angle = Math.atan2(y1 - y0, x1 - x0);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x0, y0, r, angle + Math.PI * 0.5, angle + Math.PI * 1.5, false);
+    ctx.arc(x1, y1, r, angle - Math.PI * 0.5, angle + Math.PI * 0.5, false);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Filled small rounded arc mouth (pure fill, zero stroke; positive curve = smile, negative = troubled)
+  function fillSmallArcMouth(cx, cy, halfW, curve, thickness, color) {
+    const r = thickness * 0.5;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(cx - halfW, cy - r);
+    ctx.quadraticCurveTo(cx, cy + curve - r, cx + halfW, cy - r);
+    ctx.arc(cx + halfW, cy, r, -Math.PI * 0.5, Math.PI * 0.5, false);
+    ctx.quadraticCurveTo(cx, cy + curve + r, cx - halfW, cy + r);
+    ctx.arc(cx - halfW, cy, r, Math.PI * 0.5, Math.PI * 1.5, false);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Strict minimalist face: ONLY dot eyes and small arc mouth
+  function drawMinimalFace(cx, cy, eyeSpan, eyeR, gazeX, gazeY, blink, eyeSquash, mouthYOff, mouthW, mouthCurve, color) {
+    const exL = cx - eyeSpan + gazeX;
+    const exR = cx + eyeSpan + gazeX;
+    const ey = cy - 6 + gazeY;
+    const ry = Math.max(1.8, eyeR * (1 - blink * 0.8) * eyeSquash);
+    fillEllipse(exL, ey, eyeR, ry, 0, color);
+    fillEllipse(exR, ey, eyeR, ry, 0, color);
+    fillSmallArcMouth(cx + gazeX * 0.4, cy + mouthYOff + gazeY * 0.3, mouthW, mouthCurve, 5.2, color);
+  }
+
+  // Layout anchors
+  const STAND_SPOTS = {
+    banana: { x: 410, y: 598 },
+    grapes: { x: 525, y: 598 },
+    apple:  { x: 640, y: 598 }
+  };
+
+  const FRIENDS = [
+    { id: 'bear',  x: 960,  plateY: 608 },
+    { id: 'panda', x: 1300, plateY: 608 },
+    { id: 'cat',   x: 1640, plateY: 608 }
+  ];
+
+  const PRINCESS_FEET_Y = 1020;
+
+  // Game worldview background: Castle-town blue hills + castle + sunny daisy picnic meadow
+  function drawCloud(cx, cy, s, color) {
+    fillRoundRect(cx - 86 * s, cy, 172 * s, 34 * s, 17 * s, color);
+    fillCircle(cx - 44 * s, cy + 2 * s, 32 * s, color);
+    fillCircle(cx + 4 * s,  cy - 14 * s, 44 * s, color);
+    fillCircle(cx + 50 * s, cy + 4 * s, 28 * s, color);
+  }
+
+  function drawDaisy(cx, cy, r, sway) {
+    const px = cx + sway;
+    for (let k = 0; k < 5; k++) {
+      const a = (k * Math.PI * 2) / 5 - Math.PI * 0.5;
+      fillCircle(px + Math.cos(a) * r * 0.72, cy + Math.sin(a) * r * 0.72, r * 0.54, '#FFFFFF');
+    }
+    fillCircle(px, cy, r * 0.44, '#FFCE34');
+  }
+
+  function drawCastleAndTown(t) {
+    // Seamless crisp flat sky plane (ref_princess_01.png & castletown.png)
+    ctx.fillStyle = '#9BE0F8';
+    ctx.fillRect(0, 0, STAGE_W, 500);
+
+    // Gentle clouds
+    const drift = Math.sin(t * 0.42) * 14;
+    drawCloud(210 + drift, 124, 1.05, '#E2F6FF');
+    drawCloud(960 - drift * 0.7, 98, 0.88, '#EAF8FF');
+    drawCloud(1570 + drift * 0.9, 130, 1.12, '#E2F6FF');
+
+    // Distant pale blue hills
+    fillEllipse(420, 445, 580, 145, 0, '#6BC5EE');
+    fillEllipse(1520, 440, 620, 150, 0, '#6BC5EE');
+
+    // Iconic 3-tower Blue Castle on left-center hill (castletown.png & ref_princess_01.png)
+    const cx = 370;
+    const cy = 375;
+    fillRoundRect(cx - 102, cy - 82, 204, 100, 4, '#6AC6F0');
+    // Left tower
+    fillRoundRect(cx - 134, cy - 110, 64, 128, 4, '#83D4F7');
+    fillPoly([[cx - 146, cy - 108], [cx - 102, cy - 172], [cx - 58, cy - 108]], '#247DBB');
+    fillArch(cx - 102, cy - 84, 20, 34, '#16588E');
+    // Right tower
+    fillRoundRect(cx + 70, cy - 110, 64, 128, 4, '#83D4F7');
+    fillPoly([[cx + 58, cy - 108], [cx + 102, cy - 172], [cx + 146, cy - 108]], '#247DBB');
+    fillArch(cx + 102, cy - 84, 20, 34, '#16588E');
+    // Center tall keep
+    fillRoundRect(cx - 54, cy - 166, 108, 120, 4, '#8FD9F9');
+    fillRoundRect(cx, cy - 166, 54, 120, 2, '#6AC6F0');
+    fillPoly([[cx - 68, cy - 164], [cx, cy - 252], [cx + 68, cy - 164]], '#247DBB');
+    // Spire flagpole & waving coral pennant
+    fillRoundRect(cx - 3, cy - 284, 6, 36, 3, '#16588E');
+    const wave = Math.sin(t * 3.2) * 4;
+    ctx.fillStyle = '#E86A48';
+    ctx.beginPath();
+    ctx.moveTo(cx + 2, cy - 283);
+    ctx.quadraticCurveTo(cx + 28, cy - 289 + wave, cx + 54, cy - 275 - wave * 0.6);
+    ctx.quadraticCurveTo(cx + 28, cy - 266 + wave, cx + 2, cy - 267);
+    ctx.closePath();
+    ctx.fill();
+    // Keep windows & main gate
+    fillArch(cx - 20, cy - 142, 18, 32, '#16588E');
+    fillArch(cx + 20, cy - 142, 18, 32, '#16588E');
+    fillArch(cx, cy - 58, 38, 52, '#124B7A');
+
+    // Distant Castle-Town terracotta-roof cottages on right hill (castletown.png)
+    const tx = 1715;
+    const ty = 388;
+    fillRoundRect(tx - 66, ty - 74, 88, 86, 4, '#83D4F7');
+    fillPoly([[tx - 80, ty - 70], [tx - 22, ty - 120], [tx + 36, ty - 70]], '#D96A4A');
+    fillArch(tx - 22, ty - 52, 22, 42, '#1E6CA6');
+
+    fillRoundRect(tx + 24, ty - 92, 96, 104, 4, '#6AC6F0');
+    fillRoundRect(tx + 36, ty - 128, 20, 44, 3, '#247DBB');
+    fillPoly([[tx + 10, ty - 88], [tx + 72, ty - 144], [tx + 134, ty - 88]], '#C4573D');
+    fillArch(tx + 72, ty - 76, 20, 28, '#16588E');
+
+    // Mid-distance cerulean & cobalt hills + rounded bush silhouettes
+    fillEllipse(340, 462, 520, 118, 0, '#2C92C5');
+    fillEllipse(1040, 472, 620, 115, 0, '#2583B5');
+    fillEllipse(1690, 458, 460, 116, 0, '#2C92C5');
+
+    const blueBushes = [80, 175, 525, 610, 1460, 1555, 1845];
+    for (let i = 0; i < blueBushes.length; i++) {
+      fillCircle(blueBushes[i], 438 + (i % 2) * 10, 44 + (i % 3) * 8, '#13689E');
+    }
+
+    // Sunny green picnic meadow (elim_lv1.jpg & elim_lv8.jpg)
+    fillEllipse(520, 560, 860, 165, 0, '#9BE070');
+    fillEllipse(1460, 552, 820, 165, 0, '#8ED662');
+    ctx.fillStyle = '#82CC57';
+    ctx.fillRect(0, 492, STAGE_W, 290);
+
+    // Scalloped green meadow bushes along horizon
+    for (let bx = 30; bx <= STAGE_W + 30; bx += 86) {
+      fillCircle(bx, 502 + ((bx / 86) % 2) * 8, 52, '#6EC048');
+    }
+
+    // Little white meadow daisies (elim_lv1.jpg & elim_lv8.jpg)
+    const sway = Math.sin(t * 2.1) * 2.5;
+    const flowers = [
+      [115, 510, 14], [248, 534, 12], [685, 516, 13], [770, 496, 11],
+      [1128, 508, 13], [1472, 512, 13], [1828, 504, 14], [1884, 536, 11]
+    ];
+    for (let i = 0; i < flowers.length; i++) {
+      drawDaisy(flowers[i][0], flowers[i][1], flowers[i][2], sway * (i % 2 === 0 ? 1 : -1));
+    }
+
+    // Foreground sunlit courtyard pathway (castletown.png)
+    ctx.fillStyle = '#73BE4E';
+    ctx.fillRect(0, 756, STAGE_W, 26);
+    ctx.fillStyle = '#E4F5FC';
+    ctx.fillRect(0, 782, STAGE_W, STAGE_H - 782);
+
+    // Subtle flat stepping stones along walkway
+    const stones = [
+      [170, 982, 110, 26], [330, 1022, 124, 28], [580, 990, 116, 26],
+      [860, 1026, 130, 28], [1145, 988, 120, 26], [1435, 1024, 128, 28], [1710, 990, 118, 26]
+    ];
+    for (let i = 0; i < stones.length; i++) {
+      const s = stones[i];
+      fillRoundRect(s[0], s[1], s[2], s[3], 12, '#CBE8F8');
+    }
+  }
+
+  // Left wooden picnic serving stand
+  function drawServingStand() {
+    fillEllipse(525, 868, 178, 24, 0, '#C5E2F2');
+    fillRoundRect(408, 650, 44, 214, 22, '#B67643');
+    fillRoundRect(598, 650, 44, 214, 22, '#B67643');
+    fillRoundRect(390, 836, 270, 32, 16, '#C78550');
+
+    // Warm cream snack tray (echoing elim_lv1.jpg tray palette)
+    fillRoundRect(334, 578, 382, 98, 42, '#D39356');
+    fillRoundRect(334, 564, 382, 94, 42, '#FFF5D6');
+    fillRoundRect(352, 577, 346, 68, 30, '#FCE9B5');
+
+    fillEllipse(STAND_SPOTS.banana.x, STAND_SPOTS.banana.y + 18, 44, 20, 0, '#EED28E');
+    fillEllipse(STAND_SPOTS.grapes.x, STAND_SPOTS.grapes.y + 18, 44, 20, 0, '#EED28E');
+    fillEllipse(STAND_SPOTS.apple.x,  STAND_SPOTS.apple.y + 18,  44, 20, 0, '#EED28E');
+  }
+
+  // Peach-pink gingham picnic table & double-rimmed blue/white plates (elim_lv1.jpg & elim_lv8.jpg)
+  function drawPicnicTable(plateGlows) {
+    fillEllipse(885,  872, 74, 20, 0, '#C5E2F2');
+    fillEllipse(1715, 872, 74, 20, 0, '#C5E2F2');
+    fillRoundRect(856,  690, 58, 180, 26, '#B67643');
+    fillRoundRect(1686, 690, 58, 180, 26, '#B67643');
+
+    // Tablecloth shadow skirt
+    fillRoundRect(772, 560, 1056, 174, 48, '#E39A80');
+
+    // Clipped peach-pink gingham tablecloth
+    ctx.save();
+    ctx.beginPath();
+    const tx = 772, ty = 546, tw = 1056, th = 172, tr = 48;
+    ctx.moveTo(tx + tr, ty);
+    ctx.lineTo(tx + tw - tr, ty);
+    ctx.quadraticCurveTo(tx + tw, ty, tx + tw, ty + tr);
+    ctx.lineTo(tx + tw, ty + th - tr);
+    ctx.quadraticCurveTo(tx + tw, ty + th, tx + tw - tr, ty + th);
+    ctx.lineTo(tx + tr, ty + th);
+    ctx.quadraticCurveTo(tx, ty + th, tx, ty + th - tr);
+    ctx.lineTo(tx, ty + tr);
+    ctx.quadraticCurveTo(tx, ty, tx + tr, ty);
+    ctx.closePath();
+    ctx.clip();
+
+    ctx.fillStyle = '#FFD8C9';
+    ctx.fillRect(tx, ty, tw, th);
+
+    // Gingham soft light squares
+    const cell = 44;
+    ctx.fillStyle = '#FFEBE3';
+    for (let gx = tx; gx < tx + tw; gx += cell * 2) {
+      ctx.fillRect(gx, ty, cell, th);
+    }
+    for (let gy = ty; gy < ty + th; gy += cell * 2) {
+      ctx.fillRect(tx, gy, tw, cell);
+    }
+    ctx.fillStyle = '#FFF7F3';
+    for (let gx = tx; gx < tx + tw; gx += cell * 2) {
+      for (let gy = ty; gy < ty + th; gy += cell * 2) {
+        ctx.fillRect(gx, gy, cell, cell);
+      }
+    }
+    // Subtle tabletop front fold line
+    ctx.fillStyle = '#F5BFA9';
+    ctx.fillRect(tx, 672, tw, 8);
+    ctx.restore();
+
+    // 3 double-rimmed sky-blue & white plates (elim_lv1.jpg & elim_lv8.jpg)
+    for (let i = 0; i < FRIENDS.length; i++) {
+      const px = FRIENDS[i].x;
+      const py = FRIENDS[i].plateY;
+      const glow = plateGlows[i] || 0;
+
+      if (glow > 0.005) {
+        ctx.save();
+        ctx.globalAlpha = glow * 0.62;
+        fillEllipse(px, py, 106 + glow * 14, 72 + glow * 10, 0, '#FFF099');
+        ctx.restore();
+      }
+
+      fillEllipse(px, py + 7, 84, 54, 0, '#E5A892');
+      fillEllipse(px, py, 82, 52, 0, '#66ACE0');
+      fillEllipse(px, py - 1, 74, 46, 0, '#FFFFFF');
+      fillEllipse(px, py, 56, 35, 0, '#A5CEF0');
+      fillEllipse(px, py + 1, 51, 31, 0, '#EFF7FD');
+    }
+  }
+
+  // Animal friends' behavioral state (Bear, Panda, Orange Cat)
+  function getFriendState(id, t) {
+    let shake = 0;
+    let nodBounce = 0;
+    let leanBackY = 0;
+    let earDroop = 0;
+    let pawRaise = 0;
+    let pawWave = 0;
+    let gazeX = 0;
+    let gazeY = 2;
+    let eyeSquash = 1.0;
+    let mouthCurve = 7.5;
+    let mouthW = 11.0;
+    let blink = 0;
+
+    const phaseOff = id === 'bear' ? 0.0 : id === 'panda' ? 2.1 : 4.2;
+    const idleBob = Math.sin(t * 2.3 + phaseOff) * 2.8;
+
+    const bCycle = (t + (id === 'bear' ? 0.8 : id === 'panda' ? 2.0 : 3.2)) % 4.3;
+    if (bCycle > 4.08) {
+      blink = Math.sin(((bCycle - 4.08) / 0.22) * Math.PI);
+    }
+
+    // Beat 1: Red Apple offered to Bear (1.85 -> 3.25) -> Bear makes troubled face!
+    if (t >= 1.75 && t < 3.25) {
+      if (id === 'bear') {
+        gazeY = 6;
+        if (t >= 2.05 && t < 3.20) {
+          const u = prog(t, 2.05, 3.20);
+          const env = Math.sin(u * Math.PI);
+          shake = Math.sin(u * Math.PI * 5) * 18 * env;
+          leanBackY = 6 * env;
+          earDroop = 0.14 * env;
+          pawRaise = env;
+          pawWave = Math.sin(u * Math.PI * 5) * 15 * env;
+          mouthCurve = lerp(7.5, -7.0, env);
+          mouthW = lerp(11.0, 9.5, env);
+          eyeSquash = lerp(1.0, 0.84, env);
+          gazeY = 4;
+        }
+      } else {
+        gazeX = -6;
+      }
+    }
+    // Beat 2: Red Apple offered to Panda (3.65 -> 5.05) -> Panda makes troubled face!
+    else if (t >= 3.65 && t < 5.05) {
+      if (id === 'panda') {
+        gazeY = 6;
+        if (t >= 3.95 && t < 5.02) {
+          const u = prog(t, 3.95, 5.02);
+          const env = Math.sin(u * Math.PI);
+          shake = Math.sin(u * Math.PI * 5) * 18 * env;
+          leanBackY = 6 * env;
+          earDroop = 0.14 * env;
+          pawRaise = env;
+          pawWave = Math.sin(u * Math.PI * 5) * 15 * env;
+          mouthCurve = lerp(7.5, -7.0, env);
+          mouthW = lerp(11.0, 9.5, env);
+          eyeSquash = lerp(1.0, 0.84, env);
+          gazeY = 4;
+        }
+      } else if (id === 'bear') {
+        gazeX = 6;
+      } else if (id === 'cat') {
+        gazeX = -6;
+      }
+    }
+    // Beat 3: Deduction 1 -> Red Apple served to Cat (5.05 -> 7.05)
+    else if (t >= 5.05 && t < 7.15) {
+      if (id === 'cat') {
+        gazeX = lerp(-6, 0, prog(t, 5.6, 6.2));
+        gazeY = 5;
+        if (t >= 6.32) {
+          const u = prog(t, 6.32, 7.10);
+          nodBounce = -Math.sin(u * Math.PI) * 16;
+          pawRaise = Math.sin(u * Math.PI) * 0.92;
+          mouthCurve = 13.0;
+          mouthW = 13.5;
+        }
+      }
+    }
+
+    if (id === 'cat' && t >= 7.15 && t < 14.3) {
+      mouthCurve = 11.0;
+      mouthW = 12.8;
+      gazeY = 5;
+    }
+
+    // Beat 4: Yellow Banana offered to Bear (8.65 -> 9.88) -> Bear makes troubled face!
+    if (t >= 8.65 && t < 9.90) {
+      if (id === 'bear') {
+        gazeY = 6;
+        if (t >= 8.95 && t < 9.88) {
+          const u = prog(t, 8.95, 9.88);
+          const env = Math.sin(u * Math.PI);
+          shake = Math.sin(u * Math.PI * 5) * 18 * env;
+          leanBackY = 6 * env;
+          earDroop = 0.14 * env;
+          pawRaise = env;
+          pawWave = Math.sin(u * Math.PI * 5) * 15 * env;
+          mouthCurve = lerp(7.5, -7.0, env);
+          mouthW = lerp(11.0, 9.5, env);
+          eyeSquash = lerp(1.0, 0.84, env);
+          gazeY = 4;
+        }
+      } else if (id === 'panda') {
+        gazeX = -6;
+      }
+    }
+
+    // Beat 5: Watching Princess deduce both remaining fruits & serve Bear then Panda
+    if (t >= 9.90 && t < 12.60) {
+      if (id === 'bear') {
+        if (t < 11.65) {
+          gazeX = -5;
+          gazeY = 3;
+        } else {
+          const u = clamp(prog(t, 11.68, 12.40), 0, 1);
+          nodBounce = -Math.sin(u * Math.PI) * 16;
+          pawRaise = Math.sin(u * Math.PI) * 0.92;
+          mouthCurve = 13.0;
+          mouthW = 13.5;
+          gazeX = 0;
+          gazeY = 5;
+        }
+      } else if (id === 'panda') {
+        if (t < 12.32) {
+          gazeX = -5;
+          gazeY = 3;
+        } else {
+          const u = clamp(prog(t, 12.32, 12.90), 0, 1);
+          nodBounce = -Math.sin(u * Math.PI) * 16;
+          pawRaise = Math.sin(u * Math.PI) * 0.92;
+          mouthCurve = 13.0;
+          mouthW = 13.5;
+          gazeX = 0;
+          gazeY = 5;
+        }
+      }
+    }
+
+    // Beat 6: Joyful picnic celebration together (12.60 -> 14.30)
+    if (t >= 12.60 && t < 14.32) {
+      const u = t - 12.60;
+      const joyEnv = clamp(prog(t, 12.60, 12.95), 0, 1);
+      nodBounce = -Math.abs(Math.sin(u * 5.4 + phaseOff * 0.4)) * 15 * joyEnv;
+      shake = Math.sin(u * 5.4 + phaseOff * 0.4) * 5 * joyEnv;
+      pawRaise = 0.88 * joyEnv;
+      pawWave = Math.sin(u * 5.4) * 6 * joyEnv;
+      mouthCurve = lerp(mouthCurve, 13.5, joyEnv);
+      mouthW = lerp(mouthW, 13.8, joyEnv);
+      gazeX = 0;
+      gazeY = 4;
+    }
+
+    return {
+      dx: shake,
+      dy: idleBob + nodBounce + leanBackY,
+      earDroop: earDroop,
+      pawRaise: pawRaise,
+      pawWave: pawWave,
+      gazeX: gazeX,
+      gazeY: gazeY,
+      eyeSquash: eyeSquash,
+      mouthCurve: mouthCurve,
+      mouthW: mouthW,
+      blink: blink
+    };
+  }
+
+  function drawBowTie(cx, cy, wingColor, knotColor) {
+    ctx.fillStyle = wingColor;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.quadraticCurveTo(cx - 34, cy - 24, cx - 36, cy);
+    ctx.quadraticCurveTo(cx - 34, cy + 24, cx, cy);
+    ctx.quadraticCurveTo(cx + 34, cy - 24, cx + 36, cy);
+    ctx.quadraticCurveTo(cx + 34, cy + 24, cx, cy);
+    ctx.closePath();
+    ctx.fill();
+    fillCircle(cx - 24, cy, 13, wingColor);
+    fillCircle(cx + 24, cy, 13, wingColor);
+    fillCircle(cx, cy, 11, knotColor);
+  }
+
+  function drawCatEar(cx, cy, rot, outerColor, innerColor) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+
+    ctx.fillStyle = outerColor;
+    ctx.beginPath();
+    ctx.moveTo(-36, 26);
+    ctx.quadraticCurveTo(-26, -38, 0, -45);
+    ctx.quadraticCurveTo(26, -38, 36, 26);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = innerColor;
+    ctx.beginPath();
+    ctx.moveTo(-19, 17);
+    ctx.quadraticCurveTo(-14, -19, 0, -24);
+    ctx.quadraticCurveTo(14, -19, 19, 17);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // Draw Bear, Panda, and Orange Cat seated behind the picnic table (elim_lv8.jpg)
+  function drawFriendsBehindTable(t) {
+    for (let i = 0; i < FRIENDS.length; i++) {
+      const f = FRIENDS[i];
+      const st = getFriendState(f.id, t);
+      const bx = f.x + st.dx * 0.35;
+      const hx = f.x + st.dx;
+      const hy = 382 + st.dy;
+
+      if (f.id === 'bear') {
+        // Honey Bear (elim_lv8.jpg)
+        const earY = hy - 62 + st.earDroop * 36;
+        fillCircle(hx - 66 - st.earDroop * 20, earY, 35, '#F2B05E');
+        fillCircle(hx - 66 - st.earDroop * 20, earY, 19, '#BE722E');
+        fillCircle(hx + 66 + st.earDroop * 20, earY, 35, '#F2B05E');
+        fillCircle(hx + 66 + st.earDroop * 20, earY, 19, '#BE722E');
+
+        fillEllipse(bx, 520 + st.dy * 0.5, 92, 92, 0, '#F2B05E');
+        fillEllipse(bx, 530 + st.dy * 0.5, 58, 58, 0, '#FBE0B4');
+        fillCircle(hx, hy, 88, '#F2B05E');
+        fillEllipse(hx, hy + 26, 36, 24, 0, '#FBE3BE');
+
+        drawBowTie(bx, 476 + st.dy * 0.65, '#22B39A', '#168B77');
+        drawMinimalFace(hx, hy + 4, 30, 7.6, st.gazeX, st.gazeY, st.blink, st.eyeSquash, 21, st.mouthW, st.mouthCurve, '#2B1D19');
+      } else if (f.id === 'panda') {
+        // Panda (elim_lv1.jpg & elim_lv8.jpg)
+        const earY = hy - 62 + st.earDroop * 36;
+        fillCircle(hx - 65 - st.earDroop * 20, earY, 34, '#383C4E');
+        fillCircle(hx + 65 + st.earDroop * 20, earY, 34, '#383C4E');
+
+        fillEllipse(bx, 520 + st.dy * 0.5, 92, 92, 0, '#383C4E');
+        fillEllipse(bx, 534 + st.dy * 0.5, 62, 62, 0, '#FFFFFF');
+        fillCircle(hx, hy, 87, '#FFFFFF');
+
+        // Soft medium-slate panda fur patches so pure single-dot eyes read crisply
+        fillEllipse(hx - 32 + st.gazeX * 0.35, hy - 1 + st.gazeY * 0.35, 22, 27, 0.24, '#8E98AC');
+        fillEllipse(hx + 32 + st.gazeX * 0.35, hy - 1 + st.gazeY * 0.35, 22, 27, -0.24, '#8E98AC');
+
+        drawBowTie(bx, 476 + st.dy * 0.65, '#22B39A', '#168B77');
+        drawMinimalFace(hx, hy + 4, 30, 7.8, st.gazeX, st.gazeY, st.blink, st.eyeSquash, 22, st.mouthW, st.mouthCurve, '#181A24');
+      } else if (f.id === 'cat') {
+        // Orange Tabby Cat (elim_lv1.jpg & elim_lv8.jpg)
+        const tailWag = Math.sin(t * 3.1) * 9;
+        fillCapsule(bx + 70, 526, bx + 114 + tailWag * 0.5, 466, 17, '#F49D52');
+        fillCircle(bx + 118 + tailWag * 0.7, 458, 19, '#F49D52');
+
+        drawCatEar(hx - 56, hy - 52 + st.earDroop * 24, -0.34 - st.earDroop, '#F49D52', '#F79AA8');
+        drawCatEar(hx + 56, hy - 52 + st.earDroop * 24,  0.34 + st.earDroop, '#F49D52', '#F79AA8');
+
+        fillEllipse(bx, 520 + st.dy * 0.5, 88, 92, 0, '#F49D52');
+        fillEllipse(bx, 530 + st.dy * 0.5, 56, 58, 0, '#FFF6EB');
+        fillCircle(hx, hy, 86, '#F49D52');
+
+        // Clipped orange tabby forehead stripes & peaked white blaze (elim_lv1.jpg & elim_lv8.jpg)
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(hx, hy, 86, 0, Math.PI * 2);
+        ctx.clip();
+        fillRoundRect(hx - 7,  hy - 90, 14, 36, 7, '#CE6E2E');
+        fillRoundRect(hx - 31, hy - 86, 13, 30, 6, '#CE6E2E');
+        fillRoundRect(hx + 18, hy - 86, 13, 30, 6, '#CE6E2E');
+        ctx.fillStyle = '#FFF7EE';
+        ctx.beginPath();
+        ctx.moveTo(hx - 64, hy + 72);
+        ctx.quadraticCurveTo(hx - 40, hy + 12, hx, hy - 4);
+        ctx.quadraticCurveTo(hx + 40, hy + 12, hx + 64, hy + 72);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        drawBowTie(bx, 476 + st.dy * 0.65, '#3E82E6', '#2861B8');
+        drawMinimalFace(hx, hy + 4, 29, 7.6, st.gazeX, st.gazeY, st.blink, st.eyeSquash, 21, st.mouthW, st.mouthCurve, '#2B1D19');
+      }
+    }
+  }
+
+  // Animal paws resting on table edge or waving politely during refusals/celebration
+  function drawFriendsPawsOverTable(t) {
+    for (let i = 0; i < FRIENDS.length; i++) {
+      const f = FRIENDS[i];
+      const st = getFriendState(f.id, t);
+      const color = f.id === 'bear' ? '#F2B05E' : f.id === 'panda' ? '#383C4E' : '#F49D52';
+      const padColor = f.id === 'bear' ? '#FCE6C2' : f.id === 'panda' ? '#8E98AC' : '#FFF7EE';
+      const bx = f.x + st.dx * 0.35;
+      const shoulderY = 508 + st.dy * 0.4;
+
+      const restY = 548;
+      const upY = 472 + st.dy * 0.4;
+      const py = lerp(restY, upY, st.pawRaise);
+      const spread = lerp(60, 106, st.pawRaise);
+
+      const lx = bx - spread + st.pawWave;
+      const rx = bx + spread + st.pawWave;
+
+      if (st.pawRaise > 0.08) {
+        fillCapsule(bx - 54, shoulderY, lx, py, 17, color);
+        fillCapsule(bx + 54, shoulderY, rx, py, 17, color);
+      }
+
+      fillCircle(lx, py, 22, color);
+      fillCircle(rx, py, 22, color);
+
+      if (st.pawRaise > 0.25) {
+        ctx.save();
+        ctx.globalAlpha = clamp((st.pawRaise - 0.25) / 0.5, 0, 1);
+        fillCircle(lx, py + 2, 10, padColor);
+        fillCircle(rx, py + 2, 10, padColor);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Three colorful flat-design fruits (Red Apple, Yellow Banana, Purple Grapes)
+  function drawApple(x, y, scale) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    fillRoundRect(-4, -52, 9, 20, 4, '#7A4930');
+    fillEllipse(17, -43, 18, 9, -0.34, '#53C468');
+    fillCircle(-13, 0, 32, '#F04E58');
+    fillCircle(13,  0, 32, '#F04E58');
+    fillCircle(0,   6, 31, '#F04E58');
+    fillCircle(-16, -9, 10, '#FF7E86');
+
+    ctx.restore();
+  }
+
+  function drawBanana(x, y, scale) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = '#F6BC24';
+    ctx.beginPath();
+    ctx.moveTo(-42, 4);
+    ctx.quadraticCurveTo(-8, 46, 42, -16);
+    ctx.quadraticCurveTo(46, -28, 36, -34);
+    ctx.quadraticCurveTo(-2, 16, -38, -6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#FFDA44';
+    ctx.beginPath();
+    ctx.moveTo(-40, -2);
+    ctx.quadraticCurveTo(-4, 34, 39, -22);
+    ctx.quadraticCurveTo(36, -32, 31, -33);
+    ctx.quadraticCurveTo(-4, 10, -36, -9);
+    ctx.closePath();
+    ctx.fill();
+
+    fillCircle(-39, -3, 6, '#8B5932');
+    fillRoundRect(31, -41, 10, 12, 4, '#8B5932');
+
+    ctx.restore();
+  }
+
+  function drawGrapes(x, y, scale) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    fillRoundRect(-4, -52, 8, 19, 4, '#7A4930');
+    fillEllipse(15, -43, 17, 9, -0.3, '#53C468');
+
+    fillCircle(-21, -16, 17, '#7D56C0');
+    fillCircle(21,  -16, 17, '#7D56C0');
+    fillCircle(0,   -18, 18, '#956FD8');
+    fillCircle(-12,   4, 18, '#956FD8');
+    fillCircle(12,    4, 18, '#7D56C0');
+    fillCircle(0,    22, 17, '#8963CC');
+
+    ctx.restore();
+  }
+
+  function drawSnackWithGlow(kind, item) {
+    if (item.glow > 0.005) {
+      ctx.save();
+      ctx.globalAlpha = item.glow * 0.62;
+      fillCircle(item.x, item.y - 2, 60 + item.glow * 12, '#FFF099');
+      ctx.restore();
+    }
+    if (kind === 'banana') drawBanana(item.x, item.y, item.s);
+    else if (kind === 'grapes') drawGrapes(item.x, item.y, item.s);
+    else if (kind === 'apple') drawApple(item.x, item.y, item.s);
+  }
+
+  // Unified timeline for Princess walking, expressions, snacks, and realization glows
+  function getSceneState(t) {
+    let px = 245;
+    let facing = 1; // 1 = right-3/4, -1 = left-3/4
+    let walkDist = 0;
+    let walking = false;
+    let jumpY = 0;
+    let headTilt = 0;
+    let gazeX = 6;
+    let gazeY = -2;
+    let mouthCurve = 7.5;
+    let mouthW = 11.0;
+    let haloSmall = 0;
+    let haloBig = 0;
+    let carryR = false;
+    let carryL = false;
+    let celebrateArms = 0;
+
+    const apple  = { x: STAND_SPOTS.apple.x,  y: STAND_SPOTS.apple.y,  s: 1.0, glow: 0, inHand: false };
+    const banana = { x: STAND_SPOTS.banana.x, y: STAND_SPOTS.banana.y, s: 1.0, glow: 0, inHand: false };
+    const grapes = { x: STAND_SPOTS.grapes.x, y: STAND_SPOTS.grapes.y, s: 1.0, glow: 0, inHand: false };
+    const plateGlows = [0, 0, 0];
+
+    const bearPlate  = { x: FRIENDS[0].x, y: FRIENDS[0].plateY - 12 };
+    const pandaPlate = { x: FRIENDS[1].x, y: FRIENDS[1].plateY - 12 };
+    const catPlate   = { x: FRIENDS[2].x, y: FRIENDS[2].plateY - 12 };
+
+    // Princess X & Walk Schedule
+    if (t < 0.35) {
+      px = 245;
+      facing = 1;
+      headTilt = Math.sin(t * 4.0) * 0.04;
+    } else if (t < 1.15) {
+      const u = easeInOut(prog(t, 0.35, 1.15));
+      px = lerp(245, 565, u);
+      walkDist = (px - 245);
+      walking = true;
+      facing = 1;
+    } else if (t < 1.45) {
+      px = 565;
+      facing = 1;
+      carryR = true;
+    } else if (t < 1.95) {
+      const u = easeInOut(prog(t, 1.45, 1.95));
+      px = lerp(565, 825, u);
+      walkDist = 320 + (px - 565);
+      walking = true;
+      facing = 1;
+      carryR = true;
+    } else if (t < 3.25) {
+      px = 825;
+      facing = 1;
+      carryR = true;
+      gazeY = -5;
+      if (t >= 2.15) {
+        headTilt = -0.09;
+        mouthCurve = 2.0;
+        mouthW = 9.0;
+      }
+    } else if (t < 3.85) {
+      const u = easeInOut(prog(t, 3.25, 3.85));
+      px = lerp(825, 1165, u);
+      walkDist = 580 + (px - 825);
+      walking = true;
+      facing = 1;
+      carryR = true;
+    } else if (t < 5.05) {
+      px = 1165;
+      facing = 1;
+      carryR = true;
+      gazeY = -5;
+      if (t >= 4.05) {
+        headTilt = -0.09;
+        mouthCurve = 2.0;
+        mouthW = 9.0;
+      }
+    } else if (t < 5.75) {
+      px = 1165;
+      facing = 1;
+      carryR = true;
+      const u = prog(t, 5.08, 5.72);
+      haloSmall = u;
+      jumpY = -Math.sin(u * Math.PI) * 18;
+      gazeX = 9;
+      gazeY = -4;
+      mouthCurve = 12.5;
+      mouthW = 13.0;
+    } else if (t < 6.35) {
+      const u = easeInOut(prog(t, 5.75, 6.35));
+      px = lerp(1165, 1505, u);
+      walkDist = 920 + (px - 1165);
+      walking = true;
+      facing = 1;
+      carryR = true;
+      mouthCurve = 11.5;
+    } else if (t < 6.95) {
+      px = 1505;
+      facing = 1;
+      carryR = t < 6.55;
+      mouthCurve = 12.5;
+      mouthW = 13.0;
+      gazeY = -4;
+    } else if (t < 8.15) {
+      const u = easeInOut(prog(t, 6.95, 8.15));
+      px = lerp(1505, 465, u);
+      walkDist = (1505 - px);
+      walking = true;
+      facing = -1;
+    } else if (t < 8.42) {
+      px = 465;
+      facing = 1;
+      carryR = true;
+    } else if (t < 8.90) {
+      const u = easeInOut(prog(t, 8.42, 8.90));
+      px = lerp(465, 825, u);
+      walkDist = (px - 465);
+      walking = true;
+      facing = 1;
+      carryR = true;
+    } else if (t < 9.90) {
+      px = 825;
+      facing = 1;
+      carryR = true;
+      gazeY = -5;
+      if (t >= 9.05) {
+        headTilt = -0.09;
+        mouthCurve = 2.0;
+        mouthW = 9.0;
+      }
+    } else if (t < 10.45) {
+      px = 825;
+      facing = 1;
+      carryR = true;
+      gazeX = 9;
+      gazeY = -4;
+      mouthCurve = 10.5;
+      mouthW = 12.0;
+    } else if (t < 10.95) {
+      px = 825;
+      facing = t < 10.72 ? -1 : 1;
+      carryR = true;
+      const u = prog(t, 10.45, 10.95);
+      haloBig = u;
+      jumpY = -Math.sin(u * Math.PI) * 24;
+      mouthCurve = 14.0;
+      mouthW = 14.0;
+      gazeY = -3;
+    } else if (t < 11.32) {
+      const u = easeInOut(prog(t, 10.95, 11.32));
+      px = lerp(825, 610, u);
+      walkDist = (825 - px);
+      walking = true;
+      facing = -1;
+      carryR = true;
+      carryL = t >= 11.20;
+      mouthCurve = 13.0;
+    } else if (t < 11.72) {
+      const u = easeInOut(prog(t, 11.32, 11.72));
+      px = lerp(610, 825, u);
+      walkDist = (px - 610);
+      walking = true;
+      facing = 1;
+      carryR = true;
+      carryL = true;
+      mouthCurve = 13.5;
+    } else if (t < 11.95) {
+      px = 825;
+      facing = 1;
+      carryR = true;
+      carryL = false;
+      mouthCurve = 13.5;
+      gazeY = -4;
+    } else if (t < 12.42) {
+      const u = easeInOut(prog(t, 11.95, 12.42));
+      px = lerp(825, 1165, u);
+      walkDist = 215 + (px - 825);
+      walking = true;
+      facing = 1;
+      carryR = t < 12.35;
+      mouthCurve = 13.5;
+    } else {
+      const u = easeInOut(prog(t, 12.45, 12.90));
+      px = lerp(1165, 720, u);
+      if (t < 12.90) {
+        walkDist = (1165 - px);
+        walking = true;
+        facing = -1;
+      } else {
+        facing = 1;
+        const cu = t - 12.90;
+        jumpY = -Math.abs(Math.sin(cu * 5.4)) * 16;
+        headTilt = Math.sin(cu * 5.4) * 0.06;
+        celebrateArms = clamp(prog(t, 12.90, 13.15), 0, 1);
+      }
+      mouthCurve = 14.0;
+      mouthW = 14.2;
+      gazeX = 7;
+      gazeY = -3;
+    }
+
+    const handRestX = px + facing * 90;
+    const handRestY = 824 + jumpY;
+    let leadTarget = null;
+    let secondTarget = null;
+
+    // --- RED APPLE POSITION ---
+    if (t >= 1.15 && t < 1.45) {
+      const p = arcMove(STAND_SPOTS.apple.x, STAND_SPOTS.apple.y, px + 90, 824, 34, prog(t, 1.15, 1.45));
+      apple.x = p.x; apple.y = p.y; apple.s = 1.04; apple.inHand = true;
+      leadTarget = { x: apple.x - 14, y: apple.y + 18 };
+    } else if (t >= 1.45 && t < 6.35) {
+      apple.inHand = true;
+      apple.s = 1.05;
+      let lift = 0;
+      let reachX = 0;
+      if (t >= 1.85 && t < 3.20) {
+        const env = Math.sin(prog(t, 1.85, 3.20) * Math.PI);
+        lift = 112 * env;
+        reachX = 36 * env;
+      } else if (t >= 3.75 && t < 5.02) {
+        const env = Math.sin(prog(t, 3.75, 5.02) * Math.PI);
+        lift = 112 * env;
+        reachX = 36 * env;
+      } else if (t >= 5.08 && t < 5.75) {
+        const g = Math.sin(prog(t, 5.08, 5.75) * Math.PI);
+        apple.glow = g;
+        plateGlows[2] = g;
+        lift = 46 * g;
+      }
+      apple.x = handRestX + reachX;
+      apple.y = handRestY - lift;
+      leadTarget = { x: apple.x - facing * 16, y: apple.y + 20 };
+    } else if (t >= 6.35 && t < 6.68) {
+      const u = prog(t, 6.35, 6.68);
+      const p = arcMove(1505 + 90, 824, catPlate.x, catPlate.y, 78, u);
+      apple.x = p.x; apple.y = p.y; apple.s = lerp(1.05, 1.0, u);
+      apple.inHand = true;
+      if (u < 0.65) leadTarget = { x: lerp(1505 + 90, 1505 + 108, u), y: lerp(824, 725, u) };
+      plateGlows[2] = Math.sin(prog(t, 6.35, 7.05) * Math.PI) * 0.85;
+    } else if (t >= 6.68) {
+      apple.x = catPlate.x; apple.y = catPlate.y; apple.s = 1.0;
+      if (t < 7.05) plateGlows[2] = Math.sin(prog(t, 6.35, 7.05) * Math.PI) * 0.85;
+    }
+
+    // --- YELLOW BANANA POSITION ---
+    if (t >= 8.15 && t < 8.42) {
+      const p = arcMove(STAND_SPOTS.banana.x, STAND_SPOTS.banana.y, 465 + 90, 824, 34, prog(t, 8.15, 8.42));
+      banana.x = p.x; banana.y = p.y; banana.s = 1.04; banana.inHand = true;
+      leadTarget = { x: banana.x - 14, y: banana.y + 18 };
+    } else if (t >= 8.42 && t < 12.28) {
+      banana.inHand = true;
+      banana.s = 1.05;
+      let lift = 0;
+      let reachX = 0;
+      if (t >= 8.78 && t < 9.88) {
+        const env = Math.sin(prog(t, 8.78, 9.88) * Math.PI);
+        lift = 112 * env;
+        reachX = 36 * env;
+      } else if (t >= 9.92 && t < 11.00) {
+        const g = Math.sin(prog(t, 9.92, 11.00) * Math.PI);
+        banana.glow = g;
+        plateGlows[1] = g;
+        lift = 38 * g;
+      }
+      banana.x = px + (facing === 1 ? 94 : -64) + reachX;
+      banana.y = handRestY - lift;
+      leadTarget = { x: banana.x - facing * 14, y: banana.y + 18 };
+    } else if (t >= 12.28 && t < 12.56) {
+      const u = prog(t, 12.28, 12.56);
+      const p = arcMove(1165 + 94, 824, pandaPlate.x, pandaPlate.y, 78, u);
+      banana.x = p.x; banana.y = p.y; banana.s = lerp(1.05, 1.0, u);
+      banana.inHand = true;
+      if (u < 0.65) leadTarget = { x: lerp(1165 + 94, 1165 + 110, u), y: lerp(824, 725, u) };
+      plateGlows[1] = Math.sin(prog(t, 12.28, 12.88) * Math.PI) * 0.85;
+    } else if (t >= 12.56) {
+      banana.x = pandaPlate.x; banana.y = pandaPlate.y; banana.s = 1.0;
+      if (t < 12.88) plateGlows[1] = Math.sin(prog(t, 12.28, 12.88) * Math.PI) * 0.85;
+    }
+
+    // --- PURPLE GRAPES POSITION (NEVER TESTED — DEDUCED BY ELIMINATION!) ---
+    if (t >= 10.42 && t < 11.15) {
+      const g2 = Math.sin(prog(t, 10.42, 11.15) * Math.PI);
+      grapes.glow = g2;
+      plateGlows[0] = g2;
+      grapes.y = STAND_SPOTS.grapes.y - g2 * 14;
+      grapes.s = 1.0 + g2 * 0.07;
+    } else if (t >= 11.15 && t < 11.36) {
+      const p = arcMove(STAND_SPOTS.grapes.x, STAND_SPOTS.grapes.y, 610 - 74, 818, 38, prog(t, 11.15, 11.36));
+      grapes.x = p.x; grapes.y = p.y; grapes.s = 1.05; grapes.inHand = true;
+      secondTarget = { x: grapes.x + 12, y: grapes.y + 18 };
+    } else if (t >= 11.36 && t < 11.68) {
+      grapes.x = px + 48;
+      grapes.y = handRestY - 22;
+      grapes.s = 1.05;
+      grapes.inHand = true;
+      secondTarget = { x: grapes.x - 10, y: grapes.y + 18 };
+    } else if (t >= 11.68 && t < 11.98) {
+      const u = prog(t, 11.68, 11.98);
+      const p = arcMove(825 + 48, 802, bearPlate.x, bearPlate.y, 78, u);
+      grapes.x = p.x; grapes.y = p.y; grapes.s = lerp(1.05, 1.0, u);
+      grapes.inHand = true;
+      if (u < 0.65) secondTarget = { x: lerp(825 + 48, 825 + 78, u), y: lerp(802, 725, u) };
+      plateGlows[0] = Math.sin(prog(t, 11.68, 12.35) * Math.PI) * 0.85;
+    } else if (t >= 11.98) {
+      grapes.x = bearPlate.x; grapes.y = bearPlate.y; grapes.s = 1.0;
+      if (t < 12.35) plateGlows[0] = Math.sin(prog(t, 11.68, 12.35) * Math.PI) * 0.85;
+    }
+
+    // Warm celebration glow across all 3 plates
+    if (t >= 12.70 && t < 14.10) {
+      const cg = Math.sin(prog(t, 12.70, 14.10) * Math.PI) * 0.65;
+      plateGlows[0] = Math.max(plateGlows[0], cg);
+      plateGlows[1] = Math.max(plateGlows[1], cg);
+      plateGlows[2] = Math.max(plateGlows[2], cg);
+    }
+
+    return {
+      princess: {
+        x: px,
+        facing: facing,
+        walkDist: walkDist,
+        walking: walking,
+        jumpY: jumpY,
+        headTilt: headTilt,
+        gazeX: gazeX,
+        gazeY: gazeY,
+        mouthCurve: mouthCurve,
+        mouthW: mouthW,
+        haloSmall: haloSmall,
+        haloBig: haloBig,
+        carryR: carryR,
+        carryL: carryL,
+        leadTarget: leadTarget,
+        secondTarget: secondTarget,
+        celebrateArms: celebrateArms
+      },
+      apple: apple,
+      banana: banana,
+      grapes: grapes,
+      plateGlows: plateGlows
+    };
+  }
+
+  // Heroine: The Princess (strictly faithful to ref_princess_01.png & walk_sheet.png in flat minimalist style)
+  function drawPrincess(p, t, snacksInHand) {
+    const px = p.x;
+    const dir = p.facing;
+    const stridePhase = p.walking ? (p.walkDist / 44) : 0;
+    const walkBounce = p.walking ? -Math.abs(Math.sin(stridePhase)) * 9 : Math.sin(t * 2.4) * 2.5;
+    const bodyY = walkBounce + p.jumpY;
+
+    let blink = 0;
+    const bCycle = (t + 1.4) % 4.1;
+    if (bCycle > 3.88) {
+      blink = Math.sin(((bCycle - 3.88) / 0.22) * Math.PI);
+    }
+
+    const headX = px;
+    const headY = 776 + bodyY;
+
+    // Soft flat circular realization halos (zero symbols)
+    if (p.haloSmall > 0 && p.haloSmall < 1) {
+      ctx.save();
+      ctx.globalAlpha = (1 - p.haloSmall) * 0.54;
+      fillCircle(headX, headY - 16, 94 + easeOutCubic(p.haloSmall) * 68, '#FFE788');
+      ctx.restore();
+    }
+    if (p.haloBig > 0 && p.haloBig < 1) {
+      ctx.save();
+      ctx.globalAlpha = (1 - p.haloBig) * 0.64;
+      fillCircle(headX, headY - 18, 102 + easeOutCubic(p.haloBig) * 102, '#FFE37A');
+      ctx.globalAlpha = (1 - p.haloBig) * 0.44;
+      fillCircle(headX, headY - 18, 74 + easeOutCubic(p.haloBig) * 62, '#FFF6C4');
+      ctx.restore();
+    }
+
+    // Ground contact shadow on walkway
+    const shadowScale = 1 - clamp(-p.jumpY / 110, 0, 0.25);
+    fillEllipse(px, PRINCESS_FEET_Y + 4, 94 * shadowScale, 19 * shadowScale, 0, '#B9DCF0');
+
+    // Lush rounded chestnut-auburn bob hair (ref_princess_01.png & walk_sheet.png)
+    ctx.save();
+    ctx.translate(headX, headY);
+    ctx.rotate(p.headTilt * dir);
+    const hairSwing = p.walking ? Math.sin(stridePhase) * 4 : 0;
+    fillEllipse(-dir * 4, -6, 90, 82, 0, '#A34B31');
+    fillEllipse(-dir * 4, -18, 84, 68, 0, '#B75730');
+
+    // Soft outward-flipped shoulder bob silhouette
+    ctx.fillStyle = '#A34B31';
+    ctx.beginPath();
+    ctx.moveTo(-88, -6);
+    ctx.quadraticCurveTo(-92, 54, -104 + hairSwing, 74);
+    ctx.quadraticCurveTo(-86, 96, -54, 90);
+    ctx.lineTo(54, 90);
+    ctx.quadraticCurveTo(86, 96, 104 + hairSwing, 74);
+    ctx.quadraticCurveTo(92, 54, 88, -6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner back hair depth (#743337 from ref_princess_01.png)
+    fillRoundRect(-62, 38, 124, 52, 22, '#743337');
+    ctx.restore();
+
+    // Legs & crimson Mary-Jane shoes (8-phase stride from walk_sheet.png)
+    const legSwing = p.walking ? Math.sin(stridePhase) * 25 : 0;
+    const footLiftL = p.walking ? Math.max(0, -Math.cos(stridePhase)) * 12 : 0;
+    const footLiftR = p.walking ? Math.max(0,  Math.cos(stridePhase)) * 12 : 0;
+
+    const footBackX  = px - dir * 25 - legSwing * dir;
+    const footFrontX = px + dir * 25 + legSwing * dir;
+    const footBackY  = PRINCESS_FEET_Y - 12 - footLiftL + Math.max(0, p.jumpY * 0.6);
+    const footFrontY = PRINCESS_FEET_Y - 12 - footLiftR + Math.max(0, p.jumpY * 0.6);
+
+    fillCapsule(px - dir * 19, 946 + bodyY, footBackX, footBackY - 4, 14, '#FFE5C4');
+    ctx.save();
+    ctx.translate(footBackX + dir * 4, footBackY);
+    ctx.rotate(p.walking ? -legSwing * 0.008 * dir : 0);
+    fillRoundRect(-23, -12, 46, 24, 12, '#982144');
+    ctx.restore();
+
+    fillCapsule(px + dir * 19, 946 + bodyY, footFrontX, footFrontY - 4, 14, '#FFE8CD');
+    ctx.save();
+    ctx.translate(footFrontX + dir * 5, footFrontY);
+    ctx.rotate(p.walking ? legSwing * 0.008 * dir : 0);
+    fillRoundRect(-24, -12, 48, 24, 12, '#BD214B');
+    ctx.restore();
+
+    // Back arm (coral puff sleeve + crimson cuff + peach hand)
+    const armSwing = p.walking ? Math.sin(stridePhase) * 18 : 0;
+    let backHandX = px - dir * 68 - armSwing * dir * 0.6;
+    let backHandY = 896 + bodyY;
+    if (p.secondTarget) {
+      backHandX = p.secondTarget.x;
+      backHandY = p.secondTarget.y;
+    } else if (p.celebrateArms > 0) {
+      backHandX = lerp(backHandX, px - dir * 84, p.celebrateArms);
+      backHandY = lerp(backHandY, 818 + bodyY, p.celebrateArms);
+    }
+    fillCapsule(px - dir * 36, 860 + bodyY, backHandX, backHandY, 13.5, '#FFCB89');
+    fillCircle(backHandX, backHandY, 16, '#FFCB89');
+    fillCircle(px - dir * 40, 860 + bodyY, 24, '#FF7772');
+    fillCapsule(px - dir * 49, 871 + bodyY, px - dir * 31, 877 + bodyY, 5.5, '#BD214B');
+
+    // Chibi A-line Dress (ref_princess_01.png & walk_sheet.png: rose bodice, crimson sash, 3-panel skirt + crimson hem)
+    const skirtSway = p.walking ? Math.sin(stridePhase) * 5 : 0;
+    fillRoundRect(px - 42, 838 + bodyY, 84, 56, 20, '#F5445D');
+
+    // Flared skirt outer rose-red (#F5445D)
+    ctx.fillStyle = '#F5445D';
+    ctx.beginPath();
+    ctx.moveTo(px - 42, 886 + bodyY);
+    ctx.lineTo(px + 42, 886 + bodyY);
+    ctx.quadraticCurveTo(px + 88, 920 + bodyY, px + 98 + skirtSway, 962 + bodyY);
+    ctx.quadraticCurveTo(px, 975 + bodyY, px - 98 + skirtSway, 962 + bodyY);
+    ctx.quadraticCurveTo(px - 88, 920 + bodyY, px - 42, 886 + bodyY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Skirt center salmon-coral panel (#FF7772)
+    const panelShift = dir * 10;
+    ctx.fillStyle = '#FF7772';
+    ctx.beginPath();
+    ctx.moveTo(px - 18 + panelShift * 0.5, 886 + bodyY);
+    ctx.lineTo(px + 20 + panelShift * 0.5, 886 + bodyY);
+    ctx.lineTo(px + 46 + panelShift + skirtSway, 964 + bodyY);
+    ctx.quadraticCurveTo(px + panelShift + skirtSway, 970 + bodyY, px - 42 + panelShift + skirtSway, 964 + bodyY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crimson skirt hem trim (#BD214B)
+    ctx.fillStyle = '#BD214B';
+    ctx.beginPath();
+    ctx.moveTo(px - 98 + skirtSway, 954 + bodyY);
+    ctx.quadraticCurveTo(px + skirtSway, 967 + bodyY, px + 98 + skirtSway, 954 + bodyY);
+    ctx.lineTo(px + 99 + skirtSway, 965 + bodyY);
+    ctx.quadraticCurveTo(px + skirtSway, 978 + bodyY, px - 99 + skirtSway, 965 + bodyY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crimson waist sash (#BD214B)
+    fillRoundRect(px - 43, 880 + bodyY, 86, 15, 7.5, '#BD214B');
+
+    // White double-scalloped Peter-Pan collar (#FFF8DF) + golden round brooch (#FFCE34)
+    fillEllipse(px - 16 + dir * 4, 848 + bodyY, 21, 14, -0.14, '#FFF8DF');
+    fillEllipse(px + 16 + dir * 4, 848 + bodyY, 21, 14,  0.14, '#FFF8DF');
+    fillCircle(px + dir * 4, 853 + bodyY, 8.5, '#FFCE34');
+
+    // Snacks held in back hand (Purple Grapes)
+    for (let i = 0; i < snacksInHand.length; i++) {
+      if (snacksInHand[i].kind === 'grapes') {
+        drawSnackWithGlow(snacksInHand[i].kind, snacksInHand[i].item);
+      }
+    }
+
+    // Front/Lead arm (physically follows the held snack when reaching up to offer!)
+    let frontHandX = px + dir * 68 + armSwing * dir * 0.7;
+    let frontHandY = 894 + bodyY;
+    if (p.leadTarget) {
+      frontHandX = p.leadTarget.x;
+      frontHandY = p.leadTarget.y;
+    } else if (p.celebrateArms > 0) {
+      frontHandX = lerp(frontHandX, px + dir * 86, p.celebrateArms);
+      frontHandY = lerp(frontHandY, 814 + bodyY, p.celebrateArms);
+    }
+    fillCapsule(px + dir * 35, 860 + bodyY, frontHandX, frontHandY, 13.5, '#FFD798');
+    fillCircle(frontHandX, frontHandY, 16.5, '#FFD798');
+    fillCircle(px + dir * 37, 860 + bodyY, 25, '#FF7772');
+    fillCapsule(px + dir * 26, 873 + bodyY, px + dir * 46, 871 + bodyY, 5.5, '#BD214B');
+
+    // Head + Soft Chibi Cheeks + Sweeping Chestnut Bangs + Golden Crown with Ruby Gem
+    ctx.save();
+    ctx.translate(headX, headY);
+    ctx.rotate(p.headTilt * dir);
+
+    // Round ears (#FFCB89)
+    fillCircle(-70, 10, 15, '#FFCB89');
+    fillCircle(70,  10, 15, '#FFCB89');
+
+    // Soft round chibi face (#FFD798) framed cleanly inside lush hair dome
+    fillEllipse(0, 6, 70, 64, 0, '#FFD798');
+
+    // Sweeping off-center chestnut bangs clipped to upper face curve (ref_princess_01.png)
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 74, 68, 0, 0, Math.PI * 2);
+    ctx.clip();
+    fillEllipse(-20 * dir, -50, 74, 34, -0.20 * dir, '#A34B31');
+    fillEllipse(48 * dir,  -44, 48, 30,  0.28 * dir, '#A34B31');
+    fillEllipse(-14 * dir, -59, 62, 22, -0.12 * dir, '#B75730');
+    ctx.restore();
+
+    // Golden 3-peak Crown (#FFCE34 / #F49B21) with Crimson Ruby Gem (#BD214B)
+    ctx.fillStyle = '#FFCE34';
+    ctx.beginPath();
+    ctx.moveTo(-43, -68);
+    ctx.lineTo(-50, -104);
+    ctx.lineTo(-20, -84);
+    ctx.lineTo(0, -118);
+    ctx.lineTo(20, -84);
+    ctx.lineTo(50, -104);
+    ctx.lineTo(43, -68);
+    ctx.closePath();
+    ctx.fill();
+    fillRoundRect(-44, -76, 88, 14, 7, '#F49B21');
+    fillCircle(-51, -106, 8, '#FFCE34');
+    fillCircle(0,   -120, 9, '#FFCE34');
+    fillCircle(51,  -106, 8, '#FFCE34');
+
+    // Signature crimson diamond-teardrop jewel (#BD214B)
+    ctx.fillStyle = '#BD214B';
+    ctx.beginPath();
+    ctx.moveTo(0, -102);
+    ctx.quadraticCurveTo(9.5, -91, 0, -80);
+    ctx.quadraticCurveTo(-9.5, -91, 0, -102);
+    ctx.closePath();
+    ctx.fill();
+
+    // Strict Minimalist Face: ONLY dot eyes and small arc mouth
+    drawMinimalFace(dir * 8, 14, 24, 7.0, p.gazeX * dir * 0.65, p.gazeY, blink, 1.0, 19, p.mouthW, p.mouthCurve, '#251925');
+
+    ctx.restore();
+
+    // Lead-hand snack rendered cleanly in front of hand
+    for (let i = 0; i < snacksInHand.length; i++) {
+      if (snacksInHand[i].kind !== 'grapes') {
+        drawSnackWithGlow(snacksInHand[i].kind, snacksInHand[i].item);
+      }
+    }
+  }
+
+  function renderScene(t) {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    let sceneTime = t;
+    let veilAlpha = 0;
+    if (t >= 14.20) {
+      if (t < 14.60) {
+        veilAlpha = easeInOut(prog(t, 14.20, 14.60));
+      } else {
+        sceneTime = 0;
+        veilAlpha = 1 - easeInOut(prog(t, 14.60, 14.98));
+      }
+    }
+
+    const state = getSceneState(sceneTime);
+
+    drawCastleAndTown(sceneTime);
+    drawServingStand();
+    drawFriendsBehindTable(sceneTime);
+    drawPicnicTable(state.plateGlows);
+    drawFriendsPawsOverTable(sceneTime);
+
+    const allSnacks = [
+      { kind: 'banana', item: state.banana },
+      { kind: 'grapes', item: state.grapes },
+      { kind: 'apple',  item: state.apple }
+    ];
+    const restingSnacks = [];
+    const heldSnacks = [];
+    for (let i = 0; i < allSnacks.length; i++) {
+      if (allSnacks[i].item.inHand) heldSnacks.push(allSnacks[i]);
+      else restingSnacks.push(allSnacks[i]);
+    }
+
+    for (let i = 0; i < restingSnacks.length; i++) {
+      drawSnackWithGlow(restingSnacks[i].kind, restingSnacks[i].item);
+    }
+
+    drawPrincess(state.princess, sceneTime, heldSnacks);
+
+    if (veilAlpha > 0.002) {
+      ctx.save();
+      ctx.globalAlpha = veilAlpha;
+      ctx.fillStyle = '#E8F7FD';
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function resizeCanvas() {
+    const rect = stageFrame.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.max(1, Math.round(STAGE_W * dpr));
+    const targetH = Math.max(1, Math.round(STAGE_H * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    if (rect.width > 0) {
+      renderScene(isPlaying ? currentSec : 0);
+    }
+  }
+
+  function tick(nowMs) {
+    if (!isPlaying) return;
+    const elapsed = (nowMs - startTimeMs) / 1000;
+    if (elapsed >= DURATION) {
+      isPlaying = false;
+      currentSec = 0;
+      rafId = null;
+      renderScene(0);
+      return;
+    }
+    currentSec = elapsed;
+    processAudioCues(currentSec);
+    renderScene(currentSec);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function playFromStart(fromUserGesture) {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (fromUserGesture) {
+      unlockAudio();
+    }
+    resetAudioRun();
+    currentSec = 0;
+    isPlaying = true;
+    startTimeMs = performance.now();
+    renderScene(0);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  stageFrame.addEventListener('pointerdown', function (ev) {
+    ev.preventDefault();
+    playFromStart(true);
+  });
+
+  window.addEventListener('keydown', function (ev) {
+    if (ev.key === ' ' || ev.key === 'Enter') {
+      ev.preventDefault();
+      playFromStart(true);
+    }
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+
+  window.addEventListener('load', function () {
+    resizeCanvas();
+    playFromStart(false);
+  });
+})();
+</script>
+</body>
+</html>
