@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title></title>
+<style>
+  * { margin:0 }
+  html,body { width:100%; height:100%; overflow:hidden; background:#414DA0 }
+  body { display:grid; place-items:center }
+  svg { display:block; width:min(100vw,177.777778vh); height:min(56.25vw,100vh); overflow:hidden }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <defs>
+    <path id="cloud" d="M-74 0C-96-1-94-37-59-33C-49-72-4-76 16-47C36-58 57-41 57-29C89-32 95-1 72 0Z"/>
+    <g id="fir">
+      <rect x="-7" y="-9" width="14" height="26" rx="3" fill="#994E43"/>
+      <path d="M-28 3Q-36 1-31-8L-17-35Q-29-34-24-43L-6-80Q0-91 6-80L24-43Q29-34 17-35L31-8Q36 1 28 3Z"/>
+    </g>
+    <g id="steam">
+      <circle r="11"/><circle cx="7" cy="-5" r="8"/><circle cx="-6" cy="-8" r="9"/>
+    </g>
+    <rect id="tie" x="-7" y="-29" width="14" height="58" rx="4" fill="#BB754E"/>
+    <g id="wheel"><circle r="14" fill="#35335D"/><circle r="7" fill="#FFAC36"/><circle r="2.7" cx="3" fill="#FFF5B4"/></g>
+  </defs>
+  <rect width="960" height="540" fill="#8D83D5"/>
+  <rect x="80" y="-92" width="800" height="304" rx="56" fill="#FFE9B3"/>
+  <rect x="101" y="-120" width="758" height="313" rx="36" fill="#414DA0"/>
+  <path fill="#FFE990" d="M265 14C248 41 266 73 306 72C289 106 232 90 230 52Q229 27 265 14"/>
+  <g fill="#646FC6" id="sky">
+    <use href="#cloud" transform="translate(158 106) rotate(0) scale(0.7 0.7)"/> <use href="#cloud" transform="translate(345 139) rotate(0) scale(0.86 0.86)"/> <use href="#cloud" transform="translate(691 83) rotate(0) scale(1.02 1.02)"/>
+  </g>
+  <path fill="#333880" d="M104 186V102Q158 110 187 165Q247 117 287 167Q394 125 420 176Q586 130 632 167Q655 128 725 133Q806 69 856 112V186Z"/>
+  <path fill="#2B2C68" d="M671 179V124H706V88H753V124H784V183ZM658 124L685 92L709 124ZM698 90L729 47L761 90ZM747 124L768 92L795 124Z"/>
+  <path fill="#FFCB65" d="M721 116V103A8 8 0 0 1 737 103V116ZM680 154V143A6 6 0 0 1 692 143V154ZM760 154V143A6 6 0 0 1 772 143V154Z"/>
+  <g fill="#EB7091">
+    <path d="M0 0H184Q145 95 82 123Q116 158 126 233H0Z"/>
+    <path d="M960 0H776Q815 95 878 123Q844 158 834 233H960Z"/>
+  </g>
+  <g fill="#FFC449">
+    <rect x="9" y="113" width="92" height="23" rx="11"/><rect x="859" y="113" width="92" height="23" rx="11"/>
+  </g>
+    <g id="princess">
+      <g id="hair">
+        <path fill="#743337" d="M-69 90 C-69 56 -37 35 0 35 S69 53 69 92 L69 122 C69 134 76 138 76 143 C76 153 62 162 48 161 Q38 174 22 170 H-22 Q-38 174 -48 161 C-62 162 -76 153 -76 143 C-76 138 -69 134 -69 122Z"/>
+        <path fill="#A34B31" d="M-47 152 C-69 161 -78 140 -77 137 C-66 137 -70 107 -69.9 89 L-52 74 Q-39 121 -47 152 M47 152 C69 161 78 140 77 137 C66 137 70 107 69.9 89 L52 74 Q39 121 47 152"/>
+      </g>
+      <g id="shoes">
+        <g id="shoeL">
+          <path fill="#FFE8CD" d="M-33 233 H-5 V261 H-33Z"/>
+          <path fill="#BD214B" d="M-5 253 V265 Q-5 270 -11 270 H-37 Q-47 270 -46 262 C-45 255 -38 252 -33 252 Q-21 258 -5 253Z"/>
+        </g>
+        <g id="shoeR">
+          <path fill="#FFE8CD" d="M5 233 H33 V261 H5Z"/>
+          <path fill="#BD214B" d="M5 253 V265 Q5 270 11 270 H37 Q47 270 46 262 C45 255 38 252 33 252 Q21 258 5 253Z"/>
+        </g>
+      </g>
+      <g id="dress">
+        <path fill="#F5445D" d="M-30 144 Q-22 138 0 138 T30 144 L25 178 C47 189 64 215 67 233 Q69 239 61 241 C31 250 -31 250 -61 241 Q-69 239 -67 233 C-64 215 -47 189 -25 178Z"/>
+        <path fill="#FFF8DF" d="M-24 142 Q-24 164 -8 161 Q-2 160 0 152 Q2 160 8 161 Q24 164 24 142 L0 147Z"/>
+        <circle cy="155" r="5.8" fill="#FFCA39"/>
+      </g>
+      <g id="head">
+        <g fill="#FFBD80">
+          <ellipse cx="-51.5" cy="103" rx="11" ry="12"/>
+          <ellipse cx="51.5" cy="103" rx="11" ry="12"/>
+        </g>
+        <path fill="#FFD798" d="M0 43 C-37 43 -54 65 -54 100 C-54 128 -32 146 0 146 S54 128 54 100 C54 65 37 43 0 43"/>
+        <g id="look" fill="#301E2B">
+          <g id="eyes">
+            <ellipse cx="-24" rx="6.9" ry="9.8"/>
+            <ellipse cx="24" rx="6.9" ry="9.8"/>
+          </g>
+          <path id="mouth" fill="#702D34"/>
+        </g>
+        <path fill="#A34B31" d="M-69.7 100 C-73 55 -45 24 0 24 C42 24 73 53 69.7 100 Q64 90 54 92 C48 76 31 75 20 50 C4 68 -22 72 -45 74 Q-51 81 -54 92 Q-64 90 -69 100"/>
+        <path fill="#FFCE34" d="M-34 14 L-16.5 22 Q-14 23 -12.5 20 L0 4 L12.5 20 Q14 23 16.5 22 L34 14 L28 39 Q0 32 -28 39Z"/>
+        <g fill="#FFCE34">
+          <circle cy="5" r="5"/>
+          <circle cx="-33.5" cy="14.5" r="4.7"/>
+          <circle cx="33.5" cy="14.5" r="4.7"/>
+        </g>
+        <path fill="#BD214B" d="M0 15 Q6 19 6 23.5 Q6 27 0 31 Q-6 27 -6 23.5 Q-6 19 0 15"/>
+      </g>
+      <g>
+        <path id="leftArm" fill="#FFCB89"/>
+        <g id="leftSleeve" fill="#F5445D">
+          <path d="M-13 -7C-17 6 -14 20 0 21C14 20 17 6 13 -7Q0 -15 -13 -7Z"/>
+          <circle r="15"/>
+        </g>
+        <g id="leftHand" fill="#FFCB89">
+          <ellipse rx="11" ry="12"/>
+          <circle cx="8" cy="-2" r="4.8"/>
+        </g>
+      </g>
+      <g>
+        <path id="rightArm" fill="#FFCB89"/>
+        <g id="rightSleeve" fill="#F5445D">
+          <path d="M-13 -7C-17 6 -14 20 0 21C14 20 17 6 13 -7Q0 -15 -13 -7Z"/>
+          <circle r="15"/>
+        </g>
+        <g id="rightHand" fill="#FFCB89">
+          <ellipse rx="11" ry="12"/>
+          <circle cx="8" cy="-2" r="4.8"/>
+        </g>
+      </g>
+    </g>
+  <path fill="#55B3BD" d="M0 187Q480 251 960 187V540H0Z"/>
+  <path fill="#368399" d="M0 488Q477 565 960 488V540H0Z"/>
+
+  <g id="hands">
+    <use href="#leftArm"/><use href="#rightArm"/>
+    <use href="#leftSleeve"/><use href="#rightSleeve"/>
+    <use href="#leftHand"/><use href="#rightHand"/>
+  </g>
+  <g id="wood"/>
+  <path id="rails" fill="#243760" fill-rule="nonzero"/>
+  <g id="bulbs"/>
+  <g transform="translate(220 355)">
+    <use href="#fir" transform="translate(-57 18) rotate(0) scale(1.1 1.1)" fill="#137866"/>
+    <g>
+      <rect x="-44" y="-29" width="88" height="67" rx="9" fill="#FFF1B7"/>
+      <path fill="#F15256" d="M-55-28L-9-74Q0-81 9-74L55-28Q60-21 51-21H-51Q-60-21-55-28Z"/>
+      <rect x="-31" y="-8" width="24" height="25" rx="6" id="lamp0"/>
+      <path d="M5 38V5C5-14 32-14 32 5V38Z" fill="#573865"/>
+    </g>
+    <use href="#fir" transform="translate(61 35) rotate(0) scale(0.76 0.76)" fill="#18A06D"/>
+  </g>
+  <g transform="translate(731 356)">
+    <use href="#fir" transform="translate(48 0) rotate(0) scale(1.18 1.18)" fill="#137866"/>
+    <g>
+      <rect x="-44" y="-29" width="88" height="67" rx="9" fill="#FFD584"/>
+      <path fill="#7E4ACA" d="M-55-28L-9-74Q0-81 9-74L55-28Q60-21 51-21H-51Q-60-21-55-28Z"/>
+      <rect x="-31" y="-8" width="24" height="25" rx="6" id="lamp1"/>
+      <path d="M5 38V5C5-14 32-14 32 5V38Z" fill="#573865"/>
+    </g>
+    <use href="#fir" transform="translate(-60 27) rotate(0) scale(0.81 0.81)" fill="#18A06D"/>
+  </g>
+  <g id="train">
+    <path id="base" fill="#3D3263"/>
+    <path id="under" fill="#EE3D4D"/>
+    <path id="boiler" fill="#F04048"/>
+    <path id="nose" fill="#FFBA26"/>
+    <path id="cabin" fill="#2D56C7"/>
+    <path id="glass" fill="#B4F7FF"/>
+    <path id="roof" fill="#FFB327"/>
+    <g id="stack">
+      <rect x="-10" y="-24" width="20" height="27" rx="5" fill="#313760"/>
+      <rect x="-16" y="-30" width="32" height="13" rx="6" fill="#303662"/>
+    </g>
+    <g id="wheels">
+      <use id="wheelA" href="#wheel"/><use id="wheelB" href="#wheel"/>
+    </g>
+  </g>
+  <g fill="#FEFFF0">
+    <use href="#steam" transform="translate(0 0) rotate(0) scale(1 1)" id="smoke0"/>
+  <use href="#steam" transform="translate(0 0) rotate(0) scale(1 1)" id="smoke1"/>
+  <use href="#steam" transform="translate(0 0) rotate(0) scale(1 1)" id="smoke2"/>
+  <use href="#steam" transform="translate(0 0) rotate(0) scale(1 1)" id="smoke3"/>
+  </g>
+</svg>
+<script>
+(() => {
+  "use strict";
+  const duration=17.3;
+  const get = id => document.getElementById(id);
+  const set = (id,name,value) => get(id).setAttribute(name, value);
+  const tr = (id,value) => set(id,'transform',value);
+  const move = (id,x,y,a=0,s=1,sy=s) =>
+    tr(id,`translate(${x} ${y}) rotate(${a}) scale(${s} ${sy})`);
+  const visible = (id,on) => set(id,'display',on?'inline':'none');
+  const mix = (a,b,u) => a+(b-a)*u;
+  const clamp = v => Math.max(0,Math.min(1,v));
+  const ramp = (t,a,b) => clamp((t-a)/(b-a));
+  const ease = u => u*u*(3-2*u);
+  const step = (t,a,b) => ease(ramp(t,a,b));
+  const hold = (t,a,b,c,d) => step(t,a,b)-step(t,c,d);
+  const arc = u => 4*u*(1-u);
+  const bump = (t,a,b) => arc(step(t,a,b));
+  function keys(t,points) {
+    let [a,v] = points[0];
+    for (let i=1; i<points.length; i++) {
+      let [b,w] = points[i];
+      if (t<=b) return mix(v,w,step(t,a,b));
+      a=b; v=w;
+    }
+    return v;
+  }
+  function blink(t,...at) {
+    return 1 - .94*Math.max(0,...at.map(b=>hold(t,b-.11,b-.018,b+.018,b+.12)));
+  }
+
+  // Coordinates for hands are relative to the top of the crown.
+  function arm(side,[x,y]) {
+    const id=side<0?'left':'right', ax=side*36, ay=158;
+    const a=Math.atan2(ax-x,y-ay)*180/Math.PI;
+    const len=Math.hypot(x-ax,y-ay)||1;
+    const dx=9*(y-ay)/len, dy=9*(ax-x)/len;
+    const ex=(x+ax)/2, ey=(ay+y)/2+Math.min(9,len*.12);
+    set(id+'Arm','d',`M${ax+dx} ${ay+dy} Q${ex+dx} ${ey+dy} ${x+dx} ${y+dy}
+        L${x-dx} ${y-dy} Q${ex-dx} ${ey-dy} ${ax-dx} ${ay-dy}Z`);
+    move(id+'Sleeve',ax,ay,a);
+    move(id+'Hand',x,y,a,side,1);
+  }
+  function pose({x,y,s,tilt=0,look=0,down=0,eyes=1,smile=.55,
+                 left=[-67,190],right=[67,190],stride=0,breath=0}) {
+    move('princess',x,y,0,s);
+    const nod = `translate(0 ${breath}) rotate(${tilt} 0 141)`;
+    tr('hair',nod); tr('head',nod);
+    move('look',look,down);
+    move('eyes',0,101,0,1,eyes);
+    const w=9+5*smile, y0=123-2*smile, depth=1+12*smile;
+    set('mouth','d',`M${-w} ${y0} q${w} ${depth} ${2*w} 0 a1.9 1.9 0 0 1 2.8 2.6
+       Q0 ${y0+depth+5} ${-w-2.8} ${y0+2.6} a1.9 1.9 0 0 1 2.8 -2.6Z`);
+    move('shoeL',-8*stride,-10*Math.max(0,stride));
+    move('shoeR', 8*stride, 10*Math.min(0,stride));
+    arm(-1,left); arm(1,right);
+  }
+
+  const wave = (t,n=1,offset=0) => Math.sin(2*Math.PI*(t*n/duration+offset));
+  const at = (t,poses) => [1,2].map(j=>keys(t,poses.map(p=>[p[0],p[j]])));
+  // A single closed railway. The two visits to the crossing have the same
+  // location but different tangents. Tabulate distance so the train keeps
+  // rolling at a steady speed even on the tight ends.
+  const turn=2*Math.PI;
+  const count=1024, tiltY=.65;
+  function rail(v) {
+    const x=480+387*Math.sin(v), y=351+136*Math.sin(2*v);
+    const a=Math.atan2(272*Math.cos(2*v)/tiltY,387*Math.cos(v));
+    return {x,y,c:Math.cos(a),s:Math.sin(a)};
+  }
+  const map=[0];
+  for(let i=1;i<=count;i++) {
+    const p=rail(turn*(i-1)/count),q=rail(turn*i/count);
+    map.push(map[i-1]+Math.hypot(p.x-q.x,(p.y-q.y)/tiltY));
+  }
+  const length=map[count], start=map[count*7/8], first=length-start;
+  function along(distance) {
+    const d=(start+distance+length)%length;
+    let l=0,r=count;
+    while(r-l>1) {
+      const m=(l+r)>>1;
+      if(map[m]>d) r=m; else l=m;
+    }
+    return rail(turn*(l+ramp(d,map[l],map[r]))/count);
+  }
+  function offset(p,x,y,h=0) {
+    return [p.x+x*p.c-y*p.s,p.y+(x*p.s+y*p.c)*tiltY-h];
+  }
+  function contour(points) {
+    return 'M'+points.map(pt=>pt.map(n=>n.toFixed(2)).join(' ')).join('L')+'Z';
+  }
+  let tracks='';
+  for(const sign of [-1,1]) {
+    const a=[],b=[];
+    for(let i=0;i<=count;i+=2) {
+      const p=rail(turn*i/count);
+      a.push(offset(p,0,sign*18-5));
+      b.push(offset(p,0,sign*18+5));
+    }
+    tracks+=contour(a.concat(b.reverse()));
+  }
+  set('rails','d',tracks);
+  const lights=[];
+  let wood='',bulbs='';
+  for(let i=0;i<80;i++) {
+    // Centre a tie on the four-way joint. Both visits share its bulb.
+    if(i===40)continue;
+    const d=(first+i*length/80)%length;
+    const p=along(d);
+    wood+='<use href="#tie" transform="matrix('+[p.c,p.s*tiltY,-p.s,p.c*tiltY,p.x,p.y].join(' ')+')"/>';
+    bulbs+='<circle id="lampTrack'+i+'" cx="'+p.x+'" cy="'+p.y+'" r="6.4" fill="#2F5269"/>';
+    lights.push({i,d});
+  }
+  get('wood').innerHTML=wood;
+  get('bulbs').innerHTML=bulbs;
+
+  // Rounded toy blocks in oblique projection. Project each block's eight
+  // vertices and take their silhouette so all four turns keep their volume.
+  function block(id,p,x0,x1,w,base,height) {
+    const pts=[];
+    for(const x of [x0,x1]) for(const y of [-w,w]) for(const z of [base,base+height])
+      pts.push(offset(p,x,y,z));
+    pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    const side=vertices=>{
+      const hull=[];
+      for(const c of vertices) {
+        while(hull.length>1) {
+          const a=hull[hull.length-2],b=hull[hull.length-1];
+          if((b[0]-a[0])*(c[1]-a[1])>(b[1]-a[1])*(c[0]-a[0])) break;
+          hull.pop();
+        }
+        hull.push(c);
+      }
+      hull.pop();
+      return hull;
+    };
+    const hull=side(pts).concat(side(pts.reverse()));
+    const n=hull.length;
+    let path='';
+    for(const [i,a] of hull.entries()){
+      const round=b=>{
+        const u=Math.min(.45,5/(Math.hypot(a[0]-b[0],a[1]-b[1])||1));
+        return [mix(a[0],b[0],u),mix(a[1],b[1],u)];
+      };
+      path+=(i?'L':'M')+round(hull[(i+n-1)%n])+'Q'+a+' '+round(hull[(i+1)%n]);
+    }
+    set(id,'d',path+'Z');
+  }
+  const stations=[[1.73,0,0],[4.38,first,122],[7.51,first+length/4,238],
+    [10.59,first+length/2,122],[12.95,first+length*.75,265],[14.91,length,0]];
+  function travel(t) {
+    if(t<stations[0][0]) return 0;
+    for(let i=1;i<stations.length;i++) {
+      const [a,x,v]=stations[i-1], [b,y,w]=stations[i];
+      if(t<=b) {
+        const u=ramp(t,a,b);
+        return mix(x,y,ease(u))+(b-a)*u*(1-u)*((1-u)*v-u*w);
+      }
+    }
+    return length;
+  }
+  function draw(t) {
+    const d=travel(t), p=along(d);
+    const level=hold(t,1.72,2.6,14.27,14.91);
+    move('sky',20*wave(t),0);
+    for(const {i,d:place} of lights)
+      set('lampTrack'+i,'fill',place<=d && t>1.7?'#FFE868':'#2F5269');
+    set('lamp1','fill',t>7.53?'#FFF981':'#573865');
+    set('lamp0','fill',t>12.99?'#FFF981':'#573865');
+    const jig=1.2*level*Math.sin(d*.09);
+    block('base',p,-55,56,26,10,11);
+    block('under',p,-53,54,25,18,11);
+    block('boiler',p,-5,46,21,29,25+jig);
+    block('nose',p,43,52,20,25,27+jig);
+    block('cabin',p,-48,-4,25,26,47+jig);
+    block('glass',p,-41,-11,25.5,44+jig,22);
+    block('roof',p,-56,2,31,70+jig,10);
+    const funnel=offset(p,30,0,49+jig);
+    move('stack',...funnel);
+    const front=p.s>=0;
+    const engine=get('train');
+    const upper=get(front?'stack':'roof');
+    // Keep the cab in front on the return trip.
+    const order=front?['cabin','glass','roof','boiler','nose','stack']:
+      ['nose','boiler','stack','cabin','glass','roof'];
+    if(upper.nextElementSibling!==get('wheels') || get('under').nextElementSibling!==get(order[0])) {
+      for(const id of order) engine.insertBefore(get(id),get('wheels'));
+    }
+    const dir=Math.sign(p.c)||1;
+    for(const sign of [-1,1]){
+      const q=offset(p,sign*32,dir*25,10);
+      const id=sign<0?'wheelA':'wheelB';
+      tr(id,'translate('+q+') scale('+Math.abs(p.c)+' 1) rotate('+(d*4*dir)+')');
+    }
+    for(let i=0;i<4;i++) {
+      const z=((t/1.28+i/4)%1);
+      const b=along(travel(t-z*.65));
+      const [x,y]=offset(b,30,0,88);
+      move('smoke'+i,x-9*z,y-62*z,15*z,level*arc(z)*.82);
+    }
+    const crossing=bump(t,3.45,5.28)+bump(t,9.61,11.63);
+    const finish=step(t,14.2,15.29);
+    const turnHead=(p.x-480)/387;
+    const lean=keys(t,[[0,-1],[1.61,-1],[3.99,0],[6.93,1],[8.49,1],[10.7,0],
+      [12.94,-1],[14.84,-1],[15.88,0]]);
+    const nod=bump(t,15.48,16.14)+.73*bump(t,16.24,16.91);
+    const cheer=hold(t,14.87,15.49,16.59,17.16);
+    const watch=clamp((p.y-213)/245);
+    const s=1.21;
+    move("hands",480+64*lean,13+9*watch+3*nod,0,s);
+    pose({x:480+64*lean,y:13+9*watch+3*nod,s,
+      look:turnHead*(10-6*finish),down:2+watch*5+2*crossing,
+      tilt:turnHead*8+3*nod,breath:1.25*wave(t,7)+nod*2,
+      eyes:blink(t,1.39,3.27,5.38,7.76,9.46,11.73,13.79,15.59,16.62)*(1+.26*crossing),
+      smile:.58-.51*crossing+.44*finish,
+      left:[-69+19*crossing-7*cheer,174+6*crossing-48*cheer-25*bump(t,.38,1.63)],
+      right:[69-19*crossing+7*cheer,174+6*crossing-48*cheer-19*bump(t,6.05,8.91)]});
+  }
+
+  // Advance only while this page is visible, including when embedded in the app.
+  let origin=performance.now(), hiddenAt=document.hidden ? origin : null;
+  let handle;
+  function frame() {
+    draw(((performance.now()-origin)/1000)%duration);
+    handle=requestAnimationFrame(frame);
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden) {
+      hiddenAt=performance.now();
+      cancelAnimationFrame(handle);
+    } else if(hiddenAt!==null) {
+      origin+=performance.now()-hiddenAt;
+      hiddenAt=null;
+      frame();
+    }
+  });
+  draw(0);
+  if(hiddenAt===null) handle=requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
