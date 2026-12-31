@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Jugs - A</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #9BE0F8;
+    display: flex; align-items: center; justify-content: center;
+    touch-action: manipulation;
+    font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Yu Gothic", system-ui, sans-serif;
+  }
+  #wrap {
+    position: relative;
+    width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas {
+    display: block;
+    max-width: 100%; max-height: 100%;
+    border-radius: 18px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="stage"></canvas>
+</div>
+<script>
+(function() {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+
+  const W = 1180;
+  const H = 820;
+  const DURATION = 18.0; // 18 seconds
+
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const scale = Math.min(vw / W, vh / H);
+    canvas.style.width = Math.floor(W * scale) + 'px';
+    canvas.style.height = Math.floor(H * scale) + 'px';
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Audio (gentle optional celesta chime on tap/pour after user gesture)
+  let audioCtx = null;
+  let lastSoundStep = -1;
+  function unlockAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function playNote(freq, dur, vol) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(vol || 0.08, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + (dur || 0.35));
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + (dur || 0.35) + 0.02);
+  }
+
+  // Easing helpers
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function easeInOut(t) { t = clamp(t, 0, 1); return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+  function easeOutBack(t) {
+    t = clamp(t, 0, 1);
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+  function prog(t, s, e) { return clamp((t - s) / (e - s), 0, 1); }
+
+  // Rounded rect helper (fill only - strict flat design, zero strokes)
+  function fillRoundRect(x, y, w, h, r, color) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function fillCircle(x, y, r, color) {
+    if (r <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function fillEllipse(x, y, rx, ry, color) {
+    if (rx <= 0 || ry <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Background scenery (Castle-Town & Picnic World, flat fills only)
+  function drawBackground(t) {
+    // Sky
+    ctx.fillStyle = '#9BE0F8';
+    ctx.fillRect(0, 0, W, H);
+
+    // Soft floating clouds
+    const drift = (t * 10) % 1400;
+    drawCloud(190 + Math.sin(t * 0.4) * 12, 115, 1.0);
+    drawCloud(960 + Math.cos(t * 0.35) * 14, 100, 0.9);
+    drawCloud(580 + Math.sin(t * 0.3) * 10, 75, 0.72);
+
+    // Distant castle on left-back hill
+    drawCastle(165, 395, 0.85);
+
+    // Far cerulean hill
+    ctx.fillStyle = '#6CC2EA';
+    ctx.beginPath();
+    ctx.moveTo(0, 520);
+    ctx.quadraticCurveTo(280, 410, 620, 495);
+    ctx.quadraticCurveTo(920, 560, W, 455);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Daisy lawn
+    ctx.fillStyle = '#82CC57';
+    ctx.beginPath();
+    ctx.moveTo(0, 565);
+    ctx.quadraticCurveTo(360, 515, 760, 555);
+    ctx.quadraticCurveTo(1010, 580, W, 545);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft foreground lawn band
+    ctx.fillStyle = '#74BF49';
+    ctx.fillRect(0, 735, W, 85);
+
+    // Little flat daisies
+    const daisies = [[95, 635], [145, 680], [1055, 625], [1105, 675], [1010, 710]];
+    for (let i = 0; i < daisies.length; i++) {
+      const dx = daisies[i][0], dy = daisies[i][1];
+      for (let p = 0; p < 5; p++) {
+        const a = (p / 5) * Math.PI * 2 + i;
+        fillCircle(dx + Math.cos(a) * 6, dy + Math.sin(a) * 6, 4.5, '#FFFDF5');
+      }
+      fillCircle(dx, dy, 4, '#FFCE34');
+    }
+  }
+
+  function drawCloud(x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    fillCircle(0, 0, 32, '#EAF9FF');
+    fillCircle(-30, 8, 24, '#EAF9FF');
+    fillCircle(30, 8, 25, '#EAF9FF');
+    fillRoundRect(-34, 8, 68, 25, 12, '#EAF9FF');
+    ctx.restore();
+  }
+
+  function drawCastle(x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    // Main wall
+    fillRoundRect(-55, -20, 110, 85, 8, '#BCE6FA');
+    // 3 towers
+    fillRoundRect(-66, -55, 32, 115, 6, '#D2F0FC');
+    fillRoundRect(-18, -82, 36, 142, 6, '#DFF5FE');
+    fillRoundRect(34, -55, 32, 115, 6, '#D2F0FC');
+    // 3 blue spires
+    drawTriangle(-50, -92, 40, 40, '#4A9FD8');
+    drawTriangle(0, -126, 46, 48, '#3B8EC8');
+    drawTriangle(50, -92, 40, 40, '#4A9FD8');
+    // Little flags
+    fillRoundRect(-1, -140, 14, 9, 3, '#FF7772');
+    // Arch windows
+    fillRoundRect(-6, -56, 12, 20, 6, '#7EC5EB');
+    fillRoundRect(-55, -34, 10, 16, 5, '#7EC5EB');
+    fillRoundRect(45, -34, 10, 16, 5, '#7EC5EB');
+    ctx.restore();
+  }
+
+  function drawTriangle(cx, topY, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(cx, topY);
+    ctx.lineTo(cx + w / 2, topY + h);
+    ctx.lineTo(cx - w / 2, topY + h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Puzzle Board Frame (Problem Screen Mockup)
+  function drawPuzzleBoard(t, goalPulse) {
+    // Board drop shadow (flat shape)
+    fillRoundRect(235, 138, 845, 594, 38, '#5FA83A');
+    // Warm cream board base
+    fillRoundRect(235, 126, 845, 594, 38, '#FFF9EA');
+    // Inner soft stage panel
+    fillRoundRect(257, 148, 801, 550, 28, '#FFFDF7');
+
+    // Top step dots (5 steps per level, pure shapes, no text)
+    for (let i = 0; i < 5; i++) {
+      const cx = 310 + i * 26;
+      const cy = 184;
+      fillCircle(cx, cy, i === 0 ? 9 : 7, i === 0 ? '#FF8B88' : '#E7DEC8');
+    }
+
+    // Reset icon button on top right of board (pure circular arrow shape? Avoid arrows/symbols? Better: simple decorative pastel circle button or omit unnecessary symbols. Let's keep UI clean and pure!)
+
+    // Goal badge at top center of board: shows target water icon + "4"
+    const gp = 1 + goalPulse * 0.08;
+    ctx.save();
+    ctx.translate(658, 212);
+    ctx.scale(gp, gp);
+    fillRoundRect(-116, -48, 232, 96, 30, '#FFEAB6');
+    fillRoundRect(-108, -40, 216, 80, 24, '#FFF5D6');
+
+    // Mini target vessel icon inside badge (showing 4-level blue water drop/cup)
+    fillRoundRect(-78, -24, 46, 50, 10, '#D4EEF9');
+    fillRoundRect(-72, -6, 34, 26, 6, '#39B5F2');
+    // Water droplet highlight
+    fillCircle(-63, 2, 4, '#8CE0FF');
+
+    // Number "4" (problem screen's built-in target number)
+    ctx.fillStyle = '#E85A70';
+    ctx.font = '800 54px "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Arial Rounded MT Bold", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('4', 28, 3);
+
+    // 4 small unit pips beside number so 5yo immediately sees "4 blocks of water"
+    for (let k = 0; k < 4; k++) {
+      fillRoundRect(68, 17 - k * 11, 16, 8, 4, '#39B5F2');
+    }
+    ctx.restore();
+
+    // Wooden table shelf inside board
+    fillRoundRect(295, 620, 725, 26, 13, '#F2C58D');
+    fillRoundRect(315, 642, 685, 14, 7, '#DDA96E');
+  }
+
+  // Princess Character (Strict Flat Style: large head, dot eyes, small arc mouth, pink dress, zero outlines)
+  // pose: { lookX, armRaise, tilt, bounce, excited, curious }
+  function drawPrincess(x, y, scale, pose) {
+    ctx.save();
+    ctx.translate(x, y + (pose.bounce || 0));
+    ctx.scale(scale, scale);
+    ctx.rotate(pose.tilt || 0);
+
+    // Soft ground shadow
+    fillEllipse(0, 136, 52, 12, '#67B340');
+
+    // Back hair (chestnut-auburn bob)
+    fillRoundRect(-56, -78, 112, 94, 44, '#A34B31');
+
+    // Crimson shoes
+    fillEllipse(-20, 130, 16, 9, '#BD214B');
+    fillEllipse(20, 130, 16, 9, '#BD214B');
+
+    // Legs / stockings
+    fillRoundRect(-26, 95, 12, 34, 6, '#FFE3D3');
+    fillRoundRect(14, 95, 12, 34, 6, '#FFE3D3');
+
+    // Left arm (away from board)
+    ctx.save();
+    ctx.translate(-34, 18);
+    ctx.rotate(0.25 - (pose.excited || 0) * 0.45);
+    fillRoundRect(-12, 0, 14, 44, 7, '#FFE3D3');
+    fillCircle(-5, 44, 8, '#FFE3D3');
+    ctx.restore();
+
+    // Right arm (pointing / cheering toward board)
+    ctx.save();
+    ctx.translate(34, 18);
+    ctx.rotate(-0.35 - (pose.armRaise || 0) * 1.15);
+    fillRoundRect(-2, 0, 14, 46, 7, '#FFE3D3');
+    fillCircle(5, 46, 8, '#FFE3D3');
+    ctx.restore();
+
+    // Pink/Rose bell skirt (#F5445D / #FF7772) - NO outlines
+    ctx.fillStyle = '#FF6F8E';
+    ctx.beginPath();
+    ctx.moveTo(-26, 12);
+    ctx.quadraticCurveTo(-56, 65, -62, 108);
+    ctx.quadraticCurveTo(0, 120, 62, 108);
+    ctx.quadraticCurveTo(56, 65, 26, 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Dress center soft panel (lighter pink)
+    ctx.fillStyle = '#FF8DA6';
+    ctx.beginPath();
+    ctx.moveTo(-13, 16);
+    ctx.quadraticCurveTo(-24, 66, -26, 110);
+    ctx.quadraticCurveTo(0, 115, 26, 110);
+    ctx.quadraticCurveTo(24, 66, 13, 16);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bodice
+    fillRoundRect(-27, -2, 54, 34, 14, '#F54E74');
+
+    // Coral puff sleeves
+    fillCircle(-33, 10, 16, '#FF7772');
+    fillCircle(33, 10, 16, '#FF7772');
+
+    // White double-scalloped collar
+    fillEllipse(-12, 2, 15, 10, '#FFF8DF');
+    fillEllipse(12, 2, 15, 10, '#FFF8DF');
+
+    // Neck
+    fillRoundRect(-10, -16, 20, 18, 8, '#FFE3D3');
+
+    // Large Chibi Head (~2.3-head proportion)
+    fillRoundRect(-50, -98, 100, 88, 43, '#FFE3D3');
+
+    // Rosy cheeks (flat soft pink ovals)
+    fillEllipse(-30, -40, 10, 6, '#FFB3BA');
+    fillEllipse(30, -40, 10, 6, '#FFB3BA');
+
+    // Hair bangs & side bobs
+    fillRoundRect(-56, -92, 20, 74, 10, '#B75730');
+    fillRoundRect(36, -92, 20, 74, 10, '#B75730');
+    // Top hair cap & scalloped bangs
+    ctx.fillStyle = '#B75730';
+    ctx.beginPath();
+    ctx.arc(0, -68, 53, Math.PI, Math.PI * 2);
+    ctx.fill();
+    fillCircle(-26, -78, 22, '#B75730');
+    fillCircle(4, -81, 24, '#B75730');
+    fillCircle(30, -77, 20, '#B75730');
+
+    // Golden 3-peak crown (#FFCE34) + crimson jewel (#BD214B)
+    ctx.fillStyle = '#FFCE34';
+    ctx.beginPath();
+    ctx.moveTo(-24, -100);
+    ctx.lineTo(-27, -124);
+    ctx.lineTo(-11, -111);
+    ctx.lineTo(0, -130);
+    ctx.lineTo(11, -111);
+    ctx.lineTo(27, -124);
+    ctx.lineTo(24, -100);
+    ctx.closePath();
+    ctx.fill();
+    fillRoundRect(-25, -105, 50, 10, 4, '#FFCE34');
+    fillCircle(0, -108, 4.5, '#BD214B');
+
+    // Face: STRICTLY dot eyes + small arc mouth (zero outlines elsewhere; mouth is tiny filled crescent/arc)
+    const lx = (pose.lookX || 0) * 5;
+    const ly = (pose.lookY || 0) * 3;
+    fillCircle(-18 + lx, -52 + ly, 5.2, '#3B2322');
+    fillCircle(18 + lx, -52 + ly, 5.2, '#3B2322');
+
+    // Small arc mouth (drawn as a clean flat crescent shape with fill, zero stroke())
+    ctx.fillStyle = '#D9536F';
+    if (pose.curious) {
+      fillEllipse(lx * 0.6, -34 + ly * 0.5, 5.5, 6.5, '#E05A74');
+    } else {
+      ctx.beginPath();
+      ctx.arc(lx * 0.6, -38 + ly * 0.5, 8, 0.15 * Math.PI, 0.85 * Math.PI, false);
+      ctx.quadraticCurveTo(lx * 0.6, -32 + (pose.excited || 0) * 4, -7 + lx * 0.6, -34 + ly * 0.5);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // Faucet & Drain station icons on board (tactile puzzle widgets)
+  function drawFaucet(x, y, waterFlow, highlight) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (highlight > 0) {
+      fillCircle(0, 0, 44 + highlight * 6, 'rgba(255, 206, 52, 0.38)');
+    }
+    // Faucet button backing
+    fillRoundRect(-34, -34, 68, 68, 22, '#E4F4FC');
+    // Pipe & spout (flat shapes)
+    fillRoundRect(-22, -8, 32, 14, 6, '#7CB5D2');
+    fillRoundRect(0, -8, 14, 24, 6, '#7CB5D2');
+    // Top knob
+    fillRoundRect(-12, -22, 10, 16, 4, '#5E9AB8');
+    fillRoundRect(-22, -24, 30, 8, 4, '#FF8B88');
+    // Little droplet icon
+    if (waterFlow <= 0) {
+      fillCircle(7, 23, 5, '#39B5F2');
+    }
+    ctx.restore();
+  }
+
+  // Draw a Jug (flat translucent glass container + unit tick pills + liquid level + number)
+  // unitH = height per 1 unit of water
+  function drawJug(opts) {
+    const {
+      x, y, capacity, amount, unitH, width,
+      tilt, selected, wavePhase
+    } = opts;
+    const innerW = width;
+    const innerH = capacity * unitH;
+    const wall = 12;
+    const outerW = innerW + wall * 2;
+    const outerH = innerH + wall + 10;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(tilt || 0);
+
+    // Selection glow ring (flat rounded rect behind jug)
+    if (selected > 0) {
+      const pad = 10 + selected * 4;
+      fillRoundRect(-outerW / 2 - pad, -outerH - pad + 4, outerW + pad * 2, outerH + pad * 2, 30, 'rgba(255, 210, 76, ' + (0.45 * selected) + ')');
+    }
+
+    // Handle on right side (flat cutout look using two fills)
+    fillRoundRect(outerW / 2 - 6, -outerH + 34, 30, Math.min(96, outerH * 0.52), 16, '#C5E8F7');
+    fillRoundRect(outerW / 2 + 2, -outerH + 48, 13, Math.min(68, outerH * 0.52 - 28), 8, '#FFFDF7');
+
+    // Outer glass body
+    fillRoundRect(-outerW / 2, -outerH, outerW, outerH, 22, '#CBEBF9');
+    // Spout lip at top left & right
+    fillRoundRect(-outerW / 2 - 8, -outerH, outerW + 16, 16, 8, '#CBEBF9');
+
+    // Inner glass chamber
+    const ix = -innerW / 2;
+    const iy = -wall - innerH;
+    fillRoundRect(ix, iy, innerW, innerH, 14, '#EAF8FE');
+
+    // Water fill clipped to inner chamber
+    if (amount > 0.005) {
+      ctx.save();
+      ctx.beginPath();
+      const rr = 14;
+      ctx.moveTo(ix + rr, iy);
+      ctx.arcTo(ix + innerW, iy, ix + innerW, iy + innerH, rr);
+      ctx.arcTo(ix + innerW, iy + innerH, ix, iy + innerH, rr);
+      ctx.arcTo(ix, iy + innerH, ix, iy, rr);
+      ctx.arcTo(ix, iy, ix + innerW, iy, rr);
+      ctx.closePath();
+      ctx.clip();
+
+      const ratio = clamp(amount / capacity, 0, 1);
+      const fillH = ratio * innerH;
+      const absTilt = Math.abs(tilt || 0);
+      const pourShiftY = absTilt > 0.05 ? -(1 - ratio) * innerH * Math.min(0.7, absTilt * 1.05) : 0;
+      const topY = iy + innerH - fillH + pourShiftY;
+      const slosh = Math.sin(wavePhase || 0) * 3.5;
+      const slopeY = Math.tan(tilt || 0) * (innerW * 0.52);
+
+      // Main water body
+      ctx.fillStyle = '#35B3F1';
+      ctx.beginPath();
+      ctx.moveTo(ix - 28, topY + slopeY);
+      ctx.quadraticCurveTo(ix + innerW * 0.35, topY + slopeY * 0.3 + slosh, ix + innerW * 0.65, topY - slopeY * 0.3 - slosh);
+      ctx.lineTo(ix + innerW + 28, topY - slopeY);
+      ctx.lineTo(ix + innerW + 28, iy + innerH + 36);
+      ctx.lineTo(ix - 28, iy + innerH + 36);
+      ctx.closePath();
+      ctx.fill();
+
+      // Lighter surface crest
+      ctx.fillStyle = '#6FD2FF';
+      ctx.beginPath();
+      ctx.ellipse(0, topY, innerW * 0.46, 6, -tilt * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // Unit level markers (flat rounded ticks on glass, zero strokes)
+    for (let u = 1; u < capacity; u++) {
+      const ty = -wall - u * unitH;
+      fillRoundRect(-innerW / 2 + 8, ty - 2.5, 22, 5, 2.5, 'rgba(255, 255, 255, 0.78)');
+      fillRoundRect(innerW / 2 - 30, ty - 2.5, 22, 5, 2.5, 'rgba(255, 255, 255, 0.55)');
+    }
+
+    // Vertical glass shine pill
+    fillRoundRect(-innerW / 2 + 10, iy + 14, 8, innerH - 28, 4, 'rgba(255, 255, 255, 0.45)');
+
+    // Capacity number badge on jug front (kept upright while tilting)
+    ctx.save();
+    ctx.translate(0, -outerH / 2 + 4);
+    ctx.rotate(-(tilt || 0));
+    fillCircle(0, 0, 25, 'rgba(255, 255, 255, 0.88)');
+    ctx.fillStyle = '#2A78A5';
+    ctx.font = '800 32px "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Arial Rounded MT Bold", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(capacity), 0, 1);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // Soft Finger Cursor (shows how the child taps on the actual board)
+  function drawHandCursor(x, y, press, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    const s = 1 - press * 0.12;
+    ctx.scale(s, s);
+
+    // Tap ripple circle
+    if (press > 0.05) {
+      fillCircle(0, -18, 24 + press * 18, 'rgba(255, 198, 66, ' + (0.45 * (1 - press * 0.5)) + ')');
+    }
+
+    // Soft shadow
+    fillCircle(4, 14, 22, 'rgba(90, 70, 50, 0.16)');
+    // Cute chubby flat hand silhouette (no outline)
+    ctx.rotate(-0.22);
+    // Index finger
+    fillRoundRect(-8, -26, 16, 34, 8, '#FFF0E5');
+    // Palm
+    fillRoundRect(-18, -2, 38, 34, 16, '#FFF0E5');
+    // Thumb
+    ctx.save();
+    ctx.translate(-16, 10);
+    ctx.rotate(-0.6);
+    fillRoundRect(-6, -12, 13, 22, 6.5, '#FFF0E5');
+    ctx.restore();
+    // Finger highlight dot
+    fillCircle(0, -19, 4, '#FFD6CC');
+
+    ctx.restore();
+  }
+
+  // Pouring water stream (flat shape + droplets)
+  function drawWaterStream(x1, y1, x2, y2, thickness, t) {
+    if (thickness <= 0.2) return;
+    ctx.fillStyle = '#43BDF6';
+    ctx.beginPath();
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2 - 14;
+    ctx.moveTo(x1 - thickness * 0.5, y1);
+    ctx.quadraticCurveTo(midX - thickness * 0.4, midY, x2 - thickness * 0.65, y2);
+    ctx.lineTo(x2 + thickness * 0.65, y2);
+    ctx.quadraticCurveTo(midX + thickness * 0.4, midY, x1 + thickness * 0.5, y1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sparkling water droplets at landing
+    for (let i = 0; i < 3; i++) {
+      const ph = (t * 7 + i * 0.33) % 1;
+      const dx = (i - 1) * 14 * ph;
+      const dy = -Math.sin(ph * Math.PI) * 16;
+      fillCircle(x2 + dx, y2 + dy, 4.5 * (1 - ph * 0.5), '#7CD8FF');
+    }
+  }
+
+  // Timeline for Approach A (18.0 seconds, shows first 2 moves ONLY, stops unsolved!)
+  // Problem: 5-jug (left) & 3-jug (right), Target = 4.
+  // Move 1: Tap faucet above 5-jug -> Fill 5-jug (0 -> 5). State: (5, 0)
+  // Move 2: Tap 5-jug, tap 3-jug -> Pour from 5-jug into 3-jug until 3-jug is full! State: (2, 3)
+  // Pause & wonder: 5-jug has 2, 3-jug has 3 (neither is 4 yet!). Princess tilts head curiously with 3 pulsing dots, inviting the player to try the rest!
+  function renderScene(t) {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Goal pulse at beginning (0.6 - 2.2s) and near end (14.2 - 16.5s)
+    let goalPulse = 0;
+    if (t >= 0.6 && t <= 2.2) {
+      goalPulse = Math.sin(prog(t, 0.6, 2.2) * Math.PI);
+    } else if (t >= 14.0 && t <= 16.4) {
+      goalPulse = Math.sin(prog(t, 14.0, 16.4) * Math.PI * 2) * 0.7;
+    }
+
+    drawBackground(t);
+    drawPuzzleBoard(t, Math.max(0, goalPulse));
+
+    // Base Jug positions on shelf (shelf top = 620)
+    const unitH = 44;
+    const base5X = 515, base5Y = 620;
+    const base3X = 805, base3Y = 620;
+    const faucetX = 515, faucetY = 305;
+
+    let amount5 = 0;
+    let amount3 = 0;
+    let jug5X = base5X, jug5Y = base5Y, jug5Tilt = 0, sel5 = 0;
+    let jug3X = base3X, jug3Y = base3Y, jug3Tilt = 0, sel3 = 0;
+    let faucetFlow = 0, faucetHi = 0;
+    let pourFlow = 0;
+
+    // Cursor state
+    let curX = 660, curY = 480, curPress = 0, curAlpha = 0;
+
+    // Sound step triggers
+    let stepId = 0;
+    if (t >= 2.8 && t < 7.2) stepId = 1;
+    else if (t >= 7.2 && t < 8.7) stepId = 2;
+    else if (t >= 8.7 && t < 13.5) stepId = 3;
+    else if (t >= 13.5) stepId = 4;
+
+    if (stepId !== lastSoundStep) {
+      if (stepId === 1) playNote(523.25, 0.3, 0.07); // C5 tap faucet
+      if (stepId === 2) playNote(587.33, 0.25, 0.07); // D5 select jug 5
+      if (stepId === 3) playNote(659.25, 0.35, 0.07); // E5 pour to jug 3
+      if (stepId === 4) playNote(587.33, 0.4, 0.05);  // Gentle unfinished cadence
+      lastSoundStep = stepId;
+    }
+
+    // --- Phase 1: Intro (0.0 - 2.3s) ---
+    // --- Phase 2: Move 1 - Fill 5-jug from faucet (2.3 - 6.8s) ---
+    if (t >= 2.2 && t < 6.8) {
+      // Cursor moves to faucet (2.2 - 2.9s)
+      if (t < 2.9) {
+        const p = easeInOut(prog(t, 2.2, 2.9));
+        curAlpha = p;
+        curX = lerp(650, faucetX + 12, p);
+        curY = lerp(500, faucetY + 18, p);
+      } else if (t < 3.45) {
+        curAlpha = 1;
+        curX = faucetX + 12;
+        curY = faucetY + 18;
+        curPress = Math.sin(prog(t, 2.9, 3.45) * Math.PI);
+        faucetHi = curPress;
+      } else if (t < 4.1) {
+        curAlpha = 1 - prog(t, 3.45, 4.1);
+        curX = faucetX + 12;
+        curY = faucetY + 18;
+      }
+
+      // Water pours from faucet into 5-jug (3.25 - 5.95s)
+      if (t >= 3.25 && t < 6.1) {
+        const fp = prog(t, 3.35, 5.85);
+        amount5 = easeInOut(fp) * 5.0;
+        faucetFlow = Math.sin(clamp(prog(t, 3.25, 3.6), 0, 1) * Math.PI * 0.5) * (1 - prog(t, 5.75, 6.05));
+      } else if (t >= 6.1) {
+        amount5 = 5.0;
+      }
+    } else if (t >= 6.8) {
+      amount5 = 5.0;
+    }
+
+    // --- Phase 3: Move 2 - Select 5-jug & tap 3-jug to transfer 3 units (6.8 - 13.4s) ---
+    if (t >= 6.8 && t < 13.5) {
+      // Cursor appears and taps 5-jug (6.8 - 8.1s)
+      if (t < 7.4) {
+        const p = easeInOut(prog(t, 6.8, 7.4));
+        curAlpha = p;
+        curX = lerp(590, base5X + 10, p);
+        curY = lerp(380, base5Y - 110, p);
+      } else if (t < 7.95) {
+        curAlpha = 1;
+        curX = base5X + 10;
+        curY = base5Y - 110;
+        curPress = Math.sin(prog(t, 7.4, 7.95) * Math.PI);
+      } else if (t < 8.65) {
+        // Move cursor over to 3-jug
+        const p = easeInOut(prog(t, 7.95, 8.65));
+        curAlpha = 1;
+        curX = lerp(base5X + 10, base3X + 10, p);
+        curY = lerp(base5Y - 110, base3Y - 80, p);
+      } else if (t < 9.15) {
+        // Tap 3-jug
+        curAlpha = 1;
+        curX = base3X + 10;
+        curY = base3Y - 80;
+        curPress = Math.sin(prog(t, 8.65, 9.15) * Math.PI);
+      } else if (t < 9.65) {
+        curAlpha = 1 - prog(t, 9.15, 9.65);
+        curX = base3X + 10;
+        curY = base3Y - 80;
+      }
+
+      // Highlight selected jugs
+      if (t >= 7.55 && t < 12.6) {
+        sel5 = t < 12.2 ? 1 : 1 - prog(t, 12.2, 12.6);
+      }
+      if (t >= 8.8 && t < 12.6) {
+        sel3 = t < 12.2 ? 0.8 : 0.8 * (1 - prog(t, 12.2, 12.6));
+      }
+
+      // Lift, tilt & pour 5-jug into 3-jug (9.15 - 13.2s)
+      if (t >= 9.15 && t < 10.05) {
+        const p = easeInOut(prog(t, 9.15, 10.05));
+        jug5X = lerp(base5X, base3X - 210, p);
+        jug5Y = lerp(base5Y, base5Y - 115, p);
+        jug5Tilt = lerp(0, 0.60, p);
+      } else if (t >= 10.05 && t < 12.25) {
+        jug5X = base3X - 210;
+        jug5Y = base5Y - 115;
+        jug5Tilt = 0.60;
+        const pp = easeInOut(prog(t, 10.15, 12.05));
+        amount5 = 5.0 - pp * 3.0; // Drops from 5 down to 2!
+        amount3 = pp * 3.0;       // Fills from 0 up to 3 (full)!
+        pourFlow = Math.sin(clamp(prog(t, 10.05, 10.3), 0, 1) * Math.PI * 0.5) * (1 - prog(t, 11.95, 12.25));
+      } else if (t >= 12.25) {
+        amount5 = 2.0;
+        amount3 = 3.0;
+        const p = easeInOut(prog(t, 12.25, 13.2));
+        jug5X = lerp(base3X - 210, base5X, p);
+        jug5Y = lerp(base5Y - 115, base5Y, p);
+        jug5Tilt = lerp(0.60, 0, p);
+      }
+    } else if (t >= 13.5) {
+      // --- Phase 4: Unfinished Pause & Wonder (13.5 - 18.0s) ---
+      // State stays at (2, 3) — deliberately NOT solved to 4!
+      amount5 = 2.0;
+      amount3 = 3.0;
+    }
+
+    // Draw faucet above 5-jug
+    drawFaucet(faucetX, faucetY, faucetFlow, faucetHi);
+
+    // Draw faucet water stream if active
+    if (faucetFlow > 0.02) {
+      const surfaceY = base5Y - 12 - amount5 * unitH;
+      drawWaterStream(faucetX + 7, faucetY + 16, base5X, surfaceY, 13 * faucetFlow, t);
+    }
+
+    // Draw 3-jug first so lifted 5-jug renders cleanly in front
+    drawJug({
+      x: jug3X, y: jug3Y,
+      capacity: 3, amount: amount3,
+      unitH: unitH, width: 112,
+      tilt: jug3Tilt, selected: sel3,
+      wavePhase: t * 5.2 + 1.2
+    });
+
+    // Draw pouring stream from lifted 5-jug spout lip to 3-jug (exact rotated top-right lip coords)
+    if (pourFlow > 0.02) {
+      const oW5 = 128 + 24, oH5 = 5 * unitH + 22;
+      const lx = oW5 / 2, ly = -oH5 + 10;
+      const spoutX = jug5X + lx * Math.cos(jug5Tilt) - ly * Math.sin(jug5Tilt);
+      const spoutY = jug5Y + lx * Math.sin(jug5Tilt) + ly * Math.cos(jug5Tilt);
+      const targetSurfaceY = base3Y - 12 - amount3 * unitH;
+      drawWaterStream(spoutX, spoutY, base3X - 10, targetSurfaceY, 14 * pourFlow, t);
+    }
+
+    // Draw 5-jug
+    drawJug({
+      x: jug5X, y: jug5Y,
+      capacity: 5, amount: amount5,
+      unitH: unitH, width: 128,
+      tilt: jug5Tilt, selected: sel5,
+      wavePhase: t * 4.8
+    });
+
+    // Current amount indicator dots/bubbles ONLY via visual water levels;
+    // Near the end (13.7 - 17.4s), draw 3 soft thinking bubbles above Princess ("what comes next?")
+    const curiousPhase = t >= 13.6 && t < 17.3;
+
+    // Princess pose choreography
+    const princessPose = {
+      bounce: Math.sin(t * 2.6) * 3,
+      lookX: 0.7,
+      lookY: -0.1,
+      armRaise: 0,
+      tilt: 0,
+      excited: 0,
+      curious: false
+    };
+
+    if (t < 2.2) {
+      // Looking up toward goal 4 and pointing
+      princessPose.armRaise = Math.sin(prog(t, 0.4, 2.1) * Math.PI) * 0.75;
+      princessPose.lookY = -0.5;
+    } else if (t >= 3.2 && t < 6.2) {
+      // Watching 5-jug fill up happily
+      princessPose.excited = 0.5;
+      princessPose.bounce = -Math.abs(Math.sin(t * 5)) * 5;
+    } else if (t >= 9.5 && t < 12.6) {
+      // Watching transfer from 5-jug to 3-jug
+      princessPose.lookX = 0.95;
+      princessPose.armRaise = 0.45;
+      princessPose.excited = 0.6;
+    } else if (curiousPhase) {
+      // Curious head-tilt ("Hmm, 2 and 3... what next to make 4?")
+      const cp = easeInOut(prog(t, 13.6, 14.3));
+      princessPose.tilt = -0.09 * cp;
+      princessPose.curious = t < 16.4;
+      princessPose.armRaise = 0.55 * cp;
+      princessPose.lookX = 0.8;
+      princessPose.lookY = -0.35;
+    }
+
+    drawPrincess(132, 575, 1.05, princessPose);
+
+    // Wordless "to be continued / try the next step!" floating dots during curious phase
+    if (curiousPhase) {
+      const fade = Math.min(prog(t, 13.7, 14.3), 1 - prog(t, 16.7, 17.3));
+      ctx.save();
+      ctx.globalAlpha = fade;
+      for (let i = 0; i < 3; i++) {
+        const appear = easeOutBack(prog(t, 13.8 + i * 0.28, 14.25 + i * 0.28));
+        const bob = Math.sin(t * 4 + i * 0.9) * 3.5;
+        fillCircle(206 + i * 24, 412 - i * 10 + bob, 8.5 * appear, '#FFFDF7');
+        fillCircle(206 + i * 24, 412 - i * 10 + bob, 4.5 * appear, '#FF8B88');
+      }
+      ctx.restore();
+    }
+
+    // Draw finger cursor on top
+    drawHandCursor(curX, curY, curPress, curAlpha);
+
+    // Soft fade transition at loop seam (17.4 - 18.0s & 0.0 - 0.35s)
+    let seamAlpha = 0;
+    if (t < 0.35) seamAlpha = 1 - t / 0.35;
+    else if (t > DURATION - 0.55) seamAlpha = (t - (DURATION - 0.55)) / 0.55;
+    if (seamAlpha > 0) {
+      ctx.fillStyle = 'rgba(255, 249, 234, ' + (clamp(seamAlpha, 0, 1) * 0.65) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Discrete bottom progress bar (pure shape, no text)
+    fillRoundRect(430, 776, 456, 10, 5, 'rgba(255, 255, 255, 0.38)');
+    fillRoundRect(430, 776, Math.max(10, 456 * (t / DURATION)), 10, 5, '#FFFDF7');
+
+    ctx.restore();
+  }
+
+  // Smooth requestAnimationFrame loop + tap to restart from 0s
+  let startTime = null;
+  let rafId = null;
+
+  function tick(ts) {
+    if (startTime === null) startTime = ts;
+    const elapsed = ((ts - startTime) / 1000) % DURATION;
+    renderScene(elapsed);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  canvas.addEventListener('pointerdown', function() {
+    unlockAudio();
+    startTime = performance.now();
+    lastSoundStep = -1;
+    playNote(659.25, 0.2, 0.06);
+  });
+
+  window.onload = function() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(tick);
+  };
+})();
+</script>
+</body>
+</html>
