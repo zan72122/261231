@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>&#8203;</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #EADBC8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+
+  #stage-wrap {
+    position: relative;
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    aspect-ratio: 16 / 9;
+    background-color: #FFF6E9;
+    border-radius: 18px;
+    overflow: hidden;
+    cursor: pointer;
+    box-shadow: 0 18px 48px rgba(92, 62, 40, 0.16);
+  }
+
+  @media (max-aspect-ratio: 16/9) {
+    #stage-wrap {
+      width: 100vw;
+      height: calc(100vw * 9 / 16);
+      border-radius: 0;
+    }
+  }
+
+  @media (min-aspect-ratio: 16/9) {
+    #stage-wrap {
+      height: 100vh;
+      width: calc(100vh * 16 / 9);
+      border-radius: 0;
+    }
+  }
+
+  svg#scene {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <svg id="scene" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <clipPath id="mirrorGlassClip">
+        <path d="M 882 440 A 298 298 0 0 1 1478 440 L 1478 708 A 28 28 0 0 1 1450 736 L 910 736 A 28 28 0 0 1 882 708 Z" />
+      </clipPath>
+      <clipPath id="windowPaneClip">
+        <path d="M 105 275 A 95 95 0 0 1 295 275 L 295 450 A 22 22 0 0 1 273 472 L 127 472 A 22 22 0 0 1 105 450 Z" />
+      </clipPath>
+    </defs>
+
+    <!-- Real Room & Princess -->
+    <g id="realWorld"></g>
+
+    <!-- Standing Full-Length Arch Mirror (Cheval Mirror) -->
+    <g id="mirrorAssembly">
+      <!-- Floor Shadow under Mirror Stand -->
+      <ellipse cx="1180" cy="806" rx="338" ry="34" fill="#D8BC96" />
+
+      <!-- Side Wooden Support Posts & Rounded Feet -->
+      <rect x="826" y="782" width="84" height="32" rx="16" fill="#A96843" />
+      <rect x="1450" y="782" width="84" height="32" rx="16" fill="#A96843" />
+      <rect x="848" y="430" width="32" height="368" rx="16" fill="#B7754E" />
+      <rect x="1480" y="430" width="32" height="368" rx="16" fill="#B7754E" />
+      <rect x="862" y="756" width="636" height="24" rx="12" fill="#B7754E" />
+
+      <!-- Outer Wooden Arch Frame -->
+      <path d="M 848 440 A 332 332 0 0 1 1512 440 L 1512 728 A 40 40 0 0 1 1472 768 L 888 768 A 40 40 0 0 1 848 728 Z" fill="#CC8B60" />
+      <path d="M 865 440 A 315 315 0 0 1 1495 440 L 1495 720 A 33 33 0 0 1 1462 753 L 898 753 A 33 33 0 0 1 865 720 Z" fill="#DDA076" />
+
+      <!-- Side Wooden Pivot Knobs -->
+      <circle cx="848" cy="454" r="20" fill="#9A5B37" />
+      <circle cx="1512" cy="454" r="20" fill="#9A5B37" />
+
+      <!-- Clipped Mirror Reflection Plane (Exact Horizontal Reflection around x = 862.5 -> 2*862.5 = 1725) -->
+      <g clip-path="url(#mirrorGlassClip)">
+        <rect x="880" y="138" width="602" height="602" fill="#FFF6E9" />
+        <g id="mirrorWorld" transform="translate(1725, 0) scale(-1, 1)"></g>
+        <!-- Subtle Flat Glass Tint & Clean Diagonal Sheen Planes -->
+        <rect x="880" y="138" width="602" height="602" fill="#CBEAF8" opacity="0.15" />
+        <polygon points="905,140 985,140 882,365 882,220" fill="#FFFFFF" opacity="0.22" />
+        <polygon points="1030,140 1072,140 882,535 882,455" fill="#FFFFFF" opacity="0.14" />
+        <polygon points="1478,470 1478,565 1370,736 1315,736" fill="#FFFFFF" opacity="0.16" />
+      </g>
+    </g>
+
+    <!-- Soft Morning Transition Veil for Seamless End-Reset -->
+    <rect id="resetVeil" x="0" y="0" width="1600" height="900" fill="#FFF6E9" opacity="0" pointer-events="none" />
+  </svg>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var DURATION = 15000;
+
+  function renderFlowerSVG() {
+    var petals = [];
+    for (var i = 0; i < 5; i++) {
+      var ang = (i * 72 - 90) * Math.PI / 180;
+      var cx = (Math.cos(ang) * 16).toFixed(2);
+      var cy = (Math.sin(ang) * 16).toFixed(2);
+      petals.push('<circle cx="' + cx + '" cy="' + cy + '" r="14.5" fill="#FF5252" />');
+    }
+    petals.push('<circle cx="0" cy="0" r="11" fill="#FFD54F" />');
+    return petals.join("");
+  }
+
+  function renderBagSVG() {
+    return [
+      // Thick Rounded Flat Handle Arch (evenodd donut, zero stroke)
+      '<path fill-rule="evenodd" d="M -22 24 A 22 24 0 0 1 22 24 L 22 28 L -22 28 Z M -12 24 A 12 14 0 0 1 12 24 L 12 28 L -12 28 Z" fill="#0288D1" />',
+      // Rounded Sky-Blue Pouch Body
+      '<rect x="-34" y="22" width="68" height="50" rx="22" fill="#29B6F6" />',
+      // Rounded Top Flap
+      '<path d="M -33 32 A 14 14 0 0 1 -19 22 L 19 22 A 14 14 0 0 1 33 32 L 33 39 A 14 14 0 0 1 19 51 L -19 51 A 14 14 0 0 1 -33 39 Z" fill="#039BE5" />',
+      // Little Round Clasp Dot
+      '<circle cx="0" cy="43" r="6.5" fill="#FFF59D" />'
+    ].join("");
+  }
+
+  function createWorldMarkup() {
+    return [
+      // Room Background Planes
+      '<rect x="-200" y="0" width="2100" height="690" fill="#FFF6E9" />',
+      '<rect x="-200" y="556" width="2100" height="134" fill="#F6E7D3" />',
+      '<rect x="-200" y="690" width="2100" height="240" fill="#E6CAA6" />',
+
+      // Soft Flat Morning Sunbeam Polygon
+      '<polygon points="120,210 295,210 770,900 220,900" fill="#FFFBF2" opacity="0.65" />',
+
+      // Arched Sunlit Window on Far Left
+      '<path d="M 88 275 A 112 112 0 0 1 312 275 L 312 456 A 34 34 0 0 1 278 490 L 122 490 A 34 34 0 0 1 88 456 Z" fill="#EAD8C0" />',
+      '<g clip-path="url(#windowPaneClip)">',
+        '<rect x="100" y="170" width="200" height="310" fill="#C7EAFB" />',
+        '<circle cx="150" cy="235" r="34" fill="#FFF3B0" />',
+        '<circle cx="220" cy="335" r="38" fill="#FFFFFF" />',
+        '<circle cx="255" cy="345" r="28" fill="#FFFFFF" />',
+        '<circle cx="185" cy="346" r="26" fill="#FFFFFF" />',
+        '<rect x="170" y="346" width="96" height="28" rx="14" fill="#FFFFFF" />',
+        '<circle cx="135" cy="430" r="44" fill="#B2DFDB" />',
+        '<circle cx="250" cy="442" r="52" fill="#A5D6A7" />',
+      '</g>',
+      '<rect x="76" y="476" width="248" height="24" rx="12" fill="#DFC7A7" />',
+
+      // Soft Sage-Mint Oval Rug
+      '<ellipse cx="565" cy="768" rx="262" ry="54" fill="#CBE4D5" />',
+      '<ellipse cx="565" cy="768" rx="206" ry="38" fill="#D9EDE1" />',
+
+      // Low Rounded Dressing Table
+      '<ellipse cx="305" cy="748" rx="92" ry="18" fill="#D1B28C" />',
+      '<rect x="242" y="726" width="126" height="24" rx="12" fill="#B97A52" />',
+      '<rect x="283" y="604" width="44" height="132" rx="20" fill="#C98A61" />',
+      '<rect x="196" y="588" width="218" height="30" rx="15" fill="#DA9C72" />',
+
+      // Realization Soft Circular Glow & Pure Round Pastel Bubbles
+      '<g data-part="ahaGroup" opacity="0">',
+        '<circle data-part="ahaHalo" cx="555" cy="560" r="170" fill="#FFE8A3" opacity="0.55" />',
+        '<circle data-part="bub1" cx="445" cy="440" r="16" fill="#FFD54F" />',
+        '<circle data-part="bub2" cx="668" cy="425" r="13" fill="#4FC3F7" />',
+        '<circle data-part="bub3" cx="470" cy="355" r="11" fill="#FF8A80" />',
+        '<circle data-part="bub4" cx="645" cy="345" r="15" fill="#FFE082" />',
+      '</g>',
+
+      // Prop 1 on Table: Coral-Red 5-Petal Hair Flower
+      '<g data-part="tableFlower">',
+        renderFlowerSVG(),
+      '</g>',
+
+      // Prop 2 on Table: Sky-Blue Rounded Handbag
+      '<g data-part="tableBag">',
+        renderBagSVG(),
+      '</g>',
+
+      // Princess Ground Shadow
+      '<ellipse data-part="princessShadow" cx="555" cy="762" rx="88" ry="18" fill="#B2D1BF" />',
+
+      // Princess Character Root
+      '<g data-part="princessRoot" transform="translate(555, 756)">',
+        // Rounded Shoes
+        '<ellipse data-part="shoeL" cx="-34" cy="-8" rx="22" ry="12" fill="#D95B7B" />',
+        '<ellipse data-part="shoeR" cx="34" cy="-8" rx="22" ry="12" fill="#D95B7B" />',
+
+        // Left Arm (Outward-capped capsules + elbow circle)
+        '<g data-part="armLGroup">',
+          '<path data-part="upperL" fill="#FCD6BC" />',
+          '<path data-part="lowerL" fill="#FCD6BC" />',
+          '<circle data-part="sleeveL" cx="-46" cy="-182" r="24" fill="#F7A8C4" />',
+          '<circle data-part="handL" cx="-88" cy="-106" r="15" fill="#FCD6BC" />',
+          '<g data-part="handFlower" opacity="0">',
+            renderFlowerSVG(),
+          '</g>',
+        '</g>',
+
+        // Bell-Shaped Flat Rose-Pink Dress
+        '<g data-part="torsoGroup">',
+          '<path d="M -40 -194 C -70 -148, -102 -72, -104 -26 C -104 -12, -84 -10, 0 -10 C 84 -10, 104 -12, 104 -26 C 102 -72, 70 -148, 40 -194 Z" fill="#F48FB1" />',
+          '<path d="M -62 -136 C -25 -128, 25 -128, 62 -136 L 67 -118 C 26 -110, -26 -110, -67 -118 Z" fill="#EC6896" />',
+          '<ellipse cx="-18" cy="-188" rx="22" ry="13" transform="rotate(14 -18 -188)" fill="#FFFDF9" />',
+          '<ellipse cx="18" cy="-188" rx="22" ry="13" transform="rotate(-14 18 -188)" fill="#FFFDF9" />',
+        '</g>',
+
+        // Head & Hair Group (Pivots at Neck 0, -202)
+        '<g data-part="headGroup" transform="translate(0, -202)">',
+          '<ellipse cx="0" cy="-64" rx="84" ry="78" fill="#6D4C41" />',
+          '<circle cx="-76" cy="-58" r="33" fill="#6D4C41" />',
+          '<circle cx="76" cy="-58" r="33" fill="#6D4C41" />',
+
+          // Small Rounded Golden Crown
+          '<path d="M -34 -124 L -38 -153 C -38 -160, -30 -161, -25 -154 L -13 -139 L -5 -157 C -2 -163, 2 -163, 5 -157 L 13 -139 L 25 -154 C 30 -161, 38 -160, 38 -153 L 34 -124 Z" fill="#FFD54F" />',
+
+          // Big Round Peach Face
+          '<circle cx="0" cy="-58" r="66" fill="#FFE0C8" />',
+
+          // Symmetric Rounded Front Bangs
+          '<path d="M -67 -68 C -68 -108, -38 -128, 0 -128 C 38 -128, 68 -108, 67 -68 C 52 -92, 22 -96, 0 -84 C -22 -96, -52 -92, -67 -68 Z" fill="#6D4C41" />',
+
+          // Strictly Dot Eyes and Small Arc Mouth ONLY
+          '<g data-part="faceFeatures">',
+            '<ellipse data-part="eyeL" cx="-22" cy="-54" rx="5.6" ry="5.6" fill="#3E2723" />',
+            '<ellipse data-part="eyeR" cx="22" cy="-54" rx="5.6" ry="5.6" fill="#3E2723" />',
+            '<path data-part="mouth" fill="#3E2723" />',
+          '</g>',
+
+          // Worn Coral-Red Hair Flower on Left Side of Hair (-70, -76)
+          '<g data-part="wornFlower" transform="translate(-70, -76)" opacity="0">',
+            renderFlowerSVG(),
+          '</g>',
+        '</g>',
+
+        // Right Arm
+        '<g data-part="armRGroup">',
+          '<path data-part="upperR" fill="#FCD6BC" />',
+          '<path data-part="lowerR" fill="#FCD6BC" />',
+          '<circle data-part="sleeveR" cx="46" cy="-182" r="24" fill="#F7A8C4" />',
+          '<g data-part="heldBag" opacity="0">',
+            renderBagSVG(),
+          '</g>',
+          '<circle data-part="handR" cx="88" cy="-106" r="15" fill="#FCD6BC" />',
+        '</g>',
+      '</g>'
+    ].join("");
+  }
+
+  var realRoot = document.getElementById("realWorld");
+  var mirrorRoot = document.getElementById("mirrorWorld");
+  var resetVeil = document.getElementById("resetVeil");
+
+  var markup = createWorldMarkup();
+  realRoot.innerHTML = markup;
+  mirrorRoot.innerHTML = markup;
+
+  function bindRig(root) {
+    var q = function (name) {
+      return root.querySelector('[data-part="' + name + '"]');
+    };
+    return {
+      ahaGroup: q("ahaGroup"),
+      ahaHalo: q("ahaHalo"),
+      bub1: q("bub1"),
+      bub2: q("bub2"),
+      bub3: q("bub3"),
+      bub4: q("bub4"),
+      tableFlower: q("tableFlower"),
+      tableBag: q("tableBag"),
+      princessShadow: q("princessShadow"),
+      princessRoot: q("princessRoot"),
+      shoeL: q("shoeL"),
+      shoeR: q("shoeR"),
+      sleeveL: q("sleeveL"),
+      upperL: q("upperL"),
+      lowerL: q("lowerL"),
+      handL: q("handL"),
+      handFlower: q("handFlower"),
+      headGroup: q("headGroup"),
+      faceFeatures: q("faceFeatures"),
+      eyeL: q("eyeL"),
+      eyeR: q("eyeR"),
+      mouth: q("mouth"),
+      wornFlower: q("wornFlower"),
+      sleeveR: q("sleeveR"),
+      upperR: q("upperR"),
+      lowerR: q("lowerR"),
+      handR: q("handR"),
+      heldBag: q("heldBag")
+    };
+  }
+
+  var realRig = bindRig(realRoot);
+  var mirrorRig = bindRig(mirrorRoot);
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  function smoothstep(t) {
+    var c = clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+  }
+
+  function easeInOutCubic(t) {
+    var c = clamp(t, 0, 1);
+    return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function segProgress(sec, t0, t1) {
+    if (sec <= t0) return 0;
+    if (sec >= t1) return 1;
+    return smoothstep((sec - t0) / (t1 - t0));
+  }
+
+  // Outward-capped convex rounded capsule in SVG coordinates (+x right, +y down)
+  function capsulePath(x1, y1, x2, y2, r) {
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var len = Math.hypot(dx, dy);
+    if (len < 0.5) {
+      return "M " + (x1 - r) + " " + y1 +
+             " A " + r + " " + r + " 0 1 0 " + (x1 + r) + " " + y1 +
+             " A " + r + " " + r + " 0 1 0 " + (x1 - r) + " " + y1 + " Z";
+    }
+    var nx = (dy / len) * r;
+    var ny = (-dx / len) * r;
+    var ax = (x1 + nx).toFixed(2);
+    var ay = (y1 + ny).toFixed(2);
+    var bx = (x2 + nx).toFixed(2);
+    var by = (y2 + ny).toFixed(2);
+    var cx = (x2 - nx).toFixed(2);
+    var cy = (y2 - ny).toFixed(2);
+    var dxp = (x1 - nx).toFixed(2);
+    var dyp = (y1 - ny).toFixed(2);
+    var rf = r.toFixed(2);
+    return "M " + ax + " " + ay +
+           " L " + bx + " " + by +
+           " A " + rf + " " + rf + " 0 0 1 " + cx + " " + cy +
+           " L " + dxp + " " + dyp +
+           " A " + rf + " " + rf + " 0 0 1 " + ax + " " + ay + " Z";
+  }
+
+  function solveArmLimb(sx, sy, hx, hy, l1, l2, sideSign) {
+    var dx = hx - sx;
+    var dy = hy - sy;
+    var dist = Math.hypot(dx, dy);
+    var maxReach = l1 + l2 - 1.2;
+    if (dist > maxReach) {
+      var scale = maxReach / dist;
+      dx *= scale;
+      dy *= scale;
+      hx = sx + dx;
+      hy = sy + dy;
+      dist = maxReach;
+    }
+    if (dist < 10) {
+      dist = 10;
+    }
+    var cosA = clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1);
+    var baseAng = Math.atan2(dy, dx);
+    var delta = Math.acos(cosA);
+
+    var ex1 = sx + Math.cos(baseAng + delta) * l1;
+    var ey1 = sy + Math.sin(baseAng + delta) * l1;
+    var ex2 = sx + Math.cos(baseAng - delta) * l1;
+    var ey2 = sy + Math.sin(baseAng - delta) * l1;
+
+    var score1 = ey1 * 1.35 + sideSign * ex1 * 0.85;
+    var score2 = ey2 * 1.35 + sideSign * ex2 * 0.85;
+    var ex = score1 >= score2 ? ex1 : ex2;
+    var ey = score1 >= score2 ? ey1 : ey2;
+
+    return {
+      upper: capsulePath(sx, sy, ex, ey, 11.8),
+      lower: capsulePath(ex, ey, hx, hy, 11.2),
+      hx: hx,
+      hy: hy
+    };
+  }
+
+  function buildArcMouthPath(cx, cy, halfW, sag, halfThick) {
+    var N = 12;
+    var topPts = [];
+    var botPts = [];
+    for (var i = 0; i <= N; i++) {
+      var u = i / N;
+      var t = u * 2 - 1;
+      var x = cx + t * halfW;
+      var y = cy + (1 - t * t) * sag - sag * 0.35;
+      var tx = halfW;
+      var ty = -2 * t * sag;
+      var tl = Math.hypot(tx, ty) || 1;
+      var nx = (ty / tl) * halfThick;
+      var ny = (-tx / tl) * halfThick;
+      topPts.push([(x + nx).toFixed(2), (y + ny).toFixed(2)]);
+      botPts.push([(x - nx).toFixed(2), (y - ny).toFixed(2)]);
+    }
+    var d = "M " + topPts[0][0] + " " + topPts[0][1];
+    for (var j = 1; j <= N; j++) {
+      d += " L " + topPts[j][0] + " " + topPts[j][1];
+    }
+    var r = halfThick.toFixed(2);
+    d += " A " + r + " " + r + " 0 0 1 " + botPts[N][0] + " " + botPts[N][1];
+    for (var k = N - 1; k >= 0; k--) {
+      d += " L " + botPts[k][0] + " " + botPts[k][1];
+    }
+    d += " A " + r + " " + r + " 0 0 1 " + topPts[0][0] + " " + topPts[0][1] + " Z";
+    return d;
+  }
+
+  function computeBlinkScale(sec) {
+    var blinks = [1.15, 4.18, 4.48, 7.35, 11.15, 13.45];
+    var scale = 1.0;
+    for (var i = 0; i < blinks.length; i++) {
+      var dt = Math.abs(sec - blinks[i]);
+      if (dt < 0.09) {
+        var b = Math.sin((dt / 0.09) * (Math.PI / 2));
+        scale = Math.min(scale, 0.12 + 0.88 * b);
+      }
+    }
+    return scale;
+  }
+
+  function computeStoryState(tMs) {
+    var sec = clamp(tMs / 1000, 0, 15);
+
+    var veilOpacity = 0;
+    if (sec >= 14.15) {
+      if (sec < 14.62) {
+        veilOpacity = easeInOutCubic((sec - 14.15) / 0.47);
+      } else {
+        veilOpacity = 1 - easeInOutCubic((sec - 14.62) / 0.38);
+        sec = 0;
+      }
+    }
+
+    var breath = Math.sin(sec * 2.4) * Math.min(1, sec / 0.5);
+    var idleSwayX = Math.sin(sec * 1.9) * 4.5 * (1 - segProgress(sec, 2.0, 2.4) * (1 - segProgress(sec, 3.6, 4.0)));
+
+    // 1. Horizontal position px
+    var px = 555 + idleSwayX;
+    if (sec >= 2.0 && sec < 3.8) {
+      var toTable1 = segProgress(sec, 2.0, 2.65);
+      var fromTable1 = segProgress(sec, 2.9, 3.65);
+      px = 555 - 140 * toTable1 + 140 * fromTable1;
+    } else if (sec >= 5.8 && sec < 7.6) {
+      var toTable2 = segProgress(sec, 5.8, 6.45);
+      var fromTable2 = segProgress(sec, 6.7, 7.45);
+      px = 555 - 132 * toTable2 + 132 * fromTable2;
+    } else if (sec >= 10.1) {
+      var toMirror = segProgress(sec, 10.1, 11.25);
+      px = lerp(555, 672, toMirror);
+    }
+
+    // 2. Walking bounce & joyful realization hops
+    var walkAmp = 0;
+    if (sec > 2.0 && sec < 2.65) walkAmp = Math.sin(((sec - 2.0) / 0.65) * Math.PI * 2);
+    if (sec > 2.9 && sec < 3.65) walkAmp = Math.sin(((sec - 2.9) / 0.75) * Math.PI * 2);
+    if (sec > 5.8 && sec < 6.45) walkAmp = Math.sin(((sec - 5.8) / 0.65) * Math.PI * 2);
+    if (sec > 6.7 && sec < 7.45) walkAmp = Math.sin(((sec - 6.7) / 0.75) * Math.PI * 2);
+    if (sec > 10.1 && sec < 11.25) walkAmp = Math.sin(((sec - 10.1) / 1.15) * Math.PI * 3);
+
+    var hopY = Math.abs(walkAmp) * 7;
+    if (sec >= 11.45 && sec <= 11.95) {
+      hopY += Math.sin(((sec - 11.45) / 0.50) * Math.PI) * 20;
+    } else if (sec >= 12.05 && sec <= 12.55) {
+      hopY += Math.sin(((sec - 12.05) / 0.50) * Math.PI) * 17;
+    }
+
+    var py = 756 - hopY;
+    var shoeOffsetL = Math.max(0, walkAmp) * -6;
+    var shoeOffsetR = Math.max(0, -walkAmp) * -6;
+
+    // 3. Gaze & Head Tilt
+    var gazeX = 10;
+    var gazeY = 0;
+    var headTilt = Math.sin(sec * 1.6) * 1.5 * Math.min(1, sec / 0.6);
+
+    if (sec >= 2.0 && sec < 3.6) {
+      var lookL1 = segProgress(sec, 2.0, 2.45) - segProgress(sec, 3.05, 3.55);
+      gazeX = lerp(10, -12, lookL1);
+      gazeY = lerp(0, 4, lookL1);
+    }
+
+    if (sec >= 4.1 && sec < 5.9) {
+      var tiltP = segProgress(sec, 4.15, 4.55) - segProgress(sec, 5.45, 5.85);
+      headTilt = -11 * tiltP;
+      gazeY = -3 * tiltP;
+    }
+
+    if (sec >= 5.8 && sec < 7.4) {
+      var lookL2 = segProgress(sec, 5.8, 6.25) - segProgress(sec, 6.8, 7.3);
+      gazeX = lerp(10, -11, lookL2);
+      gazeY = lerp(0, 5, lookL2);
+    }
+
+    if (sec >= 7.5 && sec < 8.85) {
+      var wLook1 = segProgress(sec, 7.5, 7.8) - segProgress(sec, 8.55, 8.85);
+      gazeX = lerp(10, 13, wLook1);
+      gazeY = lerp(0, -4, wLook1);
+      headTilt = 4 * wLook1;
+    } else if (sec >= 8.85 && sec < 10.1) {
+      var wLook2 = segProgress(sec, 8.85, 9.15) - segProgress(sec, 9.8, 10.1);
+      gazeX = lerp(10, 12, wLook2);
+      gazeY = lerp(0, 3, wLook2);
+      headTilt = -3 * wLook2;
+    }
+
+    if (sec >= 11.3) {
+      var joyP = segProgress(sec, 11.3, 11.75);
+      gazeX = lerp(10, 11.5, joyP);
+      gazeY = lerp(0, -1.5, joyP);
+      headTilt = Math.sin((sec - 11.3) * 3.4) * 3.5 * joyP;
+    }
+
+    // 4. Mouth expression (strictly small arc mouth)
+    var mouthW = 10.5;
+    var mouthSag = 5.2;
+    if (sec >= 4.1 && sec < 5.85) {
+      var curP = segProgress(sec, 4.1, 4.45) - segProgress(sec, 5.45, 5.85);
+      mouthW = lerp(10.5, 6.8, curP);
+      mouthSag = lerp(5.2, 1.4, curP);
+    } else if (sec >= 7.4 && sec < 11.2) {
+      mouthW = 10.0;
+      mouthSag = 4.6;
+    } else if (sec >= 11.2) {
+      var smileP = segProgress(sec, 11.2, 11.7);
+      mouthW = lerp(10.0, 15.0, smileP);
+      mouthSag = lerp(4.6, 10.2, smileP);
+    }
+
+    // 5. Shoulder X positions
+    var turnTable2 = 0;
+    if (sec >= 5.8 && sec < 7.2) {
+      turnTable2 = segProgress(sec, 5.85, 6.35) - segProgress(sec, 6.65, 7.15);
+    }
+    var shLx = -46;
+    var shRx = lerp(46, 10, turnTable2);
+    var shY = -182 + breath * 1.5;
+
+    // 6. Left Hand & Coral-Red Hair Flower State
+    var restLx = -88;
+    var restLy = -104 + breath * 2.5;
+    var handLx = restLx;
+    var handLy = restLy;
+
+    var flowerWorldToLocalX = 268 - px;
+    var flowerWorldToLocalY = 566 - py;
+    var radTilt = (headTilt * Math.PI) / 180;
+    var wfLocalX = -70 * Math.cos(radTilt) - (-76) * Math.sin(radTilt);
+    var wfLocalY = -202 + (-70 * Math.sin(radTilt) + (-76) * Math.cos(radTilt));
+
+    var flowerState = "table";
+    if (sec >= 2.15 && sec < 2.72) {
+      var r1 = segProgress(sec, 2.15, 2.68);
+      handLx = lerp(restLx, flowerWorldToLocalX, r1);
+      handLy = lerp(restLy, flowerWorldToLocalY, r1);
+    } else if (sec >= 2.72 && sec < 3.45) {
+      flowerState = "hand";
+      var r2 = segProgress(sec, 2.72, 3.42);
+      handLx = lerp(flowerWorldToLocalX, wfLocalX - 8, r2);
+      handLy = lerp(flowerWorldToLocalY, wfLocalY + 6, r2);
+    } else if (sec >= 3.45) {
+      flowerState = "hair";
+      if (sec < 3.95) {
+        var r3 = segProgress(sec, 3.45, 3.95);
+        handLx = lerp(wfLocalX - 8, restLx, r3);
+        handLy = lerp(wfLocalY + 6, restLy, r3);
+      } else if (sec >= 4.55 && sec < 5.85) {
+        var touchP = segProgress(sec, 4.55, 4.95) - segProgress(sec, 5.45, 5.85);
+        var tapBob = Math.sin((sec - 4.95) * 11) * 4 * clamp((sec - 4.9) * 5, 0, 1) * (1 - segProgress(sec, 5.4, 5.6));
+        handLx = lerp(restLx, wfLocalX - 18 + tapBob, touchP);
+        handLy = lerp(restLy, wfLocalY + 12, touchP);
+      } else if (sec >= 7.5 && sec < 8.9) {
+        var waveIn = segProgress(sec, 7.5, 7.82) - segProgress(sec, 8.55, 8.9);
+        var waveOsc = Math.sin((sec - 7.75) * 12) * 15 * waveIn;
+        handLx = lerp(restLx, -96 + waveOsc, waveIn);
+        handLy = lerp(restLy, -242, waveIn);
+      } else if (sec >= 10.7) {
+        var climL = segProgress(sec, 10.7, 11.35);
+        var joyWave = Math.sin((sec - 11.3) * 6.5) * 5 * segProgress(sec, 11.3, 11.8);
+        handLx = lerp(restLx, -98 + joyWave, climL);
+        handLy = lerp(restLy, -234, climL);
+      }
+    }
+
+    // 7. Right Hand & Sky-Blue Handbag State
+    var restRx = 88;
+    var restRy = -104 + breath * 2.5;
+    var handRx = restRx;
+    var handRy = restRy;
+
+    var bagWorldToLocalX = 344 - px;
+    var bagWorldToLocalY = 521 - py;
+
+    var bagState = "table";
+    if (sec >= 5.9 && sec < 6.52) {
+      var b1 = segProgress(sec, 5.9, 6.48);
+      handRx = lerp(restRx, bagWorldToLocalX, b1);
+      handRy = lerp(restRy, bagWorldToLocalY, b1);
+    } else if (sec >= 6.52) {
+      bagState = "hand";
+      var holdRx = 100;
+      var holdRy = -126 + breath * 2;
+      if (sec < 7.45) {
+        var b2 = segProgress(sec, 6.52, 7.4);
+        var arcLift = Math.sin(b2 * Math.PI) * -20;
+        handRx = lerp(bagWorldToLocalX, holdRx, b2);
+        handRy = lerp(bagWorldToLocalY, holdRy, b2) + arcLift;
+      } else if (sec < 8.85) {
+        handRx = holdRx;
+        handRy = holdRy;
+      } else if (sec < 10.2) {
+        var swingIn = segProgress(sec, 8.85, 9.18) - segProgress(sec, 9.85, 10.2);
+        var swingOsc = Math.sin((sec - 9.1) * 10.5) * 13 * swingIn;
+        handRx = lerp(holdRx, 110, swingIn);
+        handRy = lerp(holdRy, -172 + swingOsc, swingIn);
+      } else {
+        var extR = segProgress(sec, 10.35, 11.25);
+        var joyBobR = Math.sin((sec - 11.3) * 6.5 + 0.6) * 4 * segProgress(sec, 11.3, 11.8);
+        handRx = lerp(holdRx, 112, extR);
+        handRy = lerp(holdRy, -158 + joyBobR, extR);
+      }
+    }
+
+    // 8. Realization Glow & Soft Floating Pastel Circles
+    var ahaOpacity = 0;
+    var ahaProgress = 0;
+    if (sec >= 11.25) {
+      ahaOpacity = segProgress(sec, 11.25, 11.75);
+      ahaProgress = clamp((sec - 11.25) / 2.9, 0, 1);
+    }
+
+    return {
+      px: px,
+      py: py,
+      shoeOffsetL: shoeOffsetL,
+      shoeOffsetR: shoeOffsetR,
+      gazeX: gazeX,
+      gazeY: gazeY,
+      headTilt: headTilt,
+      blinkScale: computeBlinkScale(sec),
+      mouthW: mouthW,
+      mouthSag: mouthSag,
+      shLx: shLx,
+      shRx: shRx,
+      shY: shY,
+      handLx: handLx,
+      handLy: handLy,
+      handRx: handRx,
+      handRy: handRy,
+      flowerState: flowerState,
+      bagState: bagState,
+      ahaOpacity: ahaOpacity,
+      ahaProgress: ahaProgress,
+      veilOpacity: veilOpacity
+    };
+  }
+
+  function applyStateToRig(rig, st) {
+    var hopDelta = 756 - st.py;
+    var shadowScale = clamp(1 - hopDelta * 0.008, 0.78, 1);
+    rig.princessShadow.setAttribute("cx", st.px.toFixed(2));
+    rig.princessShadow.setAttribute("rx", (88 * shadowScale).toFixed(2));
+
+    rig.princessRoot.setAttribute("transform", "translate(" + st.px.toFixed(2) + ", " + st.py.toFixed(2) + ")");
+
+    rig.shoeL.setAttribute("cy", (-8 + st.shoeOffsetL).toFixed(2));
+    rig.shoeR.setAttribute("cy", (-8 + st.shoeOffsetR).toFixed(2));
+
+    rig.headGroup.setAttribute("transform", "translate(0, -202) rotate(" + st.headTilt.toFixed(2) + ")");
+    rig.faceFeatures.setAttribute("transform", "translate(" + st.gazeX.toFixed(2) + ", " + st.gazeY.toFixed(2) + ")");
+    var eyeRy = (5.6 * st.blinkScale).toFixed(2);
+    rig.eyeL.setAttribute("ry", eyeRy);
+    rig.eyeR.setAttribute("ry", eyeRy);
+    rig.mouth.setAttribute("d", buildArcMouthPath(0, -28, st.mouthW, st.mouthSag, 2.3));
+
+    rig.sleeveL.setAttribute("cx", st.shLx.toFixed(2));
+    rig.sleeveL.setAttribute("cy", st.shY.toFixed(2));
+    var ikL = solveArmLimb(st.shLx, st.shY, st.handLx, st.handLy, 54, 50, -1);
+    rig.upperL.setAttribute("d", ikL.upper);
+    rig.lowerL.setAttribute("d", ikL.lower);
+    rig.handL.setAttribute("cx", ikL.hx.toFixed(2));
+    rig.handL.setAttribute("cy", ikL.hy.toFixed(2));
+
+    rig.sleeveR.setAttribute("cx", st.shRx.toFixed(2));
+    rig.sleeveR.setAttribute("cy", st.shY.toFixed(2));
+    var ikR = solveArmLimb(st.shRx, st.shY, st.handRx, st.handRy, 54, 50, 1);
+    rig.upperR.setAttribute("d", ikR.upper);
+    rig.lowerR.setAttribute("d", ikR.lower);
+    rig.handR.setAttribute("cx", ikR.hx.toFixed(2));
+    rig.handR.setAttribute("cy", ikR.hy.toFixed(2));
+
+    if (st.flowerState === "table") {
+      rig.tableFlower.setAttribute("transform", "translate(268, 566)");
+      rig.tableFlower.setAttribute("opacity", "1");
+      rig.handFlower.setAttribute("opacity", "0");
+      rig.wornFlower.setAttribute("opacity", "0");
+    } else if (st.flowerState === "hand") {
+      rig.tableFlower.setAttribute("opacity", "0");
+      rig.handFlower.setAttribute("transform", "translate(" + ikL.hx.toFixed(2) + ", " + ikL.hy.toFixed(2) + ")");
+      rig.handFlower.setAttribute("opacity", "1");
+      rig.wornFlower.setAttribute("opacity", "0");
+    } else {
+      rig.tableFlower.setAttribute("opacity", "0");
+      rig.handFlower.setAttribute("opacity", "0");
+      rig.wornFlower.setAttribute("opacity", "1");
+    }
+
+    if (st.bagState === "table") {
+      rig.tableBag.setAttribute("transform", "translate(344, 516)");
+      rig.tableBag.setAttribute("opacity", "1");
+      rig.heldBag.setAttribute("opacity", "0");
+    } else {
+      rig.tableBag.setAttribute("opacity", "0");
+      var bagSwing = clamp((ikR.hx - 95) * -0.18, -10, 10);
+      rig.heldBag.setAttribute(
+        "transform",
+        "translate(" + ikR.hx.toFixed(2) + ", " + (ikR.hy - 2).toFixed(2) + ") rotate(" + bagSwing.toFixed(2) + ")"
+      );
+      rig.heldBag.setAttribute("opacity", "1");
+    }
+
+    rig.ahaGroup.setAttribute("opacity", st.ahaOpacity.toFixed(3));
+    if (st.ahaOpacity > 0) {
+      var p = st.ahaProgress;
+      var haloR = 148 + Math.sin(p * Math.PI * 2.5) * 14;
+      rig.ahaHalo.setAttribute("cx", st.px.toFixed(2));
+      rig.ahaHalo.setAttribute("cy", (st.py - 195).toFixed(2));
+      rig.ahaHalo.setAttribute("r", haloR.toFixed(2));
+
+      var floatLift = p * 52;
+      rig.bub1.setAttribute("cx", (st.px - 122).toFixed(2));
+      rig.bub1.setAttribute("cy", (470 - floatLift).toFixed(2));
+      rig.bub2.setAttribute("cx", (st.px + 124).toFixed(2));
+      rig.bub2.setAttribute("cy", (455 - floatLift * 1.1).toFixed(2));
+      rig.bub3.setAttribute("cx", (st.px - 92).toFixed(2));
+      rig.bub3.setAttribute("cy", (375 - floatLift * 0.9).toFixed(2));
+      rig.bub4.setAttribute("cx", (st.px + 96).toFixed(2));
+      rig.bub4.setAttribute("cy", (362 - floatLift * 1.05).toFixed(2));
+    }
+  }
+
+  function renderAtTime(tMs) {
+    var st = computeStoryState(tMs);
+    applyStateToRig(realRig, st);
+    applyStateToRig(mirrorRig, st);
+    resetVeil.setAttribute("opacity", st.veilOpacity.toFixed(3));
+  }
+
+  var audioCtx = null;
+  var scheduledNodes = [];
+  var chimeEvents = [
+    { t: 0.15, notes: [523.25, 659.25] },
+    { t: 3.35, notes: [587.33, 783.99] },
+    { t: 4.30, notes: [698.46] },
+    { t: 6.50, notes: [523.25, 698.46] },
+    { t: 7.80, notes: [659.25, 783.99] },
+    { t: 9.15, notes: [783.99, 987.77] },
+    { t: 11.35, notes: [523.25, 659.25, 783.99, 1046.50] }
+  ];
+  var triggeredChimes = {};
+
+  function unlockAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) {
+        audioCtx = new AC();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    } catch (e) {
+      audioCtx = null;
+    }
+  }
+
+  function stopAllAudio() {
+    for (var i = 0; i < scheduledNodes.length; i++) {
+      try {
+        scheduledNodes[i].stop();
+      } catch (e) {}
+    }
+    scheduledNodes = [];
+    triggeredChimes = {};
+  }
+
+  function playCelestaChord(freqs) {
+    if (!audioCtx || audioCtx.state !== "running") return;
+    try {
+      var now = audioCtx.currentTime;
+      for (var i = 0; i < freqs.length; i++) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freqs[i], now + i * 0.055);
+
+        gain.gain.setValueAtTime(0.0001, now + i * 0.055);
+        gain.gain.linearRampToValueAtTime(0.038, now + i * 0.055 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.055 + 1.15);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + i * 0.055);
+        osc.stop(now + i * 0.055 + 1.2);
+        scheduledNodes.push(osc);
+      }
+    } catch (e) {}
+  }
+
+  function updateAudioChimes(tMs) {
+    if (!audioCtx || audioCtx.state !== "running") return;
+    var sec = tMs / 1000;
+    for (var i = 0; i < chimeEvents.length; i++) {
+      if (!triggeredChimes[i] && sec >= chimeEvents[i].t && sec < chimeEvents[i].t + 0.25) {
+        triggeredChimes[i] = true;
+        playCelestaChord(chimeEvents[i].notes);
+      }
+    }
+  }
+
+  var rafId = null;
+  var startTimestamp = null;
+  var isPlaying = false;
+
+  function stopAndResetToInitial() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    isPlaying = false;
+    startTimestamp = null;
+    stopAllAudio();
+    renderAtTime(0);
+  }
+
+  function tick(now) {
+    if (!isPlaying) return;
+    if (startTimestamp === null) {
+      startTimestamp = now;
+    }
+    var elapsed = now - startTimestamp;
+    if (elapsed >= DURATION) {
+      stopAndResetToInitial();
+      return;
+    }
+    renderAtTime(elapsed);
+    updateAudioChimes(elapsed);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startFromBeginning() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    stopAllAudio();
+    renderAtTime(0);
+    isPlaying = true;
+    startTimestamp = null;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  var stageWrap = document.getElementById("stage-wrap");
+  stageWrap.addEventListener("pointerdown", function (ev) {
+    ev.preventDefault();
+    unlockAudio();
+    startFromBeginning();
+  });
+
+  window.addEventListener("keydown", function (ev) {
+    if (ev.key === " " || ev.key === "Enter") {
+      ev.preventDefault();
+      unlockAudio();
+      startFromBeginning();
+    }
+  });
+
+  window.addEventListener("load", function () {
+    renderAtTime(0);
+    startFromBeginning();
+  });
+})();
+</script>
+</body>
+</html>
